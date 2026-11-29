@@ -114,6 +114,51 @@ class Imagination:
         return targets.clamp(max=self.v_cap)
 
 
+def real_returns(ep: Dict[str, Tensor], gamma: float,
+                 v_cap: float = V_CAP) -> Tensor:
+    """Monte-Carlo return per state along a real episode — NO bootstrap,
+    so the critic anchor cannot inflate itself. r_t = 0.03*phi(s_{t+1})
+    - smooth penalty, masked by the recorded termination flags."""
+    cs, feet, act, term = ep["cs"], ep["feet"], ep["act"], ep["term"]
+    rep = gc.represent(cs[1:, :CS_DIM])
+    phi = analytic_phi(rep).clamp(0.0, 1.0)
+    prev = torch.cat((torch.zeros_like(act[:1]), act[:-1]), 0)
+    r = (R_PHI * phi - SMOOTH_W * STEP_DT * (act - prev).square().sum(-1))
+    ret = torch.empty_like(r)
+    g = torch.zeros((), device=r.device)
+    for t in reversed(range(len(r))):
+        g = r[t] + gamma * g * (1.0 - term[t].float())
+        ret[t] = g
+    return ret.clamp(max=v_cap)
+
+
+def fit_critic_real(critic: nn.Module, opt_c,
+                    eps: list, gen: torch.Generator, batch: int = 4,
+                    mb_size: int = 1024, gamma: float = 0.99,
+                    v_cap: float = V_CAP) -> float:
+    """Regression on real Monte-Carlo returns — grounds the bootstrap
+    so imagined-model errors cannot corrupt V."""
+    xs, ys = [], []
+    for e in eps:
+        xs.append(torch.cat((e["cs"][:-1], e["feet"][:-1]), -1))
+        ys.append(real_returns(e, gamma, v_cap))
+    X = torch.cat(xs)
+    y = torch.cat(ys)
+    loss = 0.0
+    n = 0
+    for _ in range(batch):
+        idx = torch.randint(len(y), (mb_size,), generator=gen,
+                            device=y.device)
+        l = ((critic(X[idx]) - y[idx]) ** 2).mean()
+        opt_c.zero_grad(set_to_none=True)
+        l.backward()
+        torch.nn.utils.clip_grad_norm_(critic.parameters(), 1.0)
+        opt_c.step()
+        loss += float(l)
+        n += 1
+    return loss / max(n, 1)
+
+
 def update(world: WorldModel, actor: nn.Module, critic: nn.Module,
            opt_a, opt_c, starts: Dict[str, Tensor],
            horizon: int = 16, gamma: float = 0.99, lam: float = 0.95,

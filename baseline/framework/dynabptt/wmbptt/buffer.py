@@ -95,6 +95,14 @@ class ReplayBuffer:
             (out["state"], out["feet"]), dim=-1)
         return out
 
+    def sample_episodes(self, n: int, gen: torch.Generator) -> list:
+        """Uniform episodes (whole trajectories, for real-data critic fit)."""
+        if not self.eps:
+            return []
+        idx = torch.randint(len(self.eps), (n,), generator=gen,
+                            device=self.device)
+        return [self.eps[int(i)] for i in idx]
+
     # --- imagine starts ---------------------------------------------------
 
     def sample_starts(self, batch: int,

@@ -27,7 +27,7 @@ from ..hybrid_ppo import gencoord as gc
 from ..smbptt.task import analytic_phi
 from . import collect as C
 from .buffer import ReplayBuffer, make_mask
-from .imagine import update as imagine_update
+from .imagine import fit_critic_real, update as imagine_update
 from .models import Actor, Critic
 from .world import WorldModel, rollout_states, world_model_loss
 
@@ -94,6 +94,10 @@ def main() -> None:
     ap.add_argument("--starts", type=int, default=256)
     ap.add_argument("--horizon", type=int, default=16)
     ap.add_argument("--sigma", type=float, default=0.1)
+    ap.add_argument("--real-critic-eps", type=int, default=8,
+                    help="episodes sampled per update for real-data critic fit")
+    ap.add_argument("--real-critic-batches", type=int, default=8,
+                    help="minibatches of real MC-return regression per update")
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--actor-lr", type=float, default=3e-4)
     ap.add_argument("--seed", type=int, default=0)
@@ -173,6 +177,12 @@ def main() -> None:
                                    starts, horizon=args.horizon,
                                    device=dev)
             rec.update(stats)
+        # fix A: real-data critic grounding — MC returns, no bootstrap,
+        # anchors V so imagined-model errors cannot inflate it.
+        rec["vloss_real"] = fit_critic_real(
+            critic, opt_c, buf.sample_episodes(
+                args.real_critic_eps, gen), gen,
+            batch=args.real_critic_batches)
 
         if u % args.eval_every == 0 or u == args.updates:
             rec.update(eval_deploy(bp, pool, actor, args.workers,
