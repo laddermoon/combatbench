@@ -28,8 +28,28 @@ FEAT_DIM = _w.FEAT_DIM + FEET_DIM        # 54  (encode_state + feet)
 STEP_DT = _w.STEP_DT
 
 encode_state = _w.encode_state
-failure_terms = _w.failure_terms
 normalized_state_error = _w.normalized_state_error
+
+
+def failure_terms(state: Tensor) -> Tensor:
+    """Enriched fall features on WMState(57) — leading indicators, not
+    just cliff-edge ones. (|z-stand|, |tilt|, |v_b|, |w_b|, 1-phi,
+    |feet_L - feet_R|). The phi/velocity/asymmetry terms flag slow
+    degradation steps before height/tilt blow up."""
+    cs = state[..., :CS_DIM]
+    q = _w.quat_normalize(cs[..., _w.QUAT])
+    down = cs.new_tensor([0.0, 0.0, -1.0]).expand(*cs.shape[:-1], 3)
+    g_b = _w.quat_inverse_apply(q, down)
+    z = cs[..., 2]
+    height = (z - _w.STANDING_HEIGHT).abs() / 0.25
+    tilt = (g_b[..., 2] + 1.0).abs() / 0.8
+    speed = cs[..., _w.V].norm(dim=-1) / 2.0
+    spin = cs[..., _w.W].norm(dim=-1) / 3.0
+    phi_deficit = (1.0 - (-g_b[..., 2]) * z / _w.STANDING_HEIGHT
+                   ).clamp(0.0, 2.0)
+    asym = (state[..., 55] - state[..., 56]).abs()
+    return torch.stack(
+        (height, tilt, speed, spin, phi_deficit, asym), dim=-1)
 
 
 def state_delta_targets(state: Tensor, next_state: Tensor) -> Tensor:
@@ -76,7 +96,7 @@ class WorldModel(nn.Module):
         nn.init.zeros_(self.dynamics[-1].weight)
         nn.init.zeros_(self.dynamics[-1].bias)
         self.termination_head = nn.Sequential(
-            nn.Linear(2, 64), nn.ELU(), nn.Linear(64, 64), nn.ELU(),
+            nn.Linear(6, 64), nn.ELU(), nn.Linear(64, 64), nn.ELU(),
             nn.Linear(64, 1))
         self.register_buffer("input_mean", torch.zeros(in_dim))
         self.register_buffer("input_std", torch.ones(in_dim))
@@ -106,7 +126,7 @@ class WorldModel(nn.Module):
 
     def termination(self, next_state: Tensor) -> dict:
         logits = self.termination_head(
-            failure_terms(next_state[..., :CS_DIM])).squeeze(-1)
+            failure_terms(next_state)).squeeze(-1)
         return {"termination_logit": logits,
                 "termination_probability": logits.sigmoid()}
 
