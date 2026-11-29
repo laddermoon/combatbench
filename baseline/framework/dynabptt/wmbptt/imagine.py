@@ -72,15 +72,26 @@ class Imagination:
             hist = torch.cat((hist[:, 1:], obs[:, None]), 1)
             state, prev_a = s_next, a
 
-        v_last = self.critic(state).clamp(max=self.v_cap)   # keeps grad
+        v_last = self.critic(state).clamp(
+            -self.v_cap, self.v_cap)                      # keeps grad
         J = J + (self.gamma ** self.H) * alive * v_last
         loss = -J.mean()
 
+        # implausible imagined states: WM divergence occasionally produces
+        # nonphysical rollouts; their V extrapolates unboundedly and would
+        # detonate the critic fit — exclude them from regression targets.
+        all_states = torch.stack(states, 0).detach()     # (H,B,57)
+        plausible = (
+            torch.isfinite(all_states).all(-1)
+            & (all_states[..., 2] > 0.1) & (all_states[..., 2] < 3.0)
+            & (all_states[..., :2].abs().amax(-1) < 20.0)
+            & (all_states[..., 3:7].norm(dim=-1).sub(1.0).abs() < 0.5))
         crit = {
-            "states": torch.stack(states, 0).detach(),   # (H,B,57)
+            "states": all_states,                        # (H,B,57)
             "rewards": torch.stack(rewards, 0).detach(),  # (H,B)
             "conts": torch.stack(conts, 0).detach(),      # (H,B)
             "last_state": state.detach(),
+            "fit_mask": plausible,                        # (H,B)
         }
         stats = {
             "J": float(J.mean()),
@@ -103,7 +114,9 @@ class Imagination:
         with torch.no_grad():
             vals = self.critic(
                 states.reshape(-1, states.shape[-1])).reshape(H, -1)
-            v_last = self.critic(crit["last_state"]).clamp(max=self.v_cap)
+            vals = vals.clamp(-self.v_cap, self.v_cap)
+            v_last = self.critic(crit["last_state"]).clamp(
+                -self.v_cap, self.v_cap)
             targets = torch.empty_like(vals)
             ret = v_last
             for t in reversed(range(H)):
@@ -111,7 +124,7 @@ class Imagination:
                 ret = rewards[t] + self.gamma * conts[t] * (
                     (1.0 - self.lam) * v_next + self.lam * ret)
                 targets[t] = ret
-        return targets.clamp(max=self.v_cap)
+        return targets.clamp(-self.v_cap, self.v_cap)
 
 
 def real_returns(ep: Dict[str, Tensor], gamma: float,
@@ -183,14 +196,16 @@ def update(world: WorldModel, actor: nn.Module, critic: nn.Module,
 
     # --- critic: GAE targets on the same imagined trajectory ----------
     targets = imag.gae_targets(crit)                     # (H,B)
-    X = crit["states"].reshape(-1, crit["states"].shape[-1])
-    y = targets.reshape(-1)
+    keep = crit["fit_mask"].reshape(-1)
+    X = crit["states"].reshape(-1, crit["states"].shape[-1])[keep]
+    y = targets.reshape(-1)[keep]
     critic.train()
     for p in critic.parameters():
         p.requires_grad_(True)
     n = len(y) // critic_minibatches * critic_minibatches
+    stats["imag_fit_frac"] = float(keep.float().mean())
     vloss = 0.0
-    for _ in range(critic_epochs):
+    for _ in range(0 if n < critic_minibatches else critic_epochs):
         perm = torch.randperm(n, device=X.device)
         for mb in perm.view(critic_minibatches, -1):
             l = ((critic(X[mb]) - y[mb]) ** 2).mean()
