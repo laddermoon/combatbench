@@ -42,28 +42,35 @@ left_hip_x/y/z, left_knee, left_ankle_x/y/z
 后果：PD 目标**可以超出机械限位**——这是 MimicKit 刻意设计，使关节贴近
 限位时仍能输出满力矩。
 
-## 4. PD 控制律（决策 #5：与 MimicKit 一致）
+## 4. PD 控制律（决策 #5：与 MimicKit 一致；2026-11-30 阻尼拆分修复）
 
-每个物理子步、每个关节：
+每个物理子步、每个关节，总扭矩与上游一致，但**经两条积分通道施加**：
 
 ```
-tau  = kp * (target_pos − q) − kd * qd
-tau  = clamp(tau, −gear, +gear)         # 扭矩上限 = motor gear
-ctrl = tau / gear  (写入 actuator ctrl，ctrlrange = ±1)
+ctrl 通道（显式）：  tau_pos = kp * (target_pos − q)
+                     tau_pos = clamp(tau_pos, −gear, +gear)
+                     ctrl    = tau_pos / gear  (写入 actuator ctrl，ctrlrange = ±1)
+
+XML damping 通道（隐式）：qfrc = −kd * qd
+                     由 MuJoCo 对 dof_damping 隐式积分，无条件稳定
 ```
 
-- `kp` = 上游 XML `stiffness` 属性值
-- `kd` = 上游 XML `damping` 属性值
+- `kp` = 上游 XML `stiffness` 属性值（XML 中已清零，由 ctrl 施加）
+- `kd` = 上游 XML `damping` 属性值（**保留在 XML joint damping 中**）
 - 扭矩上限 = 上游 motor `gear`（abdomen/hip 200, knee 150, ankle 90,
   shoulder 100, elbow 70, neck 50 Nm）
 
-与 MimicKit Newton engine `pd_explicit`  kernel 公式相同。
+**为什么拆分**（见 `review.md`）：上游 Isaac Gym 在引擎内部隐式求解 PD，
+不存在显式失稳。MuJoCo 中若把 `−kd·qd` 经 ctrl 显式施加，对积分器是
+纯显式欧拉，稳定条件 `kd·dt/I < 2` 在小惯量关节上不成立（踝/肘
+kd=30-40、armature 0.01-0.02 → kd·dt/I 高达 8），伺服从浮点噪声自激
+（零重力平衡点 0.5s 内 qvel 达 13 rad/s；回归测试
+`test_zero_gravity_servo_stability`）。`−kd·qd` 与被动关节阻尼数学上
+无法区分，留在 XML 即为正确语义且隐式积分无条件稳定。欠饱和区总扭矩
+与上游 `pd_explicit` 完全一致；差异仅在饱和时 kd 分量不过钳制
+（占比小，且物理上 back-EMF 阻尼本不受饱和限制）。
 
-**关键**：XML 中的 `stiffness/damping` 在 MimicKit 语义里就是 PD 增益，
-被动刚度/阻尼已在生成 XML 时清零（与 Newton `_build_controls` 行为一致）。
 KP/KD/gear 是机器人固化的内在物理属性，不作为策略层可调参数暴露。
-
-`armature`（0.01–0.02）是真实动力学参数，保留原值。
 
 ## 5. 接触（决策 #7 的落地解释）
 

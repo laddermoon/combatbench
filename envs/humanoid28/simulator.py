@@ -98,6 +98,7 @@ class Humanoid28Simulator(BaseSimulator):
             self._arena_radius = 3.44
 
         self._build_pd_tables()
+        self._validate_implicit_damping()
 
         # 初始化控制目标：弧度制位置目标，初值 = 初始姿态关节位置
         # （reset() 会基于实际关节位置重新写入，此处仅为 reset 前的占位）
@@ -164,6 +165,28 @@ class Humanoid28Simulator(BaseSimulator):
                 'ctrl_lo': ctrl_lo,
                 'ctrl_hi': ctrl_hi,
             }
+
+    def _validate_implicit_damping(self) -> None:
+        """校验 XML dof_damping 与 actuation kd 一致（阻尼拆分契约）。
+
+        修复后的动力学依赖 joint damping 走隐式积分通道；若 XML 被错误
+        重新生成（damping 丢失）或模型被外部篡改，ctrl 又不再含 kd 项，
+        伺服会完全无阻尼 —— 必须 fail loud 而非静默跑偏。
+        """
+        errors = []
+        for robot_id in ['robot_a', 'robot_b']:
+            cache = self._robot(robot_id)
+            qvel_indices = np.asarray(cache['qvel_indices'])
+            actual = np.asarray(self.model.dof_damping[qvel_indices], dtype=np.float64)
+            expected = np.asarray(self._kd, dtype=np.float64)
+            if actual.shape != expected.shape or not np.allclose(actual, expected, rtol=1e-4, atol=1e-6):
+                errors.append(
+                    f"{robot_id}: dof_damping 与 actuation kd 不一致 "
+                    f"(max diff={np.abs(actual - expected).max() if actual.shape == expected.shape else 'shape mismatch'})"
+                    f" —— XML 可能未按 generate_arena_xml.py 当前版本生成"
+                )
+        if errors:
+            raise ValueError("Implicit damping validation failed:\n" + "\n".join(errors))
 
     def get_static_data(self) -> Dict[str, Any]:
         """
@@ -859,13 +882,14 @@ class Humanoid28Simulator(BaseSimulator):
         self.data.qfrc_applied[:] = 0.0
 
     def _apply_pd_control(self) -> None:
-        """应用 PD 控制力矩 (MimicKit 语义) — 向量化实现。
+        """应用 PD 控制位置项力矩 — 向量化实现。
 
-        与 MimicKit Newton pd_explicit 相同的核心公式：
-            tau = kp * (target_pos - q) - kd * qd
-            tau = clamp(tau, -torque_lim, +torque_lim)
-        其中 torque_lim = motor gear（ctrlrange [-1,1] 下两者数值相等）。
-        写入 ctrl = clip(torque / gear, ctrl_lo, ctrl_hi)。
+        阻尼拆分语义（review.md 修复后）：
+            ctrl 只承担位置项 tau = kp * (target_pos - q)，clip 到 gear；
+            阻尼项 -kd·qvel 由 XML joint damping 经 MuJoCo 隐式积分施加。
+        总扭矩与上游 pd_explicit 公式 tau = kp·err − kd·qd 在欠饱和区
+        完全一致；差异仅在饱和时 kd 分量不过钳制（占比小，且物理上
+        back-EMF 阻尼本不受饱和限制）。
         """
         for robot_id in ['robot_a', 'robot_b']:
             cache = self._robot(robot_id)
@@ -879,8 +903,12 @@ class Humanoid28Simulator(BaseSimulator):
             current_pos = self.data.qpos[qpos_indices]
             current_vel = self.data.qvel[qvel_indices]
 
-            # PD 控制: Torque = KP * (Target - Current) - KD * Vel
-            torque = self._kp * (target_pos_rad - current_pos) - self._kd * current_vel
+            # PD 控制（阻尼拆分后）: Torque = KP * (Target - Current)
+            # -kd·qvel 阻尼分量不经 ctrl —— 它已写入 XML joint damping，
+            # 由 MuJoCo 隐式积分通道施加（无条件稳定）。显式路径在 dt=2ms
+            # 下对小惯量关节数值失稳（kd·dt/I 达 8 ≫ 2，零重力平衡点
+            # 0.5s 内自激至 qvel 13 rad/s），见 envs/humanoid28/review.md。
+            torque = self._kp * (target_pos_rad - current_pos)
 
             # 向量化映射到执行器: Ctrl = clip(Torque / Gear, lo, hi)
             pd = self._pd_tables[robot_id]

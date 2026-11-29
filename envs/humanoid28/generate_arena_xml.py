@@ -13,12 +13,21 @@ humanoid28 仿真环境 XML 生成脚本（决策 #11：环境 XML 必须脚本�
 
 关键转换语义（每项都对应 bootstrip.md 中的一条决策）：
 
-1. 【被动动力学剥离，决策 #2/#5】MimicKit XML 中 joint 的 stiffness/damping
-   在 MimicKit 各引擎里被当作 *PD 控制增益* 使用（Newton 显式清零被动值，
-   见 mimickit/engines/newton_engine.py _build_controls），不是被动弹簧。
-   本脚本从 joint 上**删除** stiffness/damping 属性（MuJoCo 默认即为 0），
-   并把它们写入 robot_actuation.json 作为 PD 增益 —— 若保留在 XML 里，
-   MuJoCo 会把它们当成强被动弹簧/阻尼，动力学完全跑偏。
+1. 【被动动力学拆分，决策 #2/#5 + review.md 修复】MimicKit XML 中 joint 的
+   stiffness/damping 在 MimicKit 各引擎里被当作 *PD 控制增益* 使用（Newton
+   显式清零被动值，见 mimickit/engines/newton_engine.py _build_controls）。
+   两项在 MuJoCo 移植中须区别对待：
+   - stiffness(kp)：依赖外部时变目标，必须从 joint 删除（否则变成恒定向
+     零位拉拽的被动弹簧），由 simulator 在 ctrl 中显式施加 kp·(target−q)；
+     位置反馈在该量级下显式积分稳定。
+   - damping(kd)：-kd·qvel 与被动关节阻尼数学上无法区分，**保留在 XML**
+     即为正确语义 —— MuJoCo 对 dof 阻尼隐式积分、无条件稳定。若改由
+     ctrl 显式施加，dt=2ms 下小惯量关节（踝/肘 kd·dt/I 高达 8≫2）显式
+     积分失稳，伺服自激振荡（零重力平衡点 0.5s 内 qvel 达 13 rad/s，
+     见 review.md 与重现测试）。上游 Isaac Gym 在引擎内部隐式求解 PD，
+     本无此问题 —— 隐式通道反而更忠实于上游动力学。
+   已知微小保真差异：上游钳制 kp+kd 总扭矩，拆分后 kd 分量不过钳制；
+   饱和时 kd 占比小，且物理上 back-EMF 阻尼本不受饱和限制。
 
 2. 【接触，用户决策 condim=3】geom condim 一律写 3（上游 XML 为 1，
    那是 MJCF-for-IsaacGym 的遗留产物；Isaac Gym 中该模型的接触本就有摩擦。
@@ -129,10 +138,10 @@ def instantiate_robot(root_body: ET.Element, suffix: str, rgba: str) -> ET.Eleme
         if e.tag in ('body', 'geom', 'joint', 'freejoint') and 'name' in e.attrib:
             e.attrib['name'] = e.attrib['name'] + suffix
         if e.tag == 'joint':
-            # 决策：stiffness/damping 是 PD 增益而非被动动力学，从 XML 剥离
-            # （值已存入 robot_actuation.json，由 simulator 作为 PD 增益使用）
+            # stiffness 是 PD 比例增益：剥离（被动弹簧会恒定向零位拉拽）。
+            # damping 保留：与 -kd·qvel 数学等价，MuJoCo 隐式积分无条件稳定，
+            # 显式 ctrl 路径在 dt=2ms 下对小惯量关节数值失稳（review.md）。
             e.attrib.pop('stiffness', None)
-            e.attrib.pop('damping', None)
         elif e.tag == 'geom':
             # 用户决策：condim=3（还原 Isaac Gym 中该模型的有摩擦接触行为），
             # friction/solimp/solref 不在 geom 上而在 class 默认值里，见 <default>。
@@ -287,7 +296,7 @@ def main():
         'generator': 'generate_arena_xml.py',
         'convention': {
             'stiffness': 'PD 比例增益 kp（非被动弹簧）',
-            'damping': 'PD 微分增益 kd（非被动阻尼）',
+            'damping': 'PD 微分增益 kd —— 同时保留在 XML joint damping 中经隐式积分施加（review.md 修复），simulator 不再在 ctrl 中重复计算',
             'gear': 'motor gear，ctrlrange [-1,1] 下数值上等效扭矩上限 (Nm)',
             'order': 'XML 文档顺序（depth-first），与 MimicKit dof 顺序一致',
         },

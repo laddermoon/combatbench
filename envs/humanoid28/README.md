@@ -15,9 +15,14 @@
 
 本环境对该资产做了以下**修改**（依据 Apache-2.0 第 4 条予以声明）：
 
-1. 关节 `stiffness` / `damping` 属性被清零——在 MimicKit 语义中它们是
-   **PD 控制增益**而非被动动力学参数（Newton engine 在 `_build_controls`
-   中也做同样的剥离）。PD 增益值被提取到 `robot_actuation.json`。
+1. 关节 `stiffness` 属性被清零、`damping` 属性保留——在 MimicKit 语义中
+   它们是 **PD 控制增益**而非被动动力学参数（Newton engine 在 `_build_controls`
+   中也做同样的剥离）。两者在 MuJoCo 移植中须区别对待（2026-11-30 修复，
+   见 `review.md`）：`stiffness`(kp) 依赖时变目标，留在 XML 会成为恒定向
+   零位拉拽的被动弹簧，故清零并提取到 `robot_actuation.json` 由 ctrl 显式
+   施加；`damping`(kd) 的 `-kd·qvel` 与被动关节阻尼数学等价，**保留在 XML
+   即为正确语义**——MuJoCo 对 dof 阻尼隐式积分、无条件稳定，而 ctrl 显式
+   路径在 dt=2ms 下对小惯量关节数值失稳（kd·dt/I 达 8≫2，伺服自激）。
 2. geom `condim` 由 1 改为 3（Isaac Gym 中接触始终带摩擦，`condim=1`
    在 MuJoCo 中会得到无摩擦的机器人间接触，是资产移植假象而非上游语义）。
 3. 复制为 `_a` / `_b` 双机器人实例并加入圆形竞技场（与 humanoid21 相同场地）。
@@ -110,8 +115,11 @@ PYTHONPATH=. python3 -m pytest envs/humanoid28/tests/test_humanoid28_core.py -q
 - 战斗/伤害参数为 humanoid21 占位值（决策 #10），**未针对 50kg / 200Nm
   执行器标定**——高动态执行器可能使 KO 过快，正式训练前需重新校准
   `force_scale` / `MAX_DAMAGE_FORCE`。
-- 被动站立不是稳定的——PD 保持姿态 ≠ 平衡控制，站立是策略的任务
-  （与 humanoid21 一致）。
+- ~~被动站立不是稳定的~~（2026-11-30 修正）：此前观察到无策略时 1 秒内
+  倾倒，当时归结为"PD 保持姿态 ≠ 平衡控制"。review.md 修复阻尼显式积分
+  失稳后，hold-pose 可**完美静止站立 5 秒以上**（关节偏差 <0.02 rad）——
+  之前的倾倒本身就是伺服自激震荡把机器人震倒的。站姿 CoM 在双脚支撑
+  多边形内时静态站立本就稳定；动态干扰下的平衡恢复仍是策略的任务。
 - MimicKit motion clip 兼容层（expmap → serial-hinge 转换）未实现；
   当前 init pose 的肩部 ±1.5708 已按"串联 hinge 顺序值"直接处理，
   与上游数值一致，但若未来加载 `.pkl` 动作数据需先做 spherical 解缠。

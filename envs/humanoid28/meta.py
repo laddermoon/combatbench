@@ -380,8 +380,12 @@ class Humanoid28Meta:
                 if bid < 0:
                     errors.append(f"[{robot_id}] Missing keypoint body: {full_body}")
 
-        # 5. 校验被动动力学已剥离（MimicKit 语义：stiffness/damping 是 PD 增益，
-        #    不得以被动弹簧/阻尼形式留在模型里，否则 double-count）
+        # 5. 校验被动动力学拆分契约（review.md 修复后）：
+        #    stiffness 必须为零（剥离，否则成为恒定向零位的被动弹簧）；
+        #    damping 保留在 XML —— 与 PD 的 -kd·qvel 数学等价且经 MuJoCo
+        #    隐式积分（无条件稳定），simulator 的 ctrl 不再重复计算 kd 项，
+        #    因此不存在 double-count。完整性由 simulator._validate_implicit_damping
+        #    复核数值一致性，此处仅校验 stiffness。
         for robot_id, suffix in cls.ROBOT_SUFFIXES.items():
             for jnt_name in cls.CONTROLLED_JOINTS:
                 full_jnt = f"{jnt_name}{suffix}"
@@ -393,10 +397,6 @@ class Humanoid28Meta:
                         f"[{robot_id}] Joint {full_jnt} has nonzero passive stiffness "
                         f"{float(model.jnt_stiffness[jid])}; XML 生成时应剥离")
                 dof_adr = int(model.jnt_dofadr[jid])
-                if float(model.dof_damping[dof_adr]) != 0.0:
-                    errors.append(
-                        f"[{robot_id}] Joint {full_jnt} has nonzero passive damping "
-                        f"{float(model.dof_damping[dof_adr])}; XML 生成时应剥离")
 
         # 6. 校验 actuation JSON 与模型一致：gear 与关节限位
         try:

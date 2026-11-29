@@ -49,14 +49,23 @@ def test_model_validate_passes():
 
 
 def test_passive_dynamics_stripped(sim):
-    """MimicKit 语义：stiffness/damping 是 PD 增益，被动值必须为零。"""
+    """阻尼拆分契约（review.md 修复后）：
+    stiffness 必须为零（剥离，否则成为恒定向零位的被动弹簧）；
+    dof_damping 必须等于 actuation kd —— 它不再是"被动值残留"，而是
+    PD 阻尼分量的隐式积分通道，是修复显式积分失稳的核心机制。"""
     import mujoco
+    import numpy as np
+    from envs.humanoid28.meta import Humanoid28Meta as Meta
+    act = Meta.load_actuation()
+    kd_arr = act['kd']  # (28,)，按 CONTROLLED_JOINTS 文档顺序
     for robot_suffix in ('_a', '_b'):
-        for jname in Humanoid28Meta.CONTROLLED_JOINTS:
+        for ji, jname in enumerate(Humanoid28Meta.CONTROLLED_JOINTS):
             jid = mujoco.mj_name2id(sim.model, mujoco.mjtObj.mjOBJ_JOINT, jname + robot_suffix)
             assert float(sim.model.jnt_stiffness[jid]) == 0.0
             dof_adr = int(sim.model.jnt_dofadr[jid])
-            assert float(sim.model.dof_damping[dof_adr]) == 0.0
+            expected_kd = float(kd_arr[ji])
+            assert abs(float(sim.model.dof_damping[dof_adr]) - expected_kd) < 1e-4, \
+                f"{jname}{robot_suffix}: dof_damping={float(sim.model.dof_damping[dof_adr])} != kd={expected_kd}"
 
 
 def test_controlled_joint_order_matches_model(sim):
@@ -158,14 +167,23 @@ def test_pd_saturation(sim):
 
 
 def test_pd_damping_term(sim):
-    """target=current 但 qd=0.5 → torque = -kd*qd。"""
+    """阻尼拆分后：target=current 且 qd=0.5 → ctrl 只含位置项（≈0），
+    阻尼由隐式通道施加 —— 用 mj_step 前后 qfrc_passive 验证 -kd·qd 生效。"""
+    import numpy as np
     sim.reset(seed=0)
     cache = sim._robots['robot_a']
-    sim.data.qvel[cache['qvel_indices'][0]] = 0.5
+    vi = cache['qvel_indices']
+    sim.data.qvel[vi[0]] = 0.5
     sim._apply_pd_control()
     aid = cache['actuator_ids'][0]
-    # abdomen_x: kd=100 → torque=-50 → ctrl=-50/200=-0.25
-    assert abs(float(sim.data.ctrl[aid]) - (-0.25)) < 1e-6
+    # 位置项：target==current → ctrl 必须为 0（不再含 -kd·qd）
+    assert abs(float(sim.data.ctrl[aid])) < 1e-6
+    # 隐式阻尼通道：qfrc_passive 在该 dof 上应为 -kd·qd = -100*0.5 = -50
+    import mujoco
+    mujoco.mj_forward(sim.model, sim.data)
+    dof0 = int(vi[0])
+    assert abs(float(sim.data.qfrc_passive[dof0]) - (-50.0)) < 1e-3, \
+        f"qfrc_passive={float(sim.data.qfrc_passive[dof0])}, 期望 -50 (-kd·qd)"
 
 
 def test_pd_target_is_radians_not_normalized(sim):
@@ -385,3 +403,37 @@ def test_mirror_symmetry_reset(sim):
     rb = vb['opponent_basic_pose']['relative_pos']
     np.testing.assert_allclose(ra, [2.0, 0.0, 0.0], atol=1e-4)
     np.testing.assert_allclose(ra, rb, atol=1e-4)
+
+
+def test_zero_gravity_servo_stability(sim):
+    """回归测试（review.md 根因）：零重力+抬空+零初速+PD目标=当前姿态，
+    完美平衡点不得自激。显式积分阻尼时代此测试必然失败（0.5s qvel>10）。
+
+    注意：直接操作 simulator 内部模型（零重力/抬空），属白箱回归测试。
+    """
+    import numpy as np
+    sim.reset(seed=0)
+    # 零重力 + 双机抬空 1.5m（脱离地面接触）+ 零速度
+    sim.model.opt.gravity[:] = 0.0
+    for robot_id in ('robot_a', 'robot_b'):
+        cache = sim._robots[robot_id]
+        root_qpos_adr = int(cache['root_qpos_adr']) if 'root_qpos_adr' in cache else None
+    # 简化：直接用 qpos 布局 —— freejoint z 在 qpos[2]/qpos[37]
+    sim.data.qpos[2] += 1.5
+    sim.data.qpos[37] += 1.5
+    sim.data.qvel[:] = 0.0
+    import mujoco
+    mujoco.mj_forward(sim.model, sim.data)
+
+    # PD 目标 = 当前姿态（reset 已写入 initial pose target，恰为当前姿态）
+    q0 = sim.data.qpos[7:35].copy()
+
+    for _ in range(250):  # 0.5s
+        sim._apply_pd_control()
+        mujoco.mj_step(sim.model, sim.data)
+
+    dev = float(np.abs(sim.data.qpos[7:35] - q0).max())
+    qv = float(np.abs(sim.data.qvel[6:34]).max())
+    # 修复前：dev≈0.30 rad, qvel≈13.6 rad/s；修复后：dev<0.02, qvel<0.2
+    assert dev < 0.05, f"零重力平衡点自激：关节偏差 {dev:.4f} rad"
+    assert qv < 0.5, f"零重力平衡点自激：qvel {qv:.4f} rad/s"
