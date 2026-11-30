@@ -5,6 +5,21 @@
 > 方法。上游 golden 曲线仅作粗略参照（不同动作不同难度）。
 > 历史章节（spinkick/pkl 时代）保留在下方备查，其中三个根因 bug 修复仍然有效。
 
+
+## 更新结构修复（2026-12-03 晚，用户决策"一次性修正"）——dmcc_v2_single/multi
+
+数据流审计闭环后平台依旧（v1: 3.4M样本 ep_len 平15-18）→ 排除法锁定更新结构：
+- **episodes_per_update 256→2048**（~35k样本/update，原 4k 噪声主导）
+- **target_kl 0.03**（Adam 大步幅下 5epochs 重复扫荡小buffer 必爆——
+  框架原生 per-minibatch 滑窗早停，actor 停 critic 续）
+- 冒烟验证 kl_max 8.38→0.199；生产 u46: kl 0.14、frames/upd 35k、max 47 爬升
+- v1 双跑已杀（科学结论已提取：数据流干净下仍平台=更新结构问题实锤）
+
+**v2 判决纪律**（~7.3k样本/s/run）：
+- 13M 样本点（上游 bootstrap 完成量）≈ 30-40min 后
+- 看涨信号：ep_len_mean 持续爬坡、max 突破 60+、complete>0、reward/step>0.55
+- 若 13M 样本仍平台 → 物理引擎接触模型差异成唯一剩余解释（上游 Isaac vs 我们 MuJoCo）
+
 ## 当前实验：dmcc_v1_single / dmcc_v1_multi（commit 33771f18）
 
 - **clip**: `mocap/humanoid28/data/core/accad_m2ma_kicks_g13_cresent_right.npz`
