@@ -36,7 +36,7 @@ class Humanoid21Simulator(BaseSimulator):
     
     def __init__(self, initial_distance: float = 2.0, debug_torque: bool = False,
                  initial_pose_a: str = 'standing', initial_pose_b: str = 'standing',
-                 target_beta: float = 0.0):
+                 target_beta: float = 0.0, pd_damping_mode: str = "explicit"):
         """
         初始化模拟器
 
@@ -54,6 +54,15 @@ class Humanoid21Simulator(BaseSimulator):
                 alpha = 1 + beta*gear/(KP*scale) 逐关节扩展; 观测归一化
                 始终使用机械限位 scale, 不受 beta 影响。关节扭矩上限/增益
                 等参数本身不受 beta 影响。
+            pd_damping_mode: PD 阻尼施加方式, 默认 "explicit" 为 legacy 行为
+                (阻尼项 -KD·qvel 经 ctrl 显式施加, 且与 XML 残留被动阻尼
+                0.2/5 双重计数)。"implicit" 为修复版: KD 覆盖写入
+                model.dof_damping (同时清除 XML 残留值, 消除双重计数),
+                经 MuJoCo 关节阻尼隐式积分通道施加, ctrl 只留位置项。
+                显式积分对速度反馈在小惯量关节解析失稳 (kd·dt/I > 2),
+                隐式通道无条件稳定 —— 见 envs/humanoid21/review.md 与
+                envs/humanoid28/review.md。注意 implicit 下总阻尼精确
+                等于 KD 设计值, 动力学与 explicit 不同 (非逐位等价)。
         """
         self.dt = self.DT
         self.initial_distance = initial_distance
@@ -100,9 +109,21 @@ class Humanoid21Simulator(BaseSimulator):
         else:
             self._arena_radius = 3.44
 
+        if pd_damping_mode not in ("explicit", "implicit"):
+            raise ValueError(
+                f"pd_damping_mode must be 'explicit' or 'implicit', got {pd_damping_mode!r}")
+        self._pd_damping_mode = pd_damping_mode
         self._target_beta = float(target_beta)
         self._compute_normalization_params()
         self._build_pd_tables()
+
+        # implicit 模式: KD 覆盖写入 dof_damping (hinge 关节 qvel 索引即 dof 地址)。
+        # 覆盖而非累加 —— XML 残留的 0.2/5 被动阻尼被一并替换, 总阻尼精确等于
+        # KD 设计值。model 级别的修改不受 reset() 影响, 持续有效。
+        if self._pd_damping_mode == "implicit":
+            for robot_id in ('robot_a', 'robot_b'):
+                dofadr = self._robot(robot_id)['qvel_indices']
+                self.model.dof_damping[dofadr] = self.KD.astype(np.float64)
 
         # 初始化控制目标
         # INITIAL_POSES 的 action 以机械限位归一化 (legacy 语义); 当 beta != 0
@@ -1125,7 +1146,11 @@ class Humanoid21Simulator(BaseSimulator):
             current_vel = self.data.qvel[qvel_indices]
 
             # PD 控制: Torque = KP * (Target - Current) - KD * Vel
-            torque = self.KP * (target_pos_rad - current_pos) - self.KD * current_vel
+            # implicit 模式阻尼由 dof_damping 隐式通道施加, ctrl 只留位置项
+            if self._pd_damping_mode == "implicit":
+                torque = self.KP * (target_pos_rad - current_pos)
+            else:
+                torque = self.KP * (target_pos_rad - current_pos) - self.KD * current_vel
 
             # 向量化映射到执行器: Ctrl = clip(Torque / Gear, lo, hi)
             pd = self._pd_tables[robot_id]
