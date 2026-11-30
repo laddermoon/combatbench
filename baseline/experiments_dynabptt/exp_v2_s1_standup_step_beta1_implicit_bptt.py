@@ -43,6 +43,7 @@ class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
     name = "v2_s1_standup_step_beta1_implicit_bptt"
 
     episodes_per_update: int = 128
+    max_updates: int = 4000           # resume-continuation headroom
 
     # --- BPTT spec slots ---
     term_channels = ()                  # no termination in this task

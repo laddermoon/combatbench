@@ -531,6 +531,10 @@ def train_bptt(
             cp_u, pp_u, applied_ovr = resolve_update_params(
                 cp, pp, {**(exp_ovr or {}), **cli_ovr})
             if u > cp_u.max_updates:
+                if u == start_update:
+                    print(f"[done] start update {u} > max_updates "
+                          f"{cp_u.max_updates} — nothing to run",
+                          flush=True)
                 break
             if applied_ovr:
                 print(f"[params] u{u} effective overrides: {applied_ovr}",
