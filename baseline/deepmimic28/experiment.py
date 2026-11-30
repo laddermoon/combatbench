@@ -67,6 +67,7 @@ class DeepMimic28Track(CombatExperimentPPOBase):
     learning_rate: float = 1e-4       # = 他的 SGD lr（actor_optimizer='sgd' 保真对齐）
     critic_learning_rate: float = 1e-4
     target_kl: float = 0.03           # 排除法定向修复（2026-12-03 用户决策）：Adam 大步幅下 5ep×4k小buffer 重复扫荡致 KL5-8 破坏更新——开 trust-region 安全阀（actor 停 critic 续）
+    dual_clip_c: float = 3.0          # 紧探索必要性修复（Ye et al. 2020 标准值）：explore_factor=-1 下负优势样本 ratio 爆炸（实测6.5e7）穿过 PPO clip 盲区——min()选中未裁剪分支→梯度毁灭；dual-clip floor 精确对症
     update_epochs: int = 5            # actor_epochs=5（框架无分离，critic 同步 5）
     minibatch_size: int = 4096
     adv_winsorize_sigma: float = 4.0  # = 他的 norm_adv_clip

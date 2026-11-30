@@ -288,6 +288,7 @@ class CombatExperimentPPOBase(ExperimentPPO):
             early_stop_kl_window=self.early_stop_kl_window,
             adv_norm=self.adv_norm,
             action_bound_weight=getattr(self, "action_bound_weight", 0.0),
+            dual_clip_c=getattr(self, "dual_clip_c", 0.0),
             adv_winsorize_sigma=getattr(self, "adv_winsorize_sigma", 0.0),
             critic_epochs=getattr(self, "critic_epochs", 0),
             grad_sig_cos_bins=self.grad_sig_cos_bins,
