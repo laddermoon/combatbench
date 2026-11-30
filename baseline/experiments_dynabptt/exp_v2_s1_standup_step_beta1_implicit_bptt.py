@@ -64,6 +64,15 @@ class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
         # The -0.005·||Δa||² smoothness penalty rewards inaction during
         # the discovery phase — relax it for standup.
         "smooth_w": 0.02,
+        # Stochastic imagination: the discovery fix.  Deterministic
+        # actor+WM rollouts can only polish the neighbourhood of
+        # already-visited states; sampling through the policy's
+        # reparam path gives imagination the SAME exploration operator
+        # real rollouts use — the WM becomes an exploration amplifier
+        # (cheap, frontier-seeded).  starts 256→512 doubles imagined
+        # exploration mass to ~8K sampled steps/update.
+        "imag_sample": True,
+        "starts": 512,
         # Skill-discovery backstop: pure BPTT imagination cannot expand
         # the frontier on absorbing-state tasks (real runs at u235 and
         # u150 both flat — it polishes, never discovers).  One real PPO

@@ -71,7 +71,7 @@ class Imagination:
     def rollout(self, starts: Dict[str, Tensor]):
         state = starts["obs"]                       # (B,S)
         obs = state
-        prev_a = starts["prev_act"]                 # (B,A)
+        prev_a_det = starts["prev_act"]             # (B,A)
         B = state.shape[0]
         dev = state.device
         H = self.bp.horizon
@@ -81,17 +81,26 @@ class Imagination:
         states, rewards, conts = [], [], []
         rewards_c = {c.name: [] for c in self.chans}
         conts_c = {c.name: [] for c in self.chans}
+        dev_sq = 0.0
 
         # obs-noise scale: per-dim std of the seed batch
         noise_std = starts["obs"].std(0, unbiased=False).clamp_min(1e-3) \
             if self.bp.obs_noise > 0.0 else None
 
         for t in range(H):
-            a = self.actor.deterministic_action(obs)
+            if self.bp.imag_sample:
+                # Reparameterized sampling (pathwise gradient through
+                # μ,σ — same exploration operator as real rollouts).
+                a_det = self.actor.deterministic_action(obs)
+                a = self.actor.sample_action(obs)[0]
+                dev_sq = dev_sq + float(
+                    (a - a_det).square().sum(-1).mean()) / H
+            else:
+                a_det = a = self.actor.deterministic_action(obs)
             s_next = self.world(state, a)
             term = self.world.termination(s_next)
             smooth = -self.bp.smooth_w * self.bp.step_dt * (
-                a - prev_a).square().sum(-1)
+                a_det - prev_a_det).square().sum(-1)
             if self.chans:
                 alive_joint = torch.stack(
                     [alive[c.name] for c in self.chans]).mean(0)
@@ -132,7 +141,8 @@ class Imagination:
             obs = s_next
             if noise_std is not None:
                 obs = obs + (torch.rand_like(obs) * 2 - 1) * noise_std
-            state, prev_a = s_next, a
+            state = s_next
+            prev_a_det = a_det
 
         # Bootstrap at H with the LAST step's normalized weights (the
         # weight mapping is time-agnostic — reuse the final step's).
@@ -163,6 +173,7 @@ class Imagination:
             "r_mean": float(torch.stack(
                 [torch.stack(rewards_c[c.name])
                  for c in self.chans]).mean()) if self.chans else 0.0,
+            "a_dev": dev_sq,
         }
         return loss, stats, crit
 

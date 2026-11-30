@@ -409,6 +409,10 @@ def train_bptt(
         raise TypeError(
             f"--algo bptt requires the actor to expose "
             f"deterministic_action(obs); got {type(actor).__name__}")
+    if bp.imag_sample and not hasattr(actor, "sample_action"):
+        raise TypeError(
+            f"imag_sample=True requires the actor to expose "
+            f"sample_action(obs); got {type(actor).__name__}")
     state_dim = int(getattr(actor, "obs_dim"))
     act_dim = int(getattr(actor, "action_dim"))
     critics = {

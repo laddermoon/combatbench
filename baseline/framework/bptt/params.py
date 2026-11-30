@@ -80,6 +80,14 @@ class BPTTParams:
     # "lying flat"), uniform seeds waste nearly all imagined gradient.
     frontier_frac: float = 0.0
     frontier_oversample: int = 4
+    # Stochastic imagination: sample actions via the policy's reparam
+    # path (sample_action) instead of deterministic_action.  The same
+    # exploration operator real rollouts use, inside imagination —
+    # turns the WM into an exploration amplifier rather than a pure
+    # refiner (needed for absorbing-state tasks where discovery is
+    # the bottleneck).  Smoothness penalty stays on the deterministic
+    # mean so σ is not taxed as "rough control".
+    imag_sample: bool = False
 
     def cap_for(self, channel: str) -> float:
         if isinstance(self.v_cap, dict):
