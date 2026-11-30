@@ -1,0 +1,55 @@
+"""v2_s1_standup_step_beta1_implicit trained by DynaBPTT.
+
+Passthrough experiment — the whole PPO spec is inherited
+(V2Simulator 79-dim obs, K=3 mixture actor, dual-agent fallen-start
+collection, trajectories, eval).  BPTT-specific spec only:
+
+  - NO analytic reward fns: r_potential's 4-stage φ needs contact /
+    hand-foot-distance internals not present in obs, and r_std_clip
+    needs the mocap reference — both channels are learned heads.
+  - r_std_clip's φ² gate: the real aw = 3·(4-stage φ)² is likewise
+    obs-incomputable → declared a LEARNED weight head trained on the
+    trajectory actor_weight labels (detached inside imagination).
+  - NO termination heads: both channels emit is_terminated=False
+    (episodes always run to the 200-step timeout) → term_channels=()
+    and alive ≡ 1 inside imagination.
+  - episodes_per_update 512 → 128: Dyna amortizes each episode
+    through imagination; 4× collection reduction keeps standup's
+    contact-rich coverage honest while testing the efficiency claim.
+  - v_cap per channel: r_potential return ≤ 1.0; r_std_clip real
+    returns reached ~233 in the PPO baseline — generic 10.0 would
+    silently cripple the clip critic.
+
+PPO baseline for comparison:
+    baseline/runs/train_v2_s1_standup_step_beta1_implicit_ppo_20261130_112217
+    (u1500: eval success=0.992, clip=0.555, cycles=15.1)
+
+Launch::
+
+    PYTHONPATH=. python3 baseline/framework/train.py \
+        --experiment v2_s1_standup_step_beta1_implicit_bptt \
+        --algo bptt --smoke
+"""
+from __future__ import annotations
+
+from baseline.framework.bptt.experiment import ExperimentDynaBPTT
+from baseline.experiments_ppo.exp_v2_s1_standup_step_beta1_implicit import (
+    V2S1StandupStepBeta1Implicit,
+)
+
+
+class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
+                                     V2S1StandupStepBeta1Implicit):
+    name = "v2_s1_standup_step_beta1_implicit_bptt"
+
+    episodes_per_update: int = 128
+
+    # --- BPTT spec slots ---
+    term_channels = ()                  # no termination in this task
+    weight_heads = ("r_std_clip",)      # learn the 3·φ² gate on aw labels
+    bptt_overrides = {
+        "v_cap": {"r_potential": 1.0, "r_std_clip": 300.0},
+    }
+
+
+EXPERIMENT_CLASS = V2S1StandupStepBeta1ImplicitBPTT

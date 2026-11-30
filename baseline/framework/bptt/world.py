@@ -12,6 +12,12 @@ gradients flow through them to the actor but never update there):
   * reward head  r̂_c(s, a, s')  — channels declared ``"head"`` in
     ``reward_heads``.  Channels declared ``"analytic"`` skip this head;
     the imagination calls the spec-provided function instead.
+  * weight head  ŵ_c(s, a, s')  — channels listed in ``weight_heads``;
+    trained on the real ``actor_weight`` labels so gating semantics
+    that are not analytically computable on obs (state machines,
+    curriculum schedules) still apply inside imagination.  In
+    imagination its output is DETACHED — the weight is a constant
+    multiplier of the objective, never a gradient channel.
   * termination head P̂_term,c — one BCE head per channel, input is
     ``failure_terms(s')`` when the experiment supplies it, else the raw
     next state.
@@ -19,6 +25,7 @@ gradients flow through them to the actor but never update there):
 The joint ``wm_loss`` for a window batch is::
 
     grouped-state-error + Σ_c term_BCE_c + Σ_c reward_MSE_c
+                        + Σ_c weight_MSE_c
 """
 from __future__ import annotations
 
@@ -46,6 +53,7 @@ class WorldModel(nn.Module):
         state_dim:  obs/wm-state dimension S.
         act_dim:    action dimension A.
         channels:   channel names needing a learned reward head.
+        weight_channels: channel names needing a learned weight head.
         term_channels: channel names needing a termination head.
         feat_fn:    optional ``state -> (…, F)`` termination-feature map
                     (experiment spec).  ``None`` → term head reads the raw
@@ -57,6 +65,7 @@ class WorldModel(nn.Module):
         state_dim: int,
         act_dim: int,
         reward_channels: tuple = (),
+        weight_channels: tuple = (),
         term_channels: tuple = (),
         feat_fn: Optional[Callable[[Tensor], Tensor]] = None,
         feat_dim: Optional[int] = None,
@@ -83,6 +92,9 @@ class WorldModel(nn.Module):
         self.reward_heads = nn.ModuleDict(
             {c: _mlp(2 * self.state_dim + self.act_dim, 1,
                      hidden=(128, 128)) for c in reward_channels})
+        self.weight_heads = nn.ModuleDict(
+            {c: _mlp(2 * self.state_dim + self.act_dim, 1,
+                     hidden=(64, 64)) for c in weight_channels})
 
         self.register_buffer("input_mean", torch.zeros(in_dim))
         self.register_buffer("input_std", torch.ones(in_dim))
@@ -130,6 +142,12 @@ class WorldModel(nn.Module):
         x = torch.cat((state, action, next_state), dim=-1)
         return self.reward_heads[channel](x).squeeze(-1)
 
+    def weight(self, channel: str, state: Tensor, action: Tensor,
+               next_state: Tensor) -> Tensor:
+        """Learned weight head — (…,S),(…,A),(…,S) -> (…,)."""
+        x = torch.cat((state, action, next_state), dim=-1)
+        return self.weight_heads[channel](x).squeeze(-1)
+
 
 def rollout_states(model: WorldModel, state: Tensor, actions: Tensor,
                    mask: Tensor) -> Tensor:
@@ -144,14 +162,16 @@ def rollout_states(model: WorldModel, state: Tensor, actions: Tensor,
 
 def wm_loss(model: WorldModel, pred_next: Tensor, batch: Dict[str, Tensor],
             ch_index: Mapping[str, int], reward_channels: tuple,
-            term_channels: tuple):
-    """Window-batch loss: state MSE + per-channel term BCE + reward MSE.
+            term_channels: tuple, weight_channels: tuple = ()):
+    """Window-batch loss: state MSE + per-channel term BCE + reward MSE
+    + weight MSE.
 
     ``batch`` keys: ``next_state`` (B,L,S), ``state`` (B,L,S),
     ``action`` (B,L,A), ``done`` (B,L,C), ``rew`` (B,L,C),
-    ``present`` (B,C) — channel-presence flags (a channel absent from a
-    trajectory contributes no labels), ``mask`` (B,L).  ``ch_index``
-    maps channel name -> column in the (…, C) label tensors.
+    ``aw`` (B,L,C), ``present`` (B,C) — channel-presence flags (a
+    channel absent from a trajectory contributes no labels),
+    ``mask`` (B,L).  ``ch_index`` maps channel name -> column in the
+    (…, C) label tensors.
     """
     bs = batch["mask"].shape[0]
     mask = batch["mask"]
@@ -161,7 +181,7 @@ def wm_loss(model: WorldModel, pred_next: Tensor, batch: Dict[str, Tensor],
     state_err = (((pred_next - target) /
                   model.correction_scale.clamp_min(1e-6))
                  .square().mean(-1) * mask).sum() / bs
-    term_errs, rew_errs = {}, {}
+    term_errs, rew_errs, w_errs = {}, {}, {}
     if term_channels:
         logits = model.term_logits(pred_next)
         for c in term_channels:
@@ -188,7 +208,23 @@ def wm_loss(model: WorldModel, pred_next: Tensor, batch: Dict[str, Tensor],
             ).reshape(mask.shape)
             rew_errs[c] = (((r_pred - batch["rew"][..., idx])
                             .square()) * m).sum() / bs
-    total = state_err + sum(term_errs.values()) + sum(rew_errs.values())
-    parts = {"state": state_err, **{f"term_{c}": v for c, v in term_errs.items()},
-             **{f"rew_{c}": v for c, v in rew_errs.items()}}
+    if weight_channels:
+        for c in weight_channels:
+            idx = ch_index[c]
+            m = mask if present is None else (
+                mask & present[:, None, idx])
+            w_pred = model.weight(
+                c, batch["state"].reshape(-1, batch["state"].shape[-1]),
+                batch["action"].reshape(-1, batch["action"].shape[-1]),
+                batch["next_state"].reshape(
+                    -1, batch["next_state"].shape[-1]),
+            ).reshape(mask.shape)
+            w_errs[c] = (((w_pred - batch["aw"][..., idx])
+                          .square()) * m).sum() / bs
+    total = (state_err + sum(term_errs.values())
+             + sum(rew_errs.values()) + sum(w_errs.values()))
+    parts = {"state": state_err,
+             **{f"term_{c}": v for c, v in term_errs.items()},
+             **{f"rew_{c}": v for c, v in rew_errs.items()},
+             **{f"w_{c}": v for c, v in w_errs.items()}}
     return total, parts

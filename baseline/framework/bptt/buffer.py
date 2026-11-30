@@ -144,6 +144,8 @@ class TrajBuffer:
                                  for e, t in sel]),
             "rew": torch.stack([self.eps[e]["rew"][t:t + length]
                                 for e, t in sel]),
+            "aw": torch.stack([self.eps[e]["aw"][t:t + length]
+                               for e, t in sel]),
             "present": torch.stack([self.eps[e]["present"]
                                     for e, t in sel]),
             "mask": make_mask(torch.stack(

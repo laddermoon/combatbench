@@ -28,7 +28,13 @@ termination head):
                      the mean actor_weight observed in the update's
                      real trajectories.
     term_channels:   channels that get a termination head; ``None`` =
-                     all channels.
+                     all channels, ``()`` = none.
+    weight_heads:    channels that get a LEARNED per-step actor-weight
+                     head trained on the real ``actor_weight`` labels —
+                     for gating that is not analytically computable on
+                     obs (state machines, curriculum schedules).  Its
+                     output is detached inside imagination.  Disjoint
+                     from ``weight_fns``.
     failure_terms:   optional ``state -> (…, F)`` feature map feeding
                      the termination heads (compact predictive features
                      like height/uprightness/velocities); ``None`` =
@@ -60,6 +66,7 @@ class BPTTSpec:
     reward_fns: Mapping[str, RewardFn] = field(default_factory=dict)
     weight_fns: Mapping[str, WeightFn] = field(default_factory=dict)
     term_channels: Optional[Tuple[str, ...]] = None
+    weight_heads: Tuple[str, ...] = ()
     failure_terms: Optional[Callable] = None
     failure_term_dim: int = 0
     imagine_scope: str = "ego"
@@ -83,6 +90,7 @@ class ExperimentDynaBPTT:
     reward_fns: Dict[str, RewardFn] = {}
     weight_fns: Dict[str, WeightFn] = {}
     term_channels: Optional[Tuple[str, ...]] = None
+    weight_heads: Tuple[str, ...] = ()
     failure_terms: Optional[Callable] = None
     failure_term_dim: int = 0
     imagine_scope: str = "ego"
@@ -103,6 +111,7 @@ class ExperimentDynaBPTT:
             reward_fns=dict(self.reward_fns),
             weight_fns=dict(self.weight_fns),
             term_channels=self.term_channels,
+            weight_heads=tuple(self.weight_heads),
             failure_terms=ft,
             failure_term_dim=int(self.failure_term_dim),
             imagine_scope=self.imagine_scope,
@@ -136,6 +145,18 @@ class ExperimentDynaBPTT:
                     f"bptt_spec.term_channels: {bad} are not reward "
                     f"channels {channels}"
                 )
+        bad = sorted(set(spec.weight_heads) - set(channels))
+        if bad:
+            raise ValueError(
+                f"bptt_spec.weight_heads: {bad} are not reward "
+                f"channels {channels}"
+            )
+        clash = sorted(set(spec.weight_heads) & set(spec.weight_fns))
+        if clash:
+            raise ValueError(
+                f"bptt_spec: {clash} declared in BOTH weight_fns and "
+                "weight_heads — pick one weight source per channel"
+            )
         if spec.failure_terms is not None and spec.failure_term_dim <= 0:
             raise ValueError(
                 "bptt_spec: failure_terms set but failure_term_dim <= 0"

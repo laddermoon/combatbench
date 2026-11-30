@@ -37,6 +37,7 @@ class ChanCtx:
     aw: float                       # static actor weight (real-traj mean)
     analytic: Optional[Callable[[Tensor, Tensor, Tensor], Tensor]] = None
     weight_fn: Optional[Callable[[Tensor, Tensor, Tensor], Tensor]] = None
+    has_weight_head: bool = False
     has_term_head: bool = True
     v_cap: float = 10.0
 
@@ -97,14 +98,22 @@ class Imagination:
                 J = J + (0.99 ** t) * alive_joint * smooth
 
             # Per-step channel weights — L1-normalized across channels
-            # (PPO's per-frame combination semantics): relative channel
-            # importance, decoupled from gradient scale.
+            # (PPO's per-frame combination semantics).  Resolution:
+            # analytic fn -> learned weight head -> static mean.
+            # Weights are ALWAYS detached: the weight is a constant
+            # multiplier of the objective, never a gradient channel —
+            # the true MDP's weight structure has no ∂J/∂w path, and a
+            # learned ŵ would let the actor inflate J by chasing head
+            # error instead of reward.
             ws = {}
             for c in self.chans:
-                w = c.weight_fn(state, a, s_next) \
-                    if c.weight_fn is not None \
-                    else torch.full((B,), float(c.aw), device=dev)
-                ws[c.name] = w
+                if c.weight_fn is not None:
+                    w = c.weight_fn(state, a, s_next)
+                elif c.has_weight_head:
+                    w = self.world.weight(c.name, state, a, s_next)
+                else:
+                    w = torch.full((B,), float(c.aw), device=dev)
+                ws[c.name] = w.detach()
             wsum = torch.stack([w.abs() for w in ws.values()]).sum(0) \
                 .clamp_min(1e-8)
 

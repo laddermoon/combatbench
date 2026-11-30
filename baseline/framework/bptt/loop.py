@@ -82,8 +82,10 @@ def save_run_config_bptt(experiment, run_dir: Path, *,
                 "wm_state": spec.wm_state,
                 "reward_fns": sorted(spec.reward_fns),
                 "weight_fns": sorted(spec.weight_fns),
-                "term_channels": list(spec.term_channels)
-                if spec.term_channels else "all",
+                "weight_heads": list(spec.weight_heads),
+                "term_channels": (list(spec.term_channels)
+                                  if spec.term_channels is not None
+                                  else "all"),
                 "failure_term_dim": spec.failure_term_dim,
                 "imagine_scope": spec.imagine_scope,
             },
@@ -233,7 +235,8 @@ def _try_step(opt, params) -> bool:
 
 def wm_phase(world, buf: TrajBuffer, opt_w, bp: BPTTParams,
              ch_index: Dict[str, int], reward_heads: Tuple[str, ...],
-             term_chs: Tuple[str, ...], gen) -> Dict[str, float]:
+             term_chs: Tuple[str, ...], gen,
+             weight_heads: Tuple[str, ...] = ()) -> Dict[str, float]:
     parts_acc, n, skips = {}, 0, 0
     for _ in range(bp.wm_batches):
         b = buf.sample_windows(bp.wm_batch, bp.wm_window, gen)
@@ -242,7 +245,7 @@ def wm_phase(world, buf: TrajBuffer, opt_w, bp: BPTTParams,
         pred = rollout_states(
             world, b["state"][:, 0], b["action"], b["mask"])
         loss, parts = wm_loss(world, pred, b, ch_index,
-                              reward_heads, term_chs)
+                              reward_heads, term_chs, weight_heads)
         opt_w.zero_grad(set_to_none=True)
         if not torch.isfinite(loss):
             skips += 1
@@ -294,7 +297,9 @@ def _resolve_chans(channels, spec: BPTTSpec, bp: BPTTParams,
             aw_sum[ch.name] += float(np.asarray(
                 cd.actor_weight, dtype=np.float64).mean())
             aw_n[ch.name] += 1
-    term = spec.term_channels or tuple(ch.name for ch in channels)
+    term = (tuple(ch.name for ch in channels)
+            if spec.term_channels is None else spec.term_channels)
+    weight_heads = set(spec.weight_heads)
     return [
         ChanCtx(
             name=ch.name,
@@ -303,6 +308,7 @@ def _resolve_chans(channels, spec: BPTTSpec, bp: BPTTParams,
             aw=aw_sum[ch.name] / max(aw_n[ch.name], 1),
             analytic=spec.reward_fns.get(ch.name),
             weight_fn=spec.weight_fns.get(ch.name),
+            has_weight_head=ch.name in weight_heads,
             has_term_head=ch.name in term,
             v_cap=bp.cap_for(ch.name),
         )
@@ -336,7 +342,8 @@ def train_bptt(
     ch_index = {ch.name: i for i, ch in enumerate(channels)}
     head_chs = tuple(
         ch.name for ch in channels if ch.name not in spec.reward_fns)
-    term_chs = tuple(spec.term_channels or reward_keys)
+    term_chs = (reward_keys if spec.term_channels is None
+                else tuple(spec.term_channels))
 
     def _shutdown_handler(signum, frame):
         if os.getpgrp() == os.getpid():
@@ -375,7 +382,8 @@ def train_bptt(
     }
     world = WorldModel(
         state_dim=state_dim, act_dim=act_dim,
-        reward_channels=head_chs, term_channels=term_chs,
+        reward_channels=head_chs, weight_channels=tuple(spec.weight_heads),
+        term_channels=term_chs,
         feat_fn=spec.failure_terms,
         feat_dim=spec.failure_term_dim or None,
     ).to(device)
@@ -414,7 +422,8 @@ def train_bptt(
     print(f"run_dir={run_dir} experiment={cp.name} algo=bptt", flush=True)
     print(f"[DEBUG] horizon={bp.horizon} starts={bp.starts} "
           f"wm_batches={bp.wm_batches}x{bp.wm_batch} "
-          f"reward_heads={head_chs} term_heads={term_chs} "
+          f"reward_heads={head_chs} weight_heads={tuple(spec.weight_heads)} "
+          f"term_heads={term_chs} "
           f"ppo_blend_every={bp.ppo_blend_every}", flush=True)
 
     rollouter = ParallelRollouter(
@@ -466,7 +475,8 @@ def train_bptt(
             for i in range(bp.warmup_wm_updates):
                 parts = wm_phase(world, buf, opt_w,
                                  dataclasses.replace(bp, wm_batches=1),
-                                 ch_index, head_chs, term_chs, gen)
+                                 ch_index, head_chs, term_chs, gen,
+                                 tuple(spec.weight_heads))
                 if (i + 1) % 100 == 0:
                     print(f"[warmup] wm {i+1}: {parts}", flush=True)
 
@@ -515,7 +525,8 @@ def train_bptt(
             # --- 3. WM phase -------------------------------------------
             t0 = time.perf_counter()
             wm_stats = wm_phase(world, buf, opt_w, bp, ch_index,
-                                head_chs, term_chs, gen)
+                                head_chs, term_chs, gen,
+                                tuple(spec.weight_heads))
             t_wm = time.perf_counter() - t0
 
             # --- 4. imagine + critic fit --------------------------------
