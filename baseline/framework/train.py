@@ -27,6 +27,13 @@ def _sac_registry():
     return get_sac_experiment, list_sac_experiments
 
 
+def _bptt_registry():
+    from baseline.experiments_dynabptt import (
+        get_dynabptt_experiment, list_dynabptt_experiments,
+    )
+    return get_dynabptt_experiment, list_dynabptt_experiments
+
+
 def _parse_args() -> Tuple[argparse.Namespace, argparse.ArgumentParser]:
     parser = argparse.ArgumentParser(
         description="Unified trainer — PPO and SAC."
@@ -36,7 +43,7 @@ def _parse_args() -> Tuple[argparse.Namespace, argparse.ArgumentParser]:
         help="Experiment name (e.g. basic_balance, hybrid_standup_balance).",
     )
     parser.add_argument(
-        "--algo", type=str, default=None, choices=["ppo", "sac"],
+        "--algo", type=str, default=None, choices=["ppo", "sac", "bptt"],
         help="Training algorithm (default: ppo). With --list-experiments, "
              "limits the listed registry when provided.",
     )
@@ -207,6 +214,36 @@ def _validate_sac_args(args: argparse.Namespace) -> None:
         )
 
 
+def _validate_bptt_args(args: argparse.Namespace) -> None:
+    """Reject PPO-diagnostic flags that have no BPTT counterpart."""
+    if args.algo != "bptt":
+        return
+    unsupported = []
+    if args.no_confidence:
+        unsupported.append("--no-confidence")
+    if args.adv_winsorize_sigma is not None:
+        unsupported.append("--adv-winsorize-sigma")
+    if args.adv_norm is not None:
+        unsupported.append("--adv-norm")
+    if args.dual_clip_c is not None:
+        unsupported.append("--dual-clip-c")
+    if args.dump_at:
+        unsupported.append("--dump-at")
+    if args.dump_full_grad:
+        unsupported.append("--dump-full-grad")
+    if args.collector != "cpu":
+        unsupported.append(f"--collector={args.collector}")
+    if args.collector_batch_size != 64:
+        unsupported.append("--collector-batch-size")
+    if args.collector_devices:
+        unsupported.append("--collector-devices")
+    if unsupported:
+        raise SystemExit(
+            "Error: the following options are not supported "
+            f"by BPTT: {', '.join(unsupported)}"
+        )
+
+
 def _setup_logging(run_dir: Path, background: bool) -> Path:
     """Set up file logging to run_dir/train.log.
 
@@ -267,6 +304,7 @@ class _TeeStream:
 def main() -> None:
     args, parser = _parse_args()
     _validate_sac_args(args)
+    _validate_bptt_args(args)
 
     if args.list_experiments:
         requested_algo = args.algo
@@ -293,6 +331,22 @@ def main() -> None:
                         print(f"    {name}: channels={[ch.name for ch in channels]}")
                     except Exception as e:
                         print(f"    {name}: (requires constructor args: {e})")
+        if requested_algo in (None, "bptt"):
+            from baseline.framework.bptt.experiment import (
+                ExperimentDynaBPTT)
+            get_bptt_experiment, list_bptt_experiments = _bptt_registry()
+            print("  [BPTT]")
+            for name in list_bptt_experiments():
+                try:
+                    exp = get_bptt_experiment(name)
+                    if not isinstance(exp, ExperimentDynaBPTT):
+                        print(f"    {name}: (legacy dynabptt — not a "
+                              f"bptt-backend experiment)")
+                        continue
+                    channels = exp.reward_channels()
+                    print(f"    {name}: channels={[ch.name for ch in channels]}")
+                except Exception as e:
+                    print(f"    {name}: ({e})")
         return
 
     if args.experiment is None:
@@ -319,6 +373,14 @@ def main() -> None:
         except KeyError:
             print(f"Error: Unknown SAC experiment {args.experiment!r}.")
             print(f"  Available SAC: {list_sac_experiments()}")
+            raise SystemExit(1)
+    elif algo == "bptt":
+        get_bptt_experiment, list_bptt_experiments = _bptt_registry()
+        try:
+            experiment = get_bptt_experiment(args.experiment, **set_params)
+        except KeyError:
+            print(f"Error: Unknown BPTT experiment {args.experiment!r}.")
+            print(f"  Available BPTT: {list_bptt_experiments()}")
             raise SystemExit(1)
     else:
         get_ppo_experiment, list_ppo_experiments = _ppo_registry()
@@ -424,7 +486,7 @@ def main() -> None:
             f"from update {args.dual_clip_from_update}", flush=True,
         )
 
-    if param_patches and algo == "ppo":
+    if param_patches and algo in ("ppo", "bptt"):
         for from_u, key, val in sorted(param_patches):
             print(f"[param] {key}={val} from update {from_u}", flush=True)
 
@@ -444,6 +506,19 @@ def main() -> None:
             )
             experiment.common_params = lambda: cp
             experiment.sac_params = lambda: sp
+        elif algo == "bptt":
+            cp = experiment.common_params()
+            bp = experiment.bptt_params()
+            cp = dataclasses.replace(cp, max_updates=2, episodes_per_update=8,
+                                     eval_episodes=4, eval_interval=1,
+                                     rollout_workers=2)
+            bp = dataclasses.replace(
+                bp, warmup_episodes=8, warmup_wm_updates=5,
+                wm_batches=2, wm_batch=64, starts=32,
+                real_critic_eps=4, real_critic_batches=2,
+                critic_epochs=2)
+            experiment.common_params = lambda: cp
+            experiment.bptt_params = lambda: bp
         else:
             cp = experiment.common_params()
             pp = experiment.ppo_params()
@@ -460,7 +535,7 @@ def main() -> None:
     # the SAC path keeps the inline format until SAC migrates.
     if args.run_name:
         run_name = args.run_name
-    elif algo == "ppo":
+    elif algo == "ppo" or algo == "bptt":
         run_name = experiment.run_name()
     else:
         run_name = f"train_{experiment.name}_{algo}_{time.strftime('%Y%m%d_%H%M%S')}"
@@ -520,6 +595,9 @@ def main() -> None:
     if algo == "sac":
         from baseline.framework.sac.loop import save_run_config_sac
         save_run_config_sac(experiment, run_dir, smoke=args.smoke)
+    elif algo == "bptt":
+        from baseline.framework.bptt.loop import save_run_config_bptt
+        save_run_config_bptt(experiment, run_dir, smoke=args.smoke)
     else:
         from baseline.framework.ppo.loop import save_run_config
         save_run_config(experiment, run_dir, smoke=args.smoke, algo=algo,
@@ -561,6 +639,15 @@ def main() -> None:
             config_lock=args.config_lock,
             dump_ticks=dump_updates,
             dump_hypothesis=args.dump_hypothesis,
+            param_patches=param_patches,
+        )
+    elif algo == "bptt":
+        from baseline.framework.bptt.loop import train_bptt
+        train_bptt(
+            experiment,
+            run_dir=run_dir,
+            resume_from=resume_from,
+            reset_update=args.reset_update,
             param_patches=param_patches,
         )
     else:

@@ -21,58 +21,71 @@
 5. imagine phase（所有模型冻结，只 actor 更新）:
      starts = buffer 任意访问点
      s_{t+1} = s_t + Δ(s_t, a_t)          ← WM
-     r_c     = r̂_c(s_t, a_t)              ← reward head
+     r_c     = 解析式(s,a,s') 或 r̂_c      ← 混合：能算的算，不能算的学
      alive_c = Π(1 − P̂_term,c)           ← term head，per channel 独立
-     J = Σ_c aw_c·[Σγᵗ·alive_c·r_c + γᴴ·alive_c·V_c(s_H)]
+     J = Σ_c wn_c·[Σγᵗ·alive_c·r_c + γᴴ·alive_c·V_c(s_H)]
+     （wn_c = 逐帧 actor_weight 的 L1 归一）
      actor ← BPTT(loss = −J)
 6. critic fit（actor 步之后）:
      想象 GAE(λ) + 真实 MC return（fix A 防通胀）
 7. 导出 → on_eval → post_update → ckpt   ← 全白拿
 ```
 
-## Actor 适配：同权重两路径
+## Actor 适配：同权重两路径（零 adapter）
 
 ```
-采集:   policy.sample()              ← PPO 原生探索
-想象内:  DetForward = mean→bound     ← adapter 抽确定性核，可微
-部署:   policy.act() / to_blueprint()← 白拿：eval/视频/exports 零改动
+采集:   policy.sample()                   ← PPO 原生探索
+想象内:  actor.deterministic_action(obs)  ← 全策略族原生确定性核（mean→bound），可微
+部署:   policy.act() / to_blueprint()     ← 白拿：eval/视频/exports 零改动
 ```
 
-## WMState 收集：opt-in Observer（不扩展 simulator 接口）
+## WM 状态定义：v1 = obs（simulator 层切片）
+
+v1 状态 = 轨迹 obs，由 **env blueprint 的 simulator** 决定内容——
+`envs/humanoid21/self_obs.py` 的 `SelfObsSimulator` 把 96 维切成 57 维
+自我段（V2Simulator 同款模式；纯观测变换，物理零改动，和
+SelfOnlyStandupSimulator 的区别是不动碰撞位）。整条链路
+Episode→Trajectory→buffer→导出→eval→video 自动对齐，policy 零包装。
+
+cs-mode（observer 通道 → 最小物理状态 + learned decoder）留作 v2 升级：
+`WMStateObserver`（`envs/humanoid21/wm_state.py`，opt-in plugin，
+`wm_state: {cls: "envs.humanoid21.wm_state:WMStateObserver"}`）已实现
+并归入旧 dynabptt 线使用；bptt 框架里 `wm_state="obs"` 以外取值
+fail-loud。
+
+## spec 槽（ExperimentDynaBPTT mixin，类属性声明，均有默认值）
 
 ```python
-# envs/humanoid21/wm_state.py — 已实现
-class WMStateObserver(BaseObserverPlugin):
-    # 每帧 get_core_state() → flatten → {agent_id: (55,)}
-    # 状态编码定义权归 simulator 侧；外部 WM 不满意就写自己的 Observer 换掉
+class BasicBalanceBPTT(ExperimentDynaBPTT, BasicBalance):  # mixin 在前（run_name 等）
+    name          = "basic_balance_bptt"
+    env_blueprint = "basic_balance_v2_phi_selfobs_env.yaml"
+    obs_dim       = 57
+    reward_fns    = {"r_fall": r_fall_fn}         # 解析式通道
+    weight_fns    = {"r_cross": phi_sq_fn}        # 想象内逐帧门控
+    failure_terms = balance_failure_terms         # 6 维提前量特征
+    failure_term_dim = 6
+    bptt_overrides = {"v_cap": {"r_fall": 1.0}}
 ```
 
-- env blueprint 里声明即用（同 `VideoRecorderPlugin` 用法）：
-  `wm_state: {cls: "envs.humanoid21.wm_state:WMStateObserver"}`
-- 数据走 `episode.observer_outputs["wm_state"]` → 训练侧按帧取 `(T,55)`
-- 帧语义：frame[i] 是 s_{i+1}（post-action），转移对为 `(cs[i-1], act[i])→cs[i]`
-- 不声明就没这个通道 —— wm_state 是显式 opt-in，实验知情但零改动
+- `reward_fns` 未覆盖的通道 → learned reward head（真实标签训练）
+- `weight_fns` 未覆盖的通道 → 静态标量 = 该 update 真实轨迹 actor_weight 均值
+- `term_channels=None` → 全部通道各一头；`imagine_scope="ego"`（v1 唯一值）
+- `BPTTParams` 旋钮（H/starts/wm_*/warmup/blend/lr…）经 `bptt_overrides` 覆盖
+- 想象内逐帧权重按 `Σ_c|w_c|=1` L1 归一（沿用 PPO per-frame 合并语义）
 
-## spec 槽（ExperimentDynaBPTT 继承 PPO 实验后只需声明，均有默认值）
-
-```python
-class BasicBalanceBPTT(BasicBalance):
-    wm_state  = "wm_state"     # observer 通道名（env_bp 已挂 WMStateObserver）
-    reward_heads = {"r_fall": "analytic",   # 有解析式用解析式
-                    "r_cross": "head"}       # 状态机 reward 用学出来的 head
-    failure_terms = "default6"  # 默认 6 维提前量特征（fix B 配方）
-```
-
-## 文件落点
+## 文件落点（已实现）
 
 ```
 baseline/framework/bptt/
-├── world.py      wm_state-delta MLP + reward heads(c) + term head
-├── buffer.py     Episode → (wm_state, act, 标签) 窗口/起点/episode 采样
-├── imagine.py    per-channel alive + 加权 J + GAE/MC critic fit
-├── actor_wrap.py TrainablePolicy → DetForward adapter（按策略族分 shim）
-├── loop.py       train_bptt()  ← 同 train_ppo 编排骨架
-└── train.py      --algo bptt 第三条分发路径
+├── params.py     BPTTParams（H/starts/wm_*/warmup/v_cap/smooth/blend/lr）
+├── world.py      obs-delta MLP + per-channel reward/term heads
+├── buffer.py     TrajBuffer：per-agent 序列 + 窗口/起点/episode 采样
+├── imagine.py    per-channel alive + L1 加权 J + GAE/MC critic fit
+├── experiment.py BPTTSpec + ExperimentDynaBPTT mixin
+└── loop.py       train_bptt()  ← 同 train_ppo 编排骨架 + ckpt/resume
+baseline/framework/train.py   --algo bptt 第三条分发（experiments_dynabptt 注册表）
+envs/humanoid21/self_obs.py   SelfObsSimulator（obs 切片，物理不变）
+baseline/experiments_dynabptt/exp_basic_balance_bptt.py  直通实验
 ```
 
 ## 验证协议（"加速"必须可证伪）
