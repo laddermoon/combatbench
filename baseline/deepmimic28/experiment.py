@@ -65,14 +65,14 @@ class DeepMimic28Track(CombatExperimentPPOBase):
     # --- PPO（MimicKit 对齐）---
     learning_rate: float = 1e-4       # = 他的 SGD lr（actor_optimizer='sgd' 保真对齐）
     critic_learning_rate: float = 1e-4
-    target_kl: float = 0.0            # 他无 KL early-stop
+    target_kl: float = 0.03           # 排除法定向修复（2026-12-03 用户决策）：Adam 大步幅下 5ep×4k小buffer 重复扫荡致 KL5-8 破坏更新——开 trust-region 安全阀（actor 停 critic 续）
     update_epochs: int = 5            # actor_epochs=5（框架无分离，critic 同步 5）
     minibatch_size: int = 4096
     adv_winsorize_sigma: float = 4.0  # = 他的 norm_adv_clip
     action_bound_weight: float = 10.0  # = 他的 action_bound_weight（承重正则，防均值出界死亡螺旋）
     # 优化器用框架默认 Adam（用户决策 2026-12-02：不折腾优化器）
 
-    episodes_per_update: int = 256
+    episodes_per_update: int = 2048   # 排除法定向修复：~32k样本/update 逼近上游131k密度（原256×16步仅4k，优势估计噪声主导）
     max_updates: int = 2000
     eval_interval: int = 5
     eval_episodes: int = 16
