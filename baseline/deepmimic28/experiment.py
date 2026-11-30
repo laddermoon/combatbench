@@ -197,8 +197,10 @@ class DeepMimic28Track(CombatExperimentPPOBase):
                 falls += 1
             elif reason == "track_deviation":
                 devs += 1
+            elif reason == "track_clip_end":
+                timeouts += 1   # clip 播完=真实完成（沿用 timeouts 计数器，下游 complete 字段）
             elif reason == "timeout" or not reason:
-                timeouts += 1
+                pass  # 300步安全上限：理论上不会发生（clip 仅77步）
             survives.append(float(T) / self.episode_steps)
             rew = extract_per_step_field(
                 ep.observer_outputs, self._OBS_KEY, 'reward', ep.num_frames)
