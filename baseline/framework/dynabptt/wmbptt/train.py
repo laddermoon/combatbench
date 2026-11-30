@@ -86,6 +86,7 @@ def main() -> None:
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--episodes-per-update", type=int, default=16)
+    ap.add_argument("--buffer-capacity", type=int, default=65536)
     ap.add_argument("--max-steps", type=int, default=400)
     ap.add_argument("--warmup-episodes", type=int, default=64)
     ap.add_argument("--warmup-wm-updates", type=int, default=300)
@@ -123,7 +124,7 @@ def main() -> None:
     opt_a = torch.optim.Adam(actor.parameters(), lr=args.actor_lr)
     opt_c = torch.optim.Adam(critic.parameters(), lr=args.lr)
     gen = torch.Generator(device=dev).manual_seed(args.seed)
-    buf = ReplayBuffer(dev)
+    buf = ReplayBuffer(dev, capacity=args.buffer_capacity)
 
     pool = C.make_pool(bp, args.workers)
     sd = {k: v.cpu() for k, v in actor.state_dict().items()}
