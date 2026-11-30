@@ -69,7 +69,7 @@ class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
         # u150 both flat — it polishes, never discovers).  One real PPO
         # update on the same trajectories every 5 updates injects
         # stochastic-discovery advantage signal.
-        "ppo_blend_every": 5,
+        "ppo_blend_every": 3,
     }
 
 
