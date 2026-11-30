@@ -43,7 +43,7 @@ ENV_BLUEPRINT_NAME = "standup_4stage_dense_v2_env.yaml"
 
 CS_OBSERVER_NAME = "dynabptt_cs"
 CS_OBSERVER_SPEC = {
-    "cls": "baseline.framework.dynabptt.corestate:CoreStateObserver",
+    "cls": "envs.humanoid21.wm_state:WMStateObserver",
     "config": {},
 }
 REWARDER_NAMES = {"robot_a": "standing_balance_a", "robot_b": "standing_balance_b"}

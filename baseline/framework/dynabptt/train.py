@@ -48,7 +48,7 @@ from baseline.framework.dynabptt.world_model import WorldModel
 
 CS_OBSERVER_NAME = "dynabptt_cs"
 CS_OBSERVER_SPEC = {
-    "cls": "baseline.framework.dynabptt.corestate:CoreStateObserver",
+    "cls": "envs.humanoid21.wm_state:WMStateObserver",
     "config": {},
 }
 

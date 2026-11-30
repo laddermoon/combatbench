@@ -38,11 +38,26 @@
 部署:   policy.act() / to_blueprint()← 白拿：eval/视频/exports 零改动
 ```
 
+## WMState 收集：opt-in Observer（不扩展 simulator 接口）
+
+```python
+# envs/humanoid21/wm_state.py — 已实现
+class WMStateObserver(BaseObserverPlugin):
+    # 每帧 get_core_state() → flatten → {agent_id: (55,)}
+    # 状态编码定义权归 simulator 侧；外部 WM 不满意就写自己的 Observer 换掉
+```
+
+- env blueprint 里声明即用（同 `VideoRecorderPlugin` 用法）：
+  `wm_state: {cls: "envs.humanoid21.wm_state:WMStateObserver"}`
+- 数据走 `episode.observer_outputs["wm_state"]` → 训练侧按帧取 `(T,55)`
+- 帧语义：frame[i] 是 s_{i+1}（post-action），转移对为 `(cs[i-1], act[i])→cs[i]`
+- 不声明就没这个通道 —— wm_state 是显式 opt-in，实验知情但零改动
+
 ## spec 槽（ExperimentDynaBPTT 继承 PPO 实验后只需声明，均有默认值）
 
 ```python
 class BasicBalanceBPTT(BasicBalance):
-    wm_state  = "obs"          # 用 Episode.observations，无需 recorder
+    wm_state  = "wm_state"     # observer 通道名（env_bp 已挂 WMStateObserver）
     reward_heads = {"r_fall": "analytic",   # 有解析式用解析式
                     "r_cross": "head"}       # 状态机 reward 用学出来的 head
     failure_terms = "default6"  # 默认 6 维提前量特征（fix B 配方）
@@ -52,8 +67,8 @@ class BasicBalanceBPTT(BasicBalance):
 
 ```
 baseline/framework/bptt/
-├── world.py      obs-delta MLP + reward heads(c) + term head
-├── buffer.py     Episode → (obs, act, 标签) 窗口/起点/episode 采样
+├── world.py      wm_state-delta MLP + reward heads(c) + term head
+├── buffer.py     Episode → (wm_state, act, 标签) 窗口/起点/episode 采样
 ├── imagine.py    per-channel alive + 加权 J + GAE/MC critic fit
 ├── actor_wrap.py TrainablePolicy → DetForward adapter（按策略族分 shim）
 ├── loop.py       train_bptt()  ← 同 train_ppo 编排骨架
