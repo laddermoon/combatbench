@@ -42,6 +42,10 @@ class BPTTParams:
                     trajectories every N updates, in addition to the
                     normal BPTT step (accelerator fallback — pulls the
                     policy back onto the true objective).
+    frontier_frac / frontier_oversample:
+                    fraction of imagination seeds picked by top
+                    combined-critic value from an oversampled uniform
+                    pool (rest stay uniform); 0 = uniform starts.
     """
     horizon: int = 16
     starts: int = 256
@@ -68,6 +72,14 @@ class BPTTParams:
     critic_lr: Optional[float] = None
     grad_elem_clip: float = 0.1
     ppo_blend_every: int = 0
+    # Frontier-biased imagination seeds (prioritized-sweeping analogue):
+    # fraction of starts picked by top combined-critic value out of an
+    # oversampled uniform pool; the rest stay uniform for coverage.
+    # 0.0 = uniform starts (default; balance-like tasks don't need it).
+    # For absorbing-state-dominated tasks (standup: ~90% of frames are
+    # "lying flat"), uniform seeds waste nearly all imagined gradient.
+    frontier_frac: float = 0.0
+    frontier_oversample: int = 4
 
     def cap_for(self, channel: str) -> float:
         if isinstance(self.v_cap, dict):

@@ -42,6 +42,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
+from torch import nn
 
 from envs.framework.policy import PolicyBlueprint
 
@@ -316,6 +317,40 @@ def _resolve_chans(channels, spec: BPTTSpec, bp: BPTTParams,
     ]
 
 
+def _frontier_starts(buf: TrajBuffer, critics: Dict[str, nn.Module],
+                     chans: List[ChanCtx], bp: BPTTParams, gen):
+    """Frontier-biased imagination seeds.
+
+    Oversample uniform buffer starts, score each seed by the combined
+    critic value ``Σ_c |aw_c|·V_c(s) / Σ_c|aw_c|`` (same L1 weighting
+    as the imagined J), take the top ``frontier_frac`` and fill the
+    remainder uniformly for coverage.  While V is still flat the
+    ranking is noise → degrades gracefully to uniform sampling.
+    """
+    n = int(bp.starts)
+    frac = float(bp.frontier_frac)
+    if frac <= 0.0:
+        return buf.sample_starts(n, gen)
+    n_top = min(int(round(n * frac)), n)
+    n_pool = max(n * int(bp.frontier_oversample), n + n_top)
+    pool = buf.sample_starts(n_pool, gen)
+    if pool is None:
+        return None
+    with torch.no_grad():
+        wsum = sum(abs(c.aw) for c in chans) or 1.0
+        score = torch.zeros(pool["obs"].shape[0],
+                            device=pool["obs"].device)
+        for c in chans:
+            score = score + (abs(c.aw) / wsum) * critics[c.name](
+                pool["obs"]).squeeze(-1)
+        sel = [torch.topk(score, n_top).indices,
+               torch.randint(n_pool, (n - n_top,), generator=gen,
+                             device=pool["obs"].device)]
+        sel = torch.cat(sel)
+    return {"obs": pool["obs"][sel],
+            "prev_act": pool["prev_act"][sel]}
+
+
 # ---------------------------------------------------------------------------
 # Train
 # ---------------------------------------------------------------------------
@@ -532,8 +567,8 @@ def train_bptt(
             # --- 4. imagine + critic fit --------------------------------
             t0 = time.perf_counter()
             stats: Dict[str, float] = dict(wm_stats)
-            starts = buf.sample_starts(bp.starts, gen)
             chans = _resolve_chans(channels, spec, bp, trajs)
+            starts = _frontier_starts(buf, critics, chans, bp, gen)
             if starts is not None and kept > 0:
                 stats.update(imagine_update(
                     world, actor, critics, opt_a, opt_c, starts,

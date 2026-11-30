@@ -49,6 +49,15 @@ class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
     weight_heads = ("r_std_clip",)      # learn the 3·φ² gate on aw labels
     bptt_overrides = {
         "v_cap": {"r_potential": 1.0, "r_std_clip": 300.0},
+        # Absorbing-state fix: ~90% of frames are "lying flat", so
+        # uniform imagination seeds mostly train "lie still".  Bias
+        # 70% of seeds to the critic-value frontier (top of a 4x
+        # oversampled pool); the rest stay uniform for coverage.
+        "frontier_frac": 0.7,
+        "frontier_oversample": 4,
+        # The -0.005·||Δa||² smoothness penalty rewards inaction during
+        # the discovery phase — relax it for standup.
+        "smooth_w": 0.02,
     }
 
 
