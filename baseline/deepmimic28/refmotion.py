@@ -176,13 +176,40 @@ class RefMotion:
 
         # ---- 破解到 28 hinge 角度（MuJoCo qpos 语义）----
         self.hinge_pos = np.zeros((T, 28), dtype=np.float64)
+        sph_eul = {}  # group -> (T,3) 连续性修复后的 euler 三角
         for hinge, group, aidx, sph in hinge_layout():
             col = {n: i for i, n in enumerate(
                 [h for hh in hinge_layout() for h in [hh[0]]])}[hinge]
             jidx = KIN_JOINTS.index(group)
             if sph:
-                eul = np.array([decompose_sph_to_hinges(self.joint_quat[t, jidx])
-                                for t in range(T)])                # (T,3) xyz序
+                if group not in sph_eul:
+                    eul = np.array([decompose_sph_to_hinges(self.joint_quat[t, jidx])
+                                    for t in range(T)])            # (T,3) xyz序
+                    # 欧拉分支连续性修复：分解存在等价表示
+                    # (x,y,z) ≡ (x+π, π−y, z+π)，gimbal 区附近逐帧分解会在
+                    # 两支间跳变（三角同时跳 ~π），有限差分速度被污染到
+                    # 178 rad/s（物理不可能）。逐帧选距前一帧最近的分支。
+                    fixed = eul.copy()
+                    for t in range(1, T):
+                        prev = fixed[t - 1]
+                        base = eul[t]
+                        flip = base.copy()
+                        flip[0] = base[0] + np.pi
+                        flip[1] = np.pi - base[1]
+                        flip[2] = base[2] + np.pi
+                        cands = [base, flip]
+                        best, bestd = base, None
+                        for c in cands:
+                            # 圆周距离
+                            d = np.abs((c - prev + np.pi) % (2 * np.pi) - np.pi).sum()
+                            if bestd is None or d < bestd:
+                                best, bestd = c, d
+                        fixed[t] = best
+                    # 再对各角做 2π 展开，保证时间连续
+                    for a in range(3):
+                        fixed[:, a] = np.unwrap(fixed[:, a])
+                    sph_eul[group] = fixed
+                eul = sph_eul[group]
                 self.hinge_pos[:, col] = eul[:, aidx]
             else:
                 self.hinge_pos[:, col] = group_slice[group][1][:, 0]
