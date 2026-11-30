@@ -164,9 +164,14 @@ def fit_critic_real(critic: nn.Module, opt_c,
                             device=y.device)
         l = ((critic(X[idx]) - y[idx]) ** 2).mean()
         opt_c.zero_grad(set_to_none=True)
+        if not torch.isfinite(l):
+            continue
         l.backward()
-        torch.nn.utils.clip_grad_norm_(critic.parameters(), 1.0)
-        opt_c.step()
+        gnorm = torch.nn.utils.clip_grad_norm_(critic.parameters(), 1.0)
+        if torch.isfinite(gnorm):
+            opt_c.step()
+        else:
+            opt_c.zero_grad(set_to_none=True)
         loss += float(l)
         n += 1
     return loss / max(n, 1)
@@ -186,13 +191,20 @@ def update(world: WorldModel, actor: nn.Module, critic: nn.Module,
                        device=device, obs_noise=obs_noise)
     loss, stats, crit = imag.rollout(starts)
     opt_a.zero_grad(set_to_none=True)
-    loss.backward()
-    for p in actor.parameters():
-        if p.grad is not None:
-            p.grad.clamp_(-grad_elem_clip, grad_elem_clip)
-    gnorm = torch.nn.utils.clip_grad_norm_(actor.parameters(), 1.0)
-    opt_a.step()
-    stats["actor_gnorm"] = float(gnorm)
+    if torch.isfinite(loss):
+        loss.backward()
+        for p in actor.parameters():
+            if p.grad is not None:
+                p.grad.clamp_(-grad_elem_clip, grad_elem_clip)
+        gnorm = torch.nn.utils.clip_grad_norm_(actor.parameters(), 1.0)
+        if torch.isfinite(gnorm):
+            opt_a.step()
+        else:
+            opt_a.zero_grad(set_to_none=True)
+            stats["actor_skip_nan"] = 1.0
+        stats["actor_gnorm"] = float(gnorm)
+    else:
+        stats["actor_skip_nan"] = 1.0
 
     # --- critic: GAE targets on the same imagined trajectory ----------
     targets = imag.gae_targets(crit)                     # (H,B)
@@ -210,9 +222,17 @@ def update(world: WorldModel, actor: nn.Module, critic: nn.Module,
         for mb in perm.view(critic_minibatches, -1):
             l = ((critic(X[mb]) - y[mb]) ** 2).mean()
             opt_c.zero_grad(set_to_none=True)
+            if not torch.isfinite(l):
+                stats["critic_skip_nan"] = 1.0
+                continue
             l.backward()
-            torch.nn.utils.clip_grad_norm_(critic.parameters(), 1.0)
-            opt_c.step()
+            gnorm = torch.nn.utils.clip_grad_norm_(
+                critic.parameters(), 1.0)
+            if torch.isfinite(gnorm):
+                opt_c.step()
+            else:
+                opt_c.zero_grad(set_to_none=True)
+                stats["critic_skip_nan"] = 1.0
             vloss += float(l)
     stats["vloss"] = vloss / (critic_epochs * critic_minibatches)
     with torch.no_grad():

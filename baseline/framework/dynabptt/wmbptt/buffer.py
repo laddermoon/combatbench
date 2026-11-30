@@ -47,13 +47,35 @@ class ReplayBuffer:
         self._win_idx: List[tuple] = []
         self._start_idx: List[tuple] = []
 
-    def add(self, ep: Dict[str, Tensor]) -> None:
+    def add(self, ep: Dict[str, Tensor]) -> int:
+        """Append an episode; truncate at first non-finite element.
+
+        A single NaN/inf in cs/feet/act would poison every downstream
+        loss (grad-clip cannot fix NaN grads — it multiplies them by a
+        NaN scale). Returns kept transitions; 0 means the episode was
+        dropped entirely. Caller should log nonzero drop counts."""
+        bad_s = (~torch.isfinite(ep["cs"])).any(-1) | \
+                (~torch.isfinite(ep["feet"])).any(-1)     # (T+1,)
+        bad_a = (~torch.isfinite(ep["act"])).any(-1)      # (T,)
+        if bad_s.any() or bad_a.any():
+            # cs[k] non-finite -> transition k-1 already poisoned;
+            # act[k] non-finite -> transition k poisoned.
+            n = min(int(torch.nonzero(bad_s).min()) - 1
+                    if bad_s.any() else 10**9,
+                    int(torch.nonzero(bad_a).min())
+                    if bad_a.any() else 10**9)
+            if n < 1:
+                return 0
+            ep = {"cs": ep["cs"][:n + 1], "feet": ep["feet"][:n + 1],
+                  "act": ep["act"][:n], "term": ep["term"][:n]}
+            ep["term"][-1] = True
         self.eps.append(ep)
         self.transitions += int(ep["act"].shape[0])
         while self.transitions > self.capacity and self.eps:
             self.transitions -= int(self.eps[0]["act"].shape[0])
             self.eps.pop(0)
         self._dirty = True
+        return int(ep["act"].shape[0])
 
     def _rebuild_index(self, window: int = 8) -> None:
         self._win_idx, self._start_idx = [], []

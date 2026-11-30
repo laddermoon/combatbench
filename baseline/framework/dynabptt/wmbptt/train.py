@@ -40,8 +40,24 @@ def ep_to_gpu(ep: dict, device: str) -> dict:
     return {k: torch.as_tensor(v, device=device) for k, v in ep.items()}
 
 
+def try_step(opt, params) -> bool:
+    """Clip + step only if the total grad norm is finite.
+
+    clip_grad_norm_ on NaN grads returns a NaN scale and smears NaN into
+    every weight — one bad batch then permanently kills the model (run6
+    died this way at u111). Non-finite grads mean the batch was poisoned;
+    skipping is the fail-safe, and wm_skip count stays visible in logs.
+    """
+    gnorm = torch.nn.utils.clip_grad_norm_(params, 1.0)
+    if not torch.isfinite(gnorm):
+        opt.zero_grad(set_to_none=True)
+        return False
+    opt.step()
+    return True
+
+
 def wm_phase(world, buf, opt_w, batches, batch, gen) -> dict:
-    parts_acc, n = {}, 0
+    parts_acc, n, skips = {}, 0, 0
     for _ in range(batches):
         b = buf.sample_windows(batch, WINDOW, gen)
         if b is None:
@@ -52,13 +68,18 @@ def wm_phase(world, buf, opt_w, batches, batch, gen) -> dict:
         loss, parts = world_model_loss(
             pred, logits, b["next_state"], b["terminated"], mask)
         opt_w.zero_grad(set_to_none=True)
+        if not torch.isfinite(loss):
+            skips += 1
+            continue
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(world.parameters(), 1.0)
-        opt_w.step()
+        skips += 0 if try_step(opt_w, world.parameters()) else 1
         for k, v in parts.items():
             parts_acc[k] = parts_acc.get(k, 0.0) + float(v)
         n += 1
-    return {k: v / max(n, 1) for k, v in parts_acc.items()}
+    out = {k: v / max(n, 1) for k, v in parts_acc.items()}
+    if skips:
+        out["skip_nan"] = float(skips)
+    return out
 
 
 def real_r_mean(eps_gpu) -> float:
@@ -160,8 +181,10 @@ def main() -> None:
                            args.seed + u, args.max_steps, actor_sd=sd,
                            sigma=args.sigma)
         eps_gpu = [ep_to_gpu(e, dev) for e in eps_np]
-        for e in eps_gpu:
-            buf.add(e)
+        dropped = sum(
+            1 for e in eps_gpu if buf.add(e) < len(e["act"]))
+        if dropped:
+            rec["buf_dropped"] = float(dropped)
         lens = np.array([len(e["act"]) for e in eps_np])
         rec["ep_len"] = float(lens.mean())
         rec["real_r"] = real_r_mean(eps_gpu)
@@ -185,6 +208,13 @@ def main() -> None:
                 args.real_critic_eps, gen), gen,
             batch=args.real_critic_batches)
 
+        # fail-loud tripwire: a NaN in any weight means a guard above
+        # missed something — better to die here than train garbage on.
+        for name, net in (("world", world), ("actor", actor),
+                          ("critic", critic)):
+            if not all(torch.isfinite(p).all() for p in net.parameters()):
+                raise RuntimeError(
+                    f"non-finite {name} weights at update {u}")
         if u % args.eval_every == 0 or u == args.updates:
             rec.update(eval_deploy(bp, pool, actor, args.workers,
                                    args.seed + 10_000 + u,
