@@ -8,6 +8,23 @@
 
 
 
+
+## v4 = 紧探索+dual-clip（运行中，pid 3800565/3808652）
+
+**v3 失败解剖（重要教训）**：explore_factor=-1 单独使用导致重要性比率爆炸——
+u1600 kl 尖峰 15.7万、ratio_max 6.5e7。根因链：紧行为 σ0.117 → 微小策略移动
+产生指数级 ratio → **负优势样本穿过标准 PPO clip 盲区**（min() 选中未裁剪分支，
+ratio·A 无限放大）→ 单 minibatch 内梯度毁灭，KL 闸只能 epoch 边界拦截为时已晚。
+eval key_err 0.216→0.547 退化实锤。v3 作废。
+
+**v4 修复**：dual_clip_c=3.0（Ye et al. 2020 发表解，框架内置仅未接线 base.py:291）。
+dual-clip floor：adv<0 且 ratio>c 时 surrogate 取 max(3·A, ratio·A) 封底。
+从 v2 u1505 干净 checkpoint 重新 resume（v3 毁灭震荡段不计入）。
+
+**判决信号**：ratio_max 是否回到 <100 量级；dual_clip_frac_mean 非零即机制在工作。
+若 ratio 仍爆 → 下一嫌疑是混合分布本身的 ratio 重尾性（component 权重切换），
+那时考虑 e=-0.5 或更小 lr。
+
 ## v3 紧探索实验（2026-12-03 深夜，运行中）——dmcc_v3_single/multi
 
 **背景判决**：v2 跑到 u1507/53M样本 ep_len 仍平 18/max47——patience 证伪。
