@@ -1,4 +1,36 @@
-# DeepMimic28 复现会话交接（2026-12-01 压缩）
+# DeepMimic28 复现会话交接（2026-12-03 CoreClip 转向）
+
+> **最新方向（用户决策 2026-12-03）**：放弃上游 expmap pkl 数据链，改用自家
+> `mocap/humanoid28` CoreClip 管线数据，在自己数据管线+仿真环境上复现 DeepMimic
+> 方法。上游 golden 曲线仅作粗略参照（不同动作不同难度）。
+> 历史章节（spinkick/pkl 时代）保留在下方备查，其中三个根因 bug 修复仍然有效。
+
+## 当前实验：dmcc_v1_single / dmcc_v1_multi（commit 33771f18）
+
+- **clip**: `mocap/humanoid28/data/core/accad_m2ma_kicks_g13_cresent_right.npz`
+  （L1 干净零跳变，2.6s/78帧/30fps，峰值速度 8.6rad/s；先用 L1 跑通再升级
+  g4_spinning_back_kick——最像 spinkick 但第21帧有 0.69rad 跳变）
+- **链路**: CoreClip npz（sim 原生 hinge，30Hz网格差分速度）→ CoreClipMotion
+  后端（coreclip_ref.py，与 RefMotion 同接口）→ RSI rsi_ok_frames 采样
+  （落位误差全零验证）→ clip 播完即终止（DeepMimic 2018 非循环动作原版惯例，
+  GAE 真 terminal 正确）→ MoG截断正态策略 + normalize_actions=True + 框架默认Adam
+  （用户三项决策，勿再翻案）
+- **已验证**: FK关键点误差0.0；速度世界系转换与FD逐位一致；动作裁剪率0%；
+  PD增益集与上游完全一致；短视界跟踪静止段8步偏差11-22mm
+- **开环回放动态段发散属预期**（无反馈纠正，DeepMimic的意义就是学纠正），非数据问题
+- **判决纪律**: ep_len 上限 ~76 步（clip长），survive 指标按300归一需×~4解读；
+  关键指标=complete率（eval clip完成率）+ reward/step 爬坡 + ep_len_mean 形态。
+  上游 bootstrap 需13M样本，我们每update仅~4k（256ep×~16步）——样本积累慢
+  是结构性的，判决点放 5M+ 样本（约 u1200+）。
+
+## 遗留观察项（非行动项）
+- update 内 KL 5-8 偏高（epoch 重复扫荡小 buffer 所致）——若 5M 样本仍平台，
+  这成为唯一剩余嫌疑，届时再议（用户已禁盲目超参实验，需先拿数据证据）
+- eval complete=0 且 dev 主导——早期正常（RSI 近尾帧的 trivial clip_end 不算数）
+
+---
+
+# —— 以下为 spinkick/pkl 时代历史存档（2026-12-01 压缩）——
 
 > 新会话入口：读本文件 + `envs/humanoid28/review.md` + `FREQ600_INVESTIGATION.md`。
 
