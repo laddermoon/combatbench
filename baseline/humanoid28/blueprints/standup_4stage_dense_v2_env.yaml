@@ -12,7 +12,7 @@ parameters:
     description: "Max action steps."
 
 runtime:
-  phy_steps_per_action: 25
+  phy_steps_per_action: 20   # 600Hz/30Hz（原 500Hz/20Hz=25）
   max_steps: ${max_steps}
   strict: true
 

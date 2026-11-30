@@ -428,7 +428,7 @@ def test_zero_gravity_servo_stability(sim):
     # PD 目标 = 当前姿态（reset 已写入 initial pose target，恰为当前姿态）
     q0 = sim.data.qpos[7:35].copy()
 
-    for _ in range(250):  # 0.5s
+    for _ in range(300):  # 0.5s @600Hz
         sim._apply_pd_control()
         mujoco.mj_step(sim.model, sim.data)
 

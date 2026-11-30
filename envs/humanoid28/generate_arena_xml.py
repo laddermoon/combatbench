@@ -46,7 +46,7 @@ humanoid28 仿真环境 XML 生成脚本（决策 #11：环境 XML 必须脚本�
    freejoint 的 qpos[0:3] 是绝对世界坐标（已实测验证），reset() 会写入
    绝对出生位置。robot_a 红色、robot_b 蓝色（humanoid21 配色惯例）。
 
-5. 【求解器】option timestep=0.002 impratio=10 —— 与 humanoid21 及
+5. 【求解器】option timestep=0.001667(600Hz) impratio=10 —— simulator 运行时以 DT 覆盖为准；原 500Hz 与 humanoid21
    MimicKit Newton 引擎（SolverMuJoCo impratio=10）一致；iterations/
    ls_iterations 用 MuJoCo 默认值（100/50），与 Newton 配置相同。
 
@@ -179,7 +179,7 @@ def build_wall(index: int) -> ET.Element:
 def build_xml(root_body: ET.Element) -> ET.Element:
     mujoco = ET.Element('mujoco', model='Humanoid28_Battle_Arena')
     ET.SubElement(mujoco, 'compiler', angle='radian')
-    ET.SubElement(mujoco, 'option', timestep='0.002', impratio='10')
+    ET.SubElement(mujoco, 'option', timestep='0.001667', impratio='10')
     # 离屏 framebuffer 需显式放大，否则默认 640x480 无法渲染 1280x720 广播视角
     visual = ET.SubElement(mujoco, 'visual')
     ET.SubElement(visual, 'global', offwidth='1920', offheight='1080')
