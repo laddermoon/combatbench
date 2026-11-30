@@ -58,6 +58,12 @@ class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
         # The -0.005·||Δa||² smoothness penalty rewards inaction during
         # the discovery phase — relax it for standup.
         "smooth_w": 0.02,
+        # Skill-discovery backstop: pure BPTT imagination cannot expand
+        # the frontier on absorbing-state tasks (real runs at u235 and
+        # u150 both flat — it polishes, never discovers).  One real PPO
+        # update on the same trajectories every 5 updates injects
+        # stochastic-discovery advantage signal.
+        "ppo_blend_every": 5,
     }
 
 
