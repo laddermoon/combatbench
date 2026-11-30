@@ -677,7 +677,12 @@ def train_ppo(
 
     def _make_opt(params, lr, opt_type):
         if opt_type == 'sgd':
-            return torch.optim.SGD(params, lr=lr)
+            # MimicKit fidelity: upstream builds SGD with momentum=0.9
+            # (mimickit/learning/ppo_agent.py).  Momentum is not a detail
+            # here — with 0.9 the steady-state effective step in consistent
+            # gradient directions is amplified ~1/(1-m)=10x while noise
+            # averages out; plain SGD at the same lr is ~10x slower.
+            return torch.optim.SGD(params, lr=lr, momentum=0.9)
         return torch.optim.Adam(params, lr=lr)
 
     actor_optimizer = _make_opt(actor.parameters(), cp.learning_rate, cp.actor_optimizer)

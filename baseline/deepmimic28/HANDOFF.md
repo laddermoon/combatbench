@@ -1,0 +1,101 @@
+# DeepMimic28 复现会话交接（2026-12-01 压缩）
+
+> 新会话入口：读本文件 + `envs/humanoid28/review.md` + `FREQ600_INVESTIGATION.md`。
+
+## 目标
+在 humanoid28/MuJoCo 上复现 MimicKit spinkick 跟踪（上游 golden：iter400-500 爆发，
+train_eplen→300/300），并对比单/多 critic PPO。
+
+## 已修复的两个根因级 bug（勿再重复排查）
+1. **PD 阻尼显式积分失稳**（用户修复 `fb8097a7`）：kd 走 ctrl 显式路径，小惯性关节
+   kd·dt/I≈8 自激。修复=阻尼入 XML 隐式积分，ctrl 只留 kp 项。
+2. **参考数据欧拉分支跳变**（`f37b7d33`）：帧58-61 euler 分解在等价分支
+   (x,y,z)≡(x+π,π−y,z+π) 间跳变，dof_vel FD 污染到 178 rad/s。修复=逐帧选连续
+   分支+unwrap，验证 dof_vel max 24.5、分支等价性 4e-16。
+
+## 关键教训
+- critic_epochs 分离（`10531052` 已实现但**不要用**）：上游"2 epochs"是 131k 样本
+  上 32 梯度步；我们 17-33k buffer 只有 4-6 步→critic 饥饿 EV 负值恶化。梯度步数
+  才是本质，epoch 数保真是错误翻译。v3 因此夭折。
+- 死亡相位分析（旧 dm28fix 策略）：相位 0.35-0.69 起步可活 100+ 步，姿势部分学会
+  （pose_r 0.57）但 vel/key_pos 零学习——与欧拉污染区吻合。
+- 旧 20Hz 基线（dm28fix 双跑完整 u10000）：ep_len 平台 11/200，无爆发。
+
+## 第三个根因 bug 已修复（`81e3f02b`）——参考播放速率
+
+`_step_count` 命名冲突：基类 humanoid28 每物理子步自增（自初始提交），
+deepmimic28 set_action 也自增并驱动参考时间。训练每控制步 +21(30Hz)/+26(20Hz)：
+- 30Hz：参考 21× 速度播放 → ep_len 3.3 暴毙（悬案真凶，非 clip 管线）
+- 20Hz：78 帧/步 mod 77 = 净 1 帧/步 → **参考 1/3 慢速播放**——20Hz 时代全部
+  结论需重归因：pose 可部分学（慢动作可跟）、vel 零学习（速度与位置进度内部
+  矛盾）、平台期（慢速回旋踢物理不可能）全部由解释。
+修复：deepmimic28 用独立 `_dm_step`（8 处）。验证：参考帧平滑、冒烟 ep_len
+3.3→11.6。obs_norm 已在 30Hz 正确时序下重建。
+**注意：欧拉修复和阻尼修复仍是真 bug 修复，但三者叠加才构成完整因果链。**
+
+## 实验矩阵与判决纪律（2026-12-01 16:30 更新）
+
+上游 golden 精确曲线（样本对齐）：13M→13.1 / 26M→19.9 / 39M→33.9 / 53M→53.5 /
+66M→90.4 / 79M→211.8（爆发完成）。iter0-100 本来就是 slow grind。
+
+**16:30 数据**：
+- dm30v2_single（22.5M 样本）ep 9.9 比值 0.55 持续掉队；multi 同
+- dm30v3_bigbuf（6.6M）**mean_abs 冻结 0.031——策略完全静止**！重大含义：
+  精确梯度下被动方向就是局部最优——大 batch 不是答案，被动陷阱是真实局部最优
+- 关键对照：上游 Imp_Ratio 恒 1.000/Clip_Frac 0.02——他们每迭代移动微小但方向
+  持续正确；我们 clip 0.33 信任域饱和
+
+**未解核心谜题**（下轮主攻）：为何上游能稳态逃离被动陷阱而我们不能。
+已排除：bootstrap 语义（非timeout=真terminal 正确）、obs_norm（max4.04 无饱和）、
+终止语义、时序、参考、奖励链。剩余未审候选：
+1. 上游 obs/tar_obs 的某个语义细节（lookahead 帧 vs 控制步的确切定义）
+2. 上游 action 到 PD target 的映射细节（rate limiting? smoothing?）
+3. Isaac vs MuJoCo 接触/求解器差异导致的可跟踪性差异（物理天花板）
+4. 上游 num_envs=4096 的相位覆盖密度差异
+建议下一步：逐行对照上游 deepmimic_env 的 obs 构造和 action 应用——
+这是最后一块没逐行审过的语义板。或者做上游环境 probe：用我们训练一半的
+策略参数初始化，看是否继续学。
+
+**运行中**：dm30v2_single/multi（基线对照）、dm30v3_bigbuf——监控 /tmp/mon30.sh
+
+## 实验矩阵与判决纪律（2026-12-01 14:00 快照）
+
+上游 golden 精确曲线（样本对齐）：13M→13.1 / 26M→19.9 / 39M→33.9 / 53M→53.5 /
+66M→90.4 / 79M→211.8（爆发完成）。注意 iter0-100 本来就是 slow grind。
+
+- dm30v2_single/multi（跑中）：基线配置 2048eps/mb8192。16.7M 样本 ep 9.7-9.8
+  vs 上游同样本 15.0——比值 0.65-0.70 缓慢掉队。clip_frac 0.33 vs 上游 0.02-0.09
+  ——信任域饱和是 half-rate 的首要结构嫌疑。
+- dm30v3_bigbuf（跑中）：对照实验 8192eps/mb16384/adv_clip4——验证"上游每迭代
+  131k 样本的梯度质量是 bootstrap 关键"假说。判决：同样本点 ep_len 斜率对比。
+
+关键已排除项（勿再查）：control_freq 传递、时序链、终止语义（track_root=True
+世界系身体+root 1m 与上游完全一致）、零动作基线（真实终止下也是 9.6≈训练策略，
+bootstrap 本质困难非 bug）、core_clip 管线不在 deepmimic28 消费路径。
+迁移测试混淆太多不可作证据。监控：/tmp/mon30.sh（样本归一化对照）。
+
+## 当前实验（判决性）
+`dm30v2_single`/`dm30v2_multi`（30Hz + 三个根因修复全量，无更新结构改动）
+判决点：u1000-1500 若跟随上游曲线加速=复现成功在望。
+
+## 30Hz 迁移现状（历史悬案，已破）
+- 用户已将 humanoid28 物理改 600Hz 并验证物理层四项全绿（见 FREQ600_INVESTIGATION.md），
+  开环 PD 跟不住是固有极限勿作回归测试。
+- 我这层适配完成：`control_freq` 三层贯通（`1fa10487`）、episode_steps<=0 自动派生、
+  yaml phy_steps=20（600/30 整除，`b7ba8911`）。时序链实测正确：dt 比值 20、帧对齐 2.0。
+- **悬案**：dm30v1_single/multi（pid 2001528/2009913，可杀）ep_len 锁死 3.3（0.11s）、
+  100% track_deviation、u1 起结构性。发散速度异常。
+- 已排除：忘传 control_freq（启动命令显式传了 30.0/300；config.json 不显示是因为
+  序列化只含 common/ppo params）；时序链 sim 层验证正确。
+- **头号剩余嫌疑**：`mocap/humanoid28/clip/core_clip.py` 硬编码 CONTROL_DT=0.05/
+  PHY_DT=0.002/PHY_STEPS=25——若 clip 数据按 20Hz 帧重采样生成，时间轴在数据层就错了，
+  sim 层验证全对也无效。**下轮第一步：审计该管线与 deepmimic28 refmotion 的消费方式**。
+- 第二嫌疑：阻尼走被动通道后不受 ctrlrange 限幅，高速踢腿被拖慢（解释差而非暴毙）。
+- obs_norm.npz 仍是 20Hz 统计，30Hz 下需重建（语义布局未变，量级近似）。
+
+## 操作要点
+- 监控：`python3` 解析 train.log 的 `__RAW_STATS__` 行（/tmp/monfix.sh 模式）
+- 启动训练必须 `PYTHONPATH=/data1/mono/things/combatbench`，--background 勿套 nohup
+- ExportedGaussianMLPPolicy.act() 返回 tuple (action, None)
+- 磁盘：runs 目录膨胀快，checkpoint 每 5 update 一份——定期清理
+- 上游对照：MimicKit 仓库 /data1/mono/things/combatbench-research/learn/MimicKit
