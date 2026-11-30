@@ -283,18 +283,11 @@ class DeepMimic28Simulator(Humanoid28Simulator):
         super().physical_step()
 
     def set_action(self, action: Dict[str, Optional[Any]]) -> None:
-        # 策略输出为归一化动作：a_rad = a_norm * half + center
-        # （MimicKit Normalizer.unnormalize，之后由父类 clip 到扩展限位）
-        conv: Dict[str, Optional[Any]] = {}
-        for rid in ('robot_a', 'robot_b'):
-            a = action.get(rid)
-            if a is None:
-                conv[rid] = None
-                continue
-            arr = np.asarray(a.detach().cpu().numpy() if hasattr(a, 'detach') else a,
-                             dtype=np.float32)
-            conv[rid] = arr * self._a_half + self._a_center
-        super().set_action(conv)
+        # 用户决策（2026-12-02）：动作数据流走 combat 标准归一化链——
+        # 策略输出 [-1,1] 直通父类（normalize_actions=True 时父类负责
+        # target = a×scale_eff+reference 映射）。不再做 MimicKit 扩展限位
+        # 的二次缩放——两套缩放混叠曾是数据流嫌疑区。
+        super().set_action(action)
         self._dm_step += 1
         for k in ('_dm_obs', '_char_state', '_dm_track'):
             self._data_cache.pop(k, None)

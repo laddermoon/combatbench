@@ -28,6 +28,9 @@ parameters:
   initial_distance:
     default: 6.0
     description: "双机距离（B 仅作场景）"
+  normalize_actions:
+    default: true
+    description: "combat 标准归一化动作链：策略[-1,1]→父类 scale_eff/reference 映射（2026-12-02 用户决策）"
 
 runtime:
   # 30Hz 迁移：phy_steps × 物理dt 必须 = 1/control_freq。
@@ -45,6 +48,7 @@ simulator:
     episode_steps: ${episode_steps}
     control_freq: ${control_freq}
     initial_distance: ${initial_distance}
+    normalize_actions: ${normalize_actions}
 
 plugins:
   - cls: "baseline.deepmimic28.plugins:DeepMimic28TerminationPlugin"

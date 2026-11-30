@@ -70,8 +70,7 @@ class DeepMimic28Track(CombatExperimentPPOBase):
     minibatch_size: int = 4096
     adv_winsorize_sigma: float = 4.0  # = 他的 norm_adv_clip
     action_bound_weight: float = 10.0  # = 他的 action_bound_weight（承重正则，防均值出界死亡螺旋）
-    actor_optimizer: str = 'sgd'        # = 他的 actor_optimizer: SGD lr 1e-4（纯 SGD 无 momentum）
-    critic_optimizer: str = 'sgd'       # = 他的 critic_optimizer: SGD lr 1e-4
+    # 优化器用框架默认 Adam（用户决策 2026-12-02：不折腾优化器）
 
     episodes_per_update: int = 256
     max_updates: int = 2000
@@ -91,19 +90,17 @@ class DeepMimic28Track(CombatExperimentPPOBase):
             _PKG_DIR / 'envs' / self.env_blueprint)
 
     def build_actor(self, device):
-        from baseline.framework.ppo.policies.gaussian_mlp import GaussianMLPPolicy
-        pol = GaussianMLPPolicy(
-            obs_dim=self.obs_dim, action_dim=self.action_dim, hidden_dim=1024,
-            device=device, init_log_std=self.init_log_std,
-            init_output_scale=0.01)
-        if self.freeze_std:
-            # MimicKit actor_std_type=FIXED：log_std 移出可训练参数
-            # （register_buffer 保留在 state_dict，导出/加载不丢）
-            import torch
-            val = pol.log_std.detach().clone()
-            del pol._parameters['log_std']
-            pol.register_buffer('log_std', val)
-        return pol
+        # 用户决策（2026-12-02）：放弃上游策略形式保真，改用 combatbench
+        # 实战验证件 StateMixtureBoundedStdTruncatedNormalPolicy（MoG K=3 +
+        # state-σ + bounded-σ，combat 生产实验标准件，POLICY_SELECTION.md
+        # 唯一 3/3 seed 一致格；hidden 256 与评测配置一致）。
+        # 输出天然 [-1,1] 截断 ↔ 仿真器 normalize_actions=True 消费——
+        # 动作数据流端到端归一化语义一致。
+        from baseline.framework.ppo.policies.state_mixture_bounded_std_truncated_normal_mlp import (
+            StateMixtureBoundedStdTruncatedNormalPolicy)
+        return StateMixtureBoundedStdTruncatedNormalPolicy(
+            obs_dim=self.obs_dim, action_dim=self.action_dim, hidden_dim=256,
+            num_components=3, device=device)
 
     # ------------------------------------------------------------------
     def reward_channels(self) -> Tuple[RewardChannel, ...]:
@@ -117,6 +114,7 @@ class DeepMimic28Track(CombatExperimentPPOBase):
         return dict(motion=self.motion, rand_reset=self.rand_reset,
                     episode_steps=steps,
                     control_freq=self.control_freq,
+                    normalize_actions=True,   # 用户决策：combat 标准归一化动作数据流
                     initial_distance=self.init_distance)
 
     def build_jobs(self, policy_bp, base_seed, n_episodes, *, update,
