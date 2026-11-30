@@ -58,6 +58,7 @@ class DeepMimic28Track(CombatExperimentPPOBase):
     episode_steps: int = 300  # <=0 时自动 = round(10×control_freq)（上游 episode 10s 时长不变）；clip播完即终止，此为安全上限
     control_freq: float = 30.0  # 600Hz物理/30Hz控制=20子步；tar_obs 前瞻 33/66/100ms 与上游精确一致；CoreClip 30fps 精确 1帧/步
     multi_critic: bool = False        # 实验变量：单 critic 加权和 vs 多 critic
+    explore_factor: float = -1.0      # 53M样本屏障不动实锤后的破局（2026-12-03）：σ0.32→0.117 紧探索，恢复 RSI 免费成功机制（DeepMimic 上游 σ=0.05 方向）；重要性校正完备
     freeze_std: bool = True           # MimicKit FIXED std=0.05
     init_log_std: float = float(np.log(0.05))
     init_distance: float = 6.0
@@ -122,7 +123,7 @@ class DeepMimic28Track(CombatExperimentPPOBase):
         env_bp = self._env_pb().materialize(**self._materialize_kwargs())
         # robot_b 不训练：用 random 陪衬（其动作不影响评分，A/B 相距 6m）
         zero_bp = PolicyBlueprint.load(_PKG_DIR / 'blueprints' / 'zero.yaml')
-        sampling_a = SamplingSpec(explore_factor=0.0)
+        sampling_a = SamplingSpec(explore_factor=self.explore_factor)
         return [Job(
             policy_a_bp=policy_bp,
             policy_b_bp=zero_bp,
