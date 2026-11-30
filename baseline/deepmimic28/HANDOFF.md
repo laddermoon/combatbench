@@ -1,3 +1,26 @@
+
+## ★★ 最新方向（2026-12-04 用户重大决策）——MimicKit 原版直搬路线
+
+**用户决定**：除 humanoid28 仿真器外全部放弃项目框架/策略——直接搬 MimicKit
+一整套（agent/model/normalizer/optimizer）。目的：算法侧零差异，成败归因物理。
+v4 MoG+紧探索路线已证伪放弃（17.5M样本后 eval reward 0.689→0.376 退化——
+混合分布紧σ下 ratio 重尾爆炸结构性无解，dual-clip 绷带不够）。
+
+**实施位置：`baseline/mimic28/`**（已提交）
+- learning/anim/util = MimicKit 逐字拷贝（源头 /data1/mono/things/combatbench-research/learn/MimicKit）
+- h28_vec_env.py：单进程批量适配器；h28_vec_env_mp.py：多进程分片（吞吐关键）
+- train_h28.py：入口。运行：`PYTHONPATH=baseline/mimic28:. MUJOCO_GL=osmesa python3 baseline/mimic28/train_h28.py --num-envs 4096 --workers 64 --out <dir>`
+- 参数上游原值：SGD lr1e-4（注意：yaml没写momentum——MPOptimizer内部可能有默认，待核）/
+  FIXED σ0.05/epochs5+2/batch split 4+2/steps32/4096envs=131k样本iter/clip0.2/tdλ0.95
+
+**运行中**：baseline/runs/mimic28_v1（pid 主 2652000 附近，max 200M 样本）
+- 判决信号：log.txt 的 Samples_Per_Second（决定 13M bootstrap 到达时间）、
+  Train_Episode_Length 爬坡形态 vs 上游 golden（deepmimic_humanoid_spinkick_log.txt 在
+  combatbench-research/learn/mimickit_data_pack/logs）
+- 已知 compromise：接触判负未实现（deviation+rootheight<0.4+clipend）；envs 命名空间合并 hack
+- 退出时 worker EOFError 噪音无害
+
+**关键坑**：torch import 破坏 osmesa GL 上下文——同进程渲染必失败，需两进程分离。
 # DeepMimic28 复现会话交接（2026-12-03 CoreClip 转向）
 
 > **最新方向（用户决策 2026-12-03）**：放弃上游 expmap pkl 数据链，改用自家
