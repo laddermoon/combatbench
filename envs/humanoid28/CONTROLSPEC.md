@@ -72,6 +72,33 @@ kd=30-40、armature 0.01-0.02 → kd·dt/I 高达 8），伺服从浮点噪声�
 
 KP/KD/gear 是机器人固化的内在物理属性，不作为策略层可调参数暴露。
 
+## 4.1 归一化动作模式（可选，`normalize_actions=True`）
+
+构造参数 `normalize_actions: bool = False`（默认关=弧度制，行为与上述完全一致）。
+开启后动作输入语义变为 [-1,1] 归一化，由仿真器在输入边界映射为弧度目标：
+
+```
+输入:      a ∈ [-1, 1]（超出者裁剪到 ±1）
+target = a × scale_eff + reference
+reference = (lower + upper) / 2   # 机械限位中点（纯几何，无业务语义）
+scale     = (upper − lower) / 2   # 机械限位半长
+scale_eff = scale × alpha
+alpha     = 1 + β × gear / (kp × scale)，β 固定 1.0（target_beta 内嵌）
+```
+
+**target_beta 的作用**：若 action=±1 映射目标恰好等于限位，关节贴上限位后
+PD 误差为零、力矩消失，压不住边界。alpha 按"满力矩所需的额外角度"
+（gear/(kp×scale)）精确扩展目标范围，使 action=±1 时关节在限位边界仍可
+输出满力矩。公式移植自 humanoid21（其 meta.py 中有完整推导）。
+
+**设计约束**：reference 刻意取限位中点而非站姿——仿真器层不引入业务语义
+（用户决策 2026-11-30）。由此肩部零动作对应 +0.262 rad（接近平举而非垂下），
+"零输出=什么姿态"是策略层的问题，不在此层解决。
+
+**与弧度模式的关系**：内部 `_target_pos` 始终以弧度存储，PD/阻尼/频率
+语义两模式完全一致；归一化只是输入适配层。`action_low/high`（MimicKit
+扩展限位裁剪）仅弧度模式生效，归一化模式裁剪在 ±1。
+
 ## 5. 接触（决策 #7 的落地解释）
 
 - 机器人 geom `condim=3`（带摩擦；上游 XML 字面 `condim=1` 在 Isaac Gym

@@ -437,3 +437,51 @@ def test_zero_gravity_servo_stability(sim):
     # 修复前：dev≈0.30 rad, qvel≈13.6 rad/s；修复后：dev<0.02, qvel<0.2
     assert dev < 0.05, f"零重力平衡点自激：关节偏差 {dev:.4f} rad"
     assert qv < 0.5, f"零重力平衡点自激：qvel {qv:.4f} rad/s"
+
+
+def test_normalize_actions_mapping(sim):
+    """归一化模式：a∈[-1,1] → target = a×scale_eff + reference（beta=1 内嵌）。
+
+    手算对照 abdomen_x：range [-1.0472, 1.0472]，kp=1000，gear=200。
+      reference = 0, scale = 1.0472
+      alpha = 1 + 200/(1000×1.0472) = 1.1910
+      scale_eff = 1.0472 × 1.1910 = 1.2472
+    """
+    import numpy as np
+    from envs.humanoid28.simulator import Humanoid28Simulator
+    nsim = Humanoid28Simulator(initial_distance=2.0, normalize_actions=True)
+    nsim.reset(seed=0)
+
+    # 手算期望值
+    scale = 1.0472
+    alpha = 1.0 + 200.0 / (1000.0 * scale)
+    scale_eff = scale * alpha
+    assert abs(float(nsim._norm_scale_eff[0]) - scale_eff) < 1e-4
+    assert abs(float(nsim._norm_reference[0])) < 1e-6  # abdomen_x 对称限位
+
+    # action=+1 → target = scale_eff；action=-0.5 → -0.5×scale_eff
+    a = np.zeros(28, dtype=np.float32); a[0] = 1.0
+    nsim.set_action({'robot_a': a, 'robot_b': None})
+    assert abs(float(nsim._target_pos['robot_a'][0]) - scale_eff) < 1e-5
+    a[0] = -0.5
+    nsim.set_action({'robot_a': a, 'robot_b': None})
+    assert abs(float(nsim._target_pos['robot_a'][0]) - (-0.5 * scale_eff)) < 1e-5
+
+    # 裁剪：±2 输入应按 ±1 处理
+    a[0] = 2.0
+    nsim.set_action({'robot_a': a, 'robot_b': None})
+    assert abs(float(nsim._target_pos['robot_a'][0]) - scale_eff) < 1e-5
+
+    # beta 扩展：action=+1 目标应超出机械上限（满力矩设计）
+    hi = 1.0472
+    assert float(nsim._norm_scale_eff[0]) > hi
+
+
+def test_normalize_actions_default_off(sim):
+    """默认模式（normalize_actions=False）：弧度语义不受影响。"""
+    import numpy as np
+    assert not sim._normalize_actions
+    sim.reset(seed=0)
+    a = np.full(28, 0.3, dtype=np.float32)
+    sim.set_action({'robot_a': a, 'robot_b': None})
+    assert np.allclose(sim._target_pos['robot_a'], 0.3, atol=1e-6)

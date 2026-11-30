@@ -35,7 +35,8 @@ class Humanoid28Simulator(BaseSimulator):
     INITIAL_POSES = Humanoid28Meta.INITIAL_POSES
 
     def __init__(self, initial_distance: float = 2.0, debug_torque: bool = False,
-                 initial_pose_a: str = 'standing', initial_pose_b: str = 'standing'):
+                 initial_pose_a: str = 'standing', initial_pose_b: str = 'standing',
+                 normalize_actions: bool = False):
         """
         初始化模拟器
 
@@ -58,6 +59,24 @@ class Humanoid28Simulator(BaseSimulator):
         bounds = Humanoid28Meta.compute_action_bounds()
         self._action_low = bounds['low']    # (28,) float32
         self._action_high = bounds['high']  # (28,) float32
+
+        # 归一化动作模式（可选）：a∈[-1,1] → target = a×scale_eff + reference
+        # reference/scale 取关节机械限位中点/半长（纯几何，无业务语义）；
+        # target_beta 内嵌固定 1.0：alpha = 1 + gear/(kp×scale)，使 action=±1
+        # 时 PD 在限位边界仍可输出满力矩（公式移植自 humanoid21）。
+        self._normalize_actions = bool(normalize_actions)
+        if self._normalize_actions:
+            ranges = actuation['range'].astype(np.float32)   # (28,2) 机械限位
+            lo, hi = ranges[:, 0], ranges[:, 1]
+            reference = (lo + hi) / 2.0
+            scale = (hi - lo) / 2.0
+            kp32 = self._kp.astype(np.float32)
+            gear32 = self._gear.astype(np.float32).copy()
+            gear32[gear32 == 0] = 1.0
+            beta = 1.0
+            alpha = (1.0 + beta * gear32 / (kp32 * scale)).astype(np.float32)
+            self._norm_reference = reference.astype(np.float32)
+            self._norm_scale_eff = (scale * alpha).astype(np.float32)
 
         # 验证初始姿态参数
         valid_poses = list(self.INITIAL_POSES.keys())
@@ -762,9 +781,12 @@ class Humanoid28Simulator(BaseSimulator):
               - torch.Tensor (CPU / GPU 均可; 含 .detach().cpu().numpy())
               - Python list / tuple (长度 28)
               - None (跳过该机器人)
-            action 语义：弧度制 PD 位置目标（MimicKit 控制格式），
-            逐关节裁剪到 action bounds（MimicKit 扩展限位，见
-            Humanoid28Meta.compute_action_bounds）。
+            action 语义取决于构造参数 normalize_actions：
+            - False（默认）：弧度制 PD 位置目标（MimicKit 控制格式），
+              裁剪到 action bounds（MimicKit 扩展限位）。
+            - True：[-1,1] 归一化输入，映射 target = a×scale_eff+reference，
+              reference/scale 为机械限位中点/半长，scale_eff 含 target_beta
+              扩展（见 CONTROLSPEC.md §4.1）。
         """
         self._data_cache.pop('_action', None)
 
@@ -782,9 +804,16 @@ class Humanoid28Simulator(BaseSimulator):
                         f"Action for {robot_id} must have shape ({self.ACTION_DIM},), "
                         f"got {act.shape}"
                     )
-                # 裁剪到 MimicKit action bounds（弧度）
-                act = np.clip(act, self._action_low, self._action_high)
-                self._target_pos[robot_id] = act
+                if self._normalize_actions:
+                    # 归一化模式：裁剪到 [-1,1] 后映射为弧度目标
+                    act = np.clip(act, -1.0, 1.0)
+                    self._target_pos[robot_id] = (
+                        act * self._norm_scale_eff + self._norm_reference
+                    ).astype(np.float32)
+                else:
+                    # 弧度模式：裁剪到 MimicKit action bounds
+                    act = np.clip(act, self._action_low, self._action_high)
+                    self._target_pos[robot_id] = act
 
     def reset(self, seed: Optional[int] = None, options: Optional[Dict[str, Any]] = None) -> None:
         """
