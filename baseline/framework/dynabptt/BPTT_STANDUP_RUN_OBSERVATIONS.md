@@ -1,0 +1,80 @@
+# BPTT Standup 实验运行观察
+
+> 类型：实验记录（进行中）
+> 实验：`v2_s1_standup_step_beta1_implicit_bptt`（79d 起身+迈步）
+> 框架：`baseline/framework/bptt/`（obs-mode ego-WM Dyna-BPTT 后端）
+> 对照：PPO 基线 `train_v2_s1_standup_step_beta1_implicit_ppo_20261130_112217`
+> （u1500 完成，success=0.992，~768K episodes，6.25h）
+
+## 实验配置
+
+- `episodes_per_update=128`（PPO 的 1/4，摊薄验证旋钮）
+- 两 reward channel 全部 learned head：`r_potential`（0.04·φ）+ `r_std_clip`（mocap 追踪）
+- `weight_heads=("r_std_clip",)`——学习 `3·φ²` 门控；所有权重在想象 J 中 detach
+- `term_channels=()`——任务无终止，alive≡1
+- `imagine_channels=("r_potential",)`——clip 通道不进想象（见干预 3）
+- `ppo_blend_every=5`、frontier 种子、`v_cap={"r_std_clip":300}`
+
+## PPO 基线锚点（final_potential_mean vs 累计 episodes）
+
+| eps | 10K | 25K | 51K | 102K | 153K | 207K | 222K |
+|---|---|---|---|---|---|---|---|
+| fpot | 0.10 | 0.22 | 0.31 | 0.38 | 0.65 | — | — |
+| 事件 | | | | | | 首个 success | eval≥0.9 |
+
+## 运行史与干预
+
+### Run 1：`20261130_183435`（纯 BPTT，无 blend）
+
+- **现象**：u1-u235，fpot 锁死 0.041-0.045，eval max_pot 在 0.22-0.33 纯振荡零趋势；
+  actor 参数在变（ckpt diff max Δ0.045）但无起身进展。无 NaN、loss 全降、链路完整。
+- **诊断**：结构性停滞而非 bug。~90% buffer 状态在"倒后躺平"吸收区（episode 200 步，
+  倒地后剩 ~180 步躺地）。H=16 确定性想象只能在已有状态邻域内精修，起身需要 50+ 步
+  连续技巧——**想象无法制造"发现"，发现只能靠真实采集的随机探索供给**，而
+  128 eps/update 的探索密度只有 PPO 的 1/4。PPO 靠 advantage 把幸运翻滚序列的整段
+  收益回传给每一步；BPTT 的 16 步窗结构性做不到。
+- **判定**：纯 BPTT 在吸收态任务上失败（有价值的负面结论）。
+
+### Run 2：`20261130_19xxxx`（frontier 种子 + smooth_w 0.1→0.02）
+
+- frontier 生效指纹明显：J 0.13→0.34、r_mean 0.004→0.035（种子落在高 V 区）。
+- 但 u150 后 fpot 仍 ~0.038——梯度集中到边缘了，**边缘本身不扩张**。必要不充分。
+
+### Run 3：`20261130_19xxxx`（+ ppo_blend_every=5）
+
+- blend 注入后突破：fpot 0.04→0.10(u158)→0.14(u197)→0.166(u236)，约 55-65% PPO
+  数据效率。
+- **但出现想象通胀**：`vloss_real_r_std_clip` 从 ~180 涨到 665，J 爬到 3.4 而 fpot
+  停在 0.16 形成第二平台（125+ 轮）。
+- **根因**：clip reward head 本质上学不准（mocap 参考 + 8 步 cad 自相关 →
+  rew_mse≈0.5 噪声）→ actor 在想象里收割幻想 reward → critic V 虚高 → J 发散。
+  `imag_fit=1.00` 是分布内拟合指标，对外推误差盲。
+- r_potential 通道同期干净（vloss_real=0.001）——问题精确定位在 clip 通道。
+
+### Run 4：`20261130_202028`（+ imagine_channels=("r_potential",)）— 当前运行中
+
+- clip 通道移出想象链：reward head 仍吃真实标签，critic 只吃真实 MC + blend PPO。
+- 通胀根除：`vloss_real_r_std_clip` 665→~1，J 回到 ~0.1 干净水平。
+- fpot 轨迹：0.06(u73)→0.093(u112)→0.13(u150)→0.166(u227，破上轮平台)→0.18(u304)
+  →~0.17-0.18 平台（u388，49.7K eps）。**阶梯式爬升**，每个平台由真实探索发现率
+  设限。
+- 修复的 bug：`imagine_update` 冻结全部 critic 参数后，`fit_critics_real` 对非想象
+  通道 critic 需要重新 `requires_grad_(True)`。
+
+## 中期结论（u388 / 49.7K eps）
+
+1. **框架机制全部验证可用**：ego-WM、双 reward head、weight head（detach 语义）、
+   无 term head、frontier 种子、blend、imagine_channels 门——无崩溃，行为符合设计。
+2. **"BPTT 摊薄 PPO" 命题在吸收态任务上未兑现**：当前 ~55-65% PPO 数据效率。
+   瓶颈是真实探索供给率（128 eps/update = PPO 的 1/4），不是想象算力。
+3. **reward head 可信度是想象安全的第一约束**：凡依赖参考信号/历史状态的 reward
+   （mocap clip、滞后期 cad），head 的条件期望误差会被 actor 系统性收割。
+   `imagine_channels` 是必要的框架级防护，不是调参。
+4. **适用边界**（暂定）：BPTT 适合（a）稠密可解析 reward 主导、（b）无长吸收区、
+   （c）技能在想象 horizon 内可达的任务。standup 三条全不沾，混合模式是保底方案。
+
+## 待验证/候选干预
+
+- 阶梯爬升能否持续到 success（判别区 u400-800）。
+- blend 密度（5→3）或 eps/update（128→256）可加速但进一步稀释摊薄叙事。
+- 96d PPO run（pid 509985）曾竞争 CPU，rollout 时长受此影响。
