@@ -34,6 +34,8 @@ def main():
     parser.add_argument('--out', type=str, required=True)
     parser.add_argument('--max-samples', type=int, default=100_000_000)
     parser.add_argument('--seed', type=int, default=0)
+    parser.add_argument('--workers', type=int, default=0,
+                        help='>0 启用多进程分片并行（192核吞吐解法）')
     parser.add_argument('--smoke', action='store_true')
     args = parser.parse_args()
 
@@ -49,7 +51,12 @@ def main():
         config['test_episodes'] = 2
         args.max_samples = args.num_envs * config['steps_per_iter'] * 3
 
-    env = H28VecEnv(num_envs=args.num_envs, device=device, seed=args.seed)
+    if args.workers > 0:
+        from h28_vec_env_mp import H28VecEnvMP
+        env = H28VecEnvMP(num_envs=args.num_envs, device=device,
+                          num_workers=args.workers, seed=args.seed)
+    else:
+        env = H28VecEnv(num_envs=args.num_envs, device=device, seed=args.seed)
     agent = ppo_agent.PPOAgent(config, env, device)
 
     os.makedirs(args.out, exist_ok=True)
