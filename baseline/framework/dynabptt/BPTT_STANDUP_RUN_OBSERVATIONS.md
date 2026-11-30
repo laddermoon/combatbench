@@ -51,21 +51,32 @@
   `imag_fit=1.00` 是分布内拟合指标，对外推误差盲。
 - r_potential 通道同期干净（vloss_real=0.001）——问题精确定位在 clip 通道。
 
-### Run 4：`20261130_202028`（+ imagine_channels=("r_potential",)）— 当前运行中
+### Run 4：`20261130_202028` + `r2_blend3` resume（+ imagine_channels + blend 5→3）
 
 - clip 通道移出想象链：reward head 仍吃真实标签，critic 只吃真实 MC + blend PPO。
 - 通胀根除：`vloss_real_r_std_clip` 665→~1，J 回到 ~0.1 干净水平。
-- fpot 轨迹：0.06(u73)→0.093(u112)→0.13(u150)→0.166(u227，破上轮平台)→0.18(u304)
-  →~0.17-0.18 平台（u388，49.7K eps）。**阶梯式爬升**，每个平台由真实探索发现率
-  设限。
 - 修复的 bug：`imagine_update` 冻结全部 critic 参数后，`fit_critics_real` 对非想象
   通道 critic 需要重新 `requires_grad_(True)`。
+- u435 前后 fpot 锁在 ~0.18 平台 ~200 轮 → `ppo_blend_every` 5→3（resume u450，进度保留）。
+- 跑完 u1500（~192K eps）：**fpot=0.223，success=0.008**。对照 PPO 同数据量 ~0.55。
+  结论：混合模式能学但慢——约 PPO 数据效率的一半以下。
 - **指标解读修正**（u437 eval 误读教训）：`max_stage=3.75`/`max_pot=0.363`/`h=1.154`
   不是策略达到的——`RandomFallenStatePlugin` 随机初始化摔倒，落地前瞬间天然满足
-  Stage 3/4 判定（腾空无接触+躯干高）。`final_pot≈0.15-0.18` 才是诚实信号：策略在
-  episode 结尾仍躺平。**真实瓶颈是 flat→抬躯（stage 1→2）的发现**，不是站稳。
+  Stage 3/4 判定（腾空无接触+躯干高）。`final_pot` 才是诚实信号：策略在 episode 结尾
+  仍躺平。**真实瓶颈是 flat→抬躯（stage 1→2）的发现**，不是站稳。
   推论：buffer 高 V 状态早期大量是初始化残留瞬态，frontier 种子可能把想象算力花在
   "如何落地"而非"如何起身"——critic 真实 MC 会缓慢纠正（摔倒=φ下降=低回报）。
+- 新坑：resume 越过 `max_updates` 时循环空转静默退出（`range` 为空）——已加
+  fail-loud 提示；BPTT 实验 max_updates 提到 4000。
+
+### Run 5：`r3_imagsample`（+ imag_sample + starts=512）— 运行中，自 u1501
+
+- **随机想象**：`actor.sample_action`（erfinv 重参数化，梯度穿过 μ/σ）替换
+  `deterministic_action`——想象内获得与真实 rollout 同源的探索算子。`a_dev` 指标
+  记录每步采样偏离。
+- smooth 罚项改用确定性均值算（`a_det`），否则 sampled Δa 里的 σ² 噪声成为
+  ~25% J 规模的隐性探索税。
+- 目标判定：能否凭想象内探索把 fpot 推过 0.22→0.5+，逼近 PPO 每 episode 效率。
 
 ## 中期结论（u388 / 49.7K eps）
 
