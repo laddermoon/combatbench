@@ -13,9 +13,9 @@ passthrough — every channel gets a learned reward head and a
 termination head):
 
     wm_state:        state definition consumed by the world model.
-                     v1 supports "obs" — the trajectory observation
-                     (the env blueprint decides its content; e.g.
-                     SelfObsSimulator emits the 57-dim self-obs).
+                     v1 supports "obs" — the full ego-view trajectory
+                     observation (opponent dims are latent-driven and
+                     learned as part of the transition function).
     reward_fns:      {channel: (s, a, s') -> r} analytic reward
                      functions — differentiable callables evaluated
                      inside imagination instead of a learned head.
@@ -34,9 +34,10 @@ termination head):
                      like height/uprightness/velocities); ``None`` =
                      heads read the raw state.
     failure_term_dim: feature width F when ``failure_terms`` is set.
-    imagine_scope:   "ego" — per-agent isolated imagination (v1 scope:
-                     single-agent tasks; opponent is environment, not
-                     modelled).  "joint" → NotImplementedError.
+    imagine_scope:   "ego" — per-agent imagination from the ego view;
+                     the opponent is a latent variable marginalized
+                     into the learned dynamics.  "joint" →
+                     NotImplementedError (v2).
     bptt_overrides:  BPTTParams field overrides merged into the default.
 """
 from __future__ import annotations
@@ -69,10 +70,8 @@ class ExperimentDynaBPTT:
 
     Usage::
 
-        class BasicBalanceBPTT(BasicBalance, ExperimentDynaBPTT):
+        class BasicBalanceBPTT(ExperimentDynaBPTT, BasicBalance):
             name = "basic_balance_bptt"
-            env_blueprint = "basic_balance_v2_phi_selfobs_env.yaml"
-            obs_dim = 57
             reward_fns = {"r_fall": r_fall_fn}     # analytic
             weight_fns = {"r_cross": phi_sq_fn}    # gated weight
             failure_terms = balance_failure_terms

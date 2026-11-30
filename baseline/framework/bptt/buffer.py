@@ -3,7 +3,8 @@
 Each stored entry is ONE agent trajectory (already sliced to its
 boundary by ``build_trajectories``):
 
-    obs  (T+1, S)   — traj.obs ++ last_obs, sliced to ``obs_dims``;
+    obs  (T+1, S)   — traj.obs ++ last_obs, the full ego-view obs
+                      (opponent dims are latent-driven, modeled by WM);
                       s_0..s_T gives T transitions
     act  (T, A)     — traj.actions
     rew  (T, C)     — per-channel rewards from ChannelData

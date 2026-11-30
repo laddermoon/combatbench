@@ -39,27 +39,30 @@
 部署:   policy.act() / to_blueprint()     ← 白拿：eval/视频/exports 零改动
 ```
 
-## WM 状态定义：v1 = obs（simulator 层切片）
+## WM 状态定义：v1 = ego-view obs（对手 = 隐变量）
 
-v1 状态 = 轨迹 obs，由 **env blueprint 的 simulator** 决定内容——
-`envs/humanoid21/self_obs.py` 的 `SelfObsSimulator` 把 96 维切成 57 维
-自我段（V2Simulator 同款模式；纯观测变换，物理零改动，和
-SelfOnlyStandupSimulator 的区别是不动碰撞位）。整条链路
-Episode→Trajectory→buffer→导出→eval→video 自动对齐，policy 零包装。
+v1 状态 = 轨迹 obs **原样**——96 维 ego 视角 `[self 57][opp 39]` 天然
+就是"agent 眼中的世界状态"：对手维是相对量，其驱动者（对手动作）
+对 ego agent 是隐变量，WM 把它边缘化进转移函数
+`p(s'|s,a_self)`（deterministic delta → 学条件期望；对手静止的
+balance 任务接近精确，combat 会糊——v1 已知近似）。
 
-cs-mode（observer 通道 → 最小物理状态 + learned decoder）留作 v2 升级：
-`WMStateObserver`（`envs/humanoid21/wm_state.py`，opt-in plugin，
-`wm_state: {cls: "envs.humanoid21.wm_state:WMStateObserver"}`）已实现
-并归入旧 dynabptt 线使用；bptt 框架里 `wm_state="obs"` 以外取值
-fail-loud。
+**直通零改动**：env blueprint、actor、critic 全部原样继承——实验
+只需要声明 BPTT spec 槽。`envs/humanoid21/self_obs.py` 的
+`SelfObsSimulator` 降级为 opt-in 工具（真正无对手的任务才用）。
+
+cs-mode（observer 通道 → 最小物理状态 + learned decoder）留作 v2
+升级：`WMStateObserver`（`envs/humanoid21/wm_state.py`，opt-in
+plugin，`{agent_id: (D,)}` 契约支持任意编码——双视角 WMState
+（self cs + 对手相对编码）属于 simulator 侧编码选择，框架无感）；
+bptt 框架里 `wm_state="obs"` 以外取值 fail-loud。
 
 ## spec 槽（ExperimentDynaBPTT mixin，类属性声明，均有默认值）
 
 ```python
 class BasicBalanceBPTT(ExperimentDynaBPTT, BasicBalance):  # mixin 在前（run_name 等）
     name          = "basic_balance_bptt"
-    env_blueprint = "basic_balance_v2_phi_selfobs_env.yaml"
-    obs_dim       = 57
+    # env_blueprint / obs_dim / build_actor 全部继承——原 96 维原 env
     reward_fns    = {"r_fall": r_fall_fn}         # 解析式通道
     weight_fns    = {"r_cross": phi_sq_fn}        # 想象内逐帧门控
     failure_terms = balance_failure_terms         # 6 维提前量特征
@@ -84,7 +87,7 @@ baseline/framework/bptt/
 ├── experiment.py BPTTSpec + ExperimentDynaBPTT mixin
 └── loop.py       train_bptt()  ← 同 train_ppo 编排骨架 + ckpt/resume
 baseline/framework/train.py   --algo bptt 第三条分发（experiments_dynabptt 注册表）
-envs/humanoid21/self_obs.py   SelfObsSimulator（obs 切片，物理不变）
+envs/humanoid21/self_obs.py   SelfObsSimulator（opt-in：obs 切片工具）
 baseline/experiments_dynabptt/exp_basic_balance_bptt.py  直通实验
 ```
 
@@ -98,3 +101,5 @@ baseline/experiments_dynabptt/exp_basic_balance_bptt.py  直通实验
 1. 状态机 reward（r_cross）用 head 拟合 → 条件期望近似，有噪声
 2. det path 用策略均值而非严格 mode → 微小语义差
 3. critic per-channel 存活过程独立 → 联合死亡过程简化为逐通道乘积
+4. 对手是隐变量 → WM 学的是边缘化条件期望；对手非平稳/对抗时
+   想象里的对手维趋向"平均对手"（balance 下静止 → 近似精确）
