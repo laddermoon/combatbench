@@ -1,4 +1,18 @@
 
+## ★ mimic28_v2 运行中（2026-12-01，v1 终止 bug 修复后重跑）
+
+**v1_corrupted 教训**：clip 终止误用局部步数→clamp 白拿奖励（ep_len 算术矛盾实锤）。
+v2 修复三件：绝对时间终止/deviation 全身体世界系/接触判负补全。
+
+**上游 golden 正确解读**（deepmimic_humanoid_spinkick_log.txt，tab分隔勿用空格parse）：
+- 爆发点 52-79M 样本（iter400-600 ep_len 53→278），不是 13M！
+- 收敛 plateau iter2000/262M：reward/step 0.90，ep_len≈300 上限
+- 上游吞吐 ~33k samples/s（Isaac GPU）；我们 ~3.3k——50-80M 判决需 4-7 小时
+- 注意尺度差异：上游 WRAP 循环 ep_len 上限 300；我们 clip 终止上限~37.5（均匀落位）——
+  对照用 reward/step 不用 ep_len 绝对值
+
+**判决纪律**：50M 样本前不下任何结论。对照指标 reward/step（Test_Return/Test_EpLen）。
+
 ## ★★ 最新方向（2026-12-04 用户重大决策）——MimicKit 原版直搬路线
 
 **用户决定**：除 humanoid28 仿真器外全部放弃项目框架/策略——直接搬 MimicKit
