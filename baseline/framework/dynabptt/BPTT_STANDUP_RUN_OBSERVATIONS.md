@@ -60,6 +60,12 @@
   设限。
 - 修复的 bug：`imagine_update` 冻结全部 critic 参数后，`fit_critics_real` 对非想象
   通道 critic 需要重新 `requires_grad_(True)`。
+- **指标解读修正**（u437 eval 误读教训）：`max_stage=3.75`/`max_pot=0.363`/`h=1.154`
+  不是策略达到的——`RandomFallenStatePlugin` 随机初始化摔倒，落地前瞬间天然满足
+  Stage 3/4 判定（腾空无接触+躯干高）。`final_pot≈0.15-0.18` 才是诚实信号：策略在
+  episode 结尾仍躺平。**真实瓶颈是 flat→抬躯（stage 1→2）的发现**，不是站稳。
+  推论：buffer 高 V 状态早期大量是初始化残留瞬态，frontier 种子可能把想象算力花在
+  "如何落地"而非"如何起身"——critic 真实 MC 会缓慢纠正（摔倒=φ下降=低回报）。
 
 ## 中期结论（u388 / 49.7K eps）
 
