@@ -568,11 +568,15 @@ def train_bptt(
             t0 = time.perf_counter()
             stats: Dict[str, float] = dict(wm_stats)
             chans = _resolve_chans(channels, spec, bp, trajs)
-            starts = _frontier_starts(buf, critics, chans, bp, gen)
+            imag_chans = (chans if spec.imagine_channels is None else
+                          [c for c in chans
+                           if c.name in spec.imagine_channels])
+            starts = _frontier_starts(buf, critics, imag_chans, bp,
+                                      gen)
             if starts is not None and kept > 0:
                 stats.update(imagine_update(
                     world, actor, critics, opt_a, opt_c, starts,
-                    chans, bp))
+                    imag_chans, bp))
             real_eps = buf.sample_episodes(bp.real_critic_eps, gen)
             for k, v in fit_critics_real(
                     critics, opt_c, real_eps, chans, ch_index, gen,

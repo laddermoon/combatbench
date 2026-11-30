@@ -47,6 +47,12 @@ class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
     # --- BPTT spec slots ---
     term_channels = ()                  # no termination in this task
     weight_heads = ("r_std_clip",)      # learn the 3·φ² gate on aw labels
+    # Imagine ONLY the dense potential channel: r_std_clip's reward is
+    # reference+history dependent — its head is exploitable fantasy
+    # (observed: vloss_real_r_std_clip → 600+ while J inflated with
+    # real fpot flat).  The clip channel still trains on real data via
+    # real-MC critic fit and the PPO blend.
+    imagine_channels = ("r_potential",)
     bptt_overrides = {
         "v_cap": {"r_potential": 1.0, "r_std_clip": 300.0},
         # Absorbing-state fix: ~90% of frames are "lying flat", so

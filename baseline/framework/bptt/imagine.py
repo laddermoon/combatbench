@@ -213,6 +213,11 @@ def fit_critics_real(critics: Dict[str, nn.Module],
     """Real-episode MC-return regression per channel (fix A)."""
     out = {}
     for c in chans:
+        # The imagine phase froze critic params; channels excluded from
+        # imagination are only trained HERE (and by ppo_blend) — their
+        # grads must be re-enabled before any backward.
+        for p in critics[c.name].parameters():
+            p.requires_grad_(True)
         xs, ys = [], []
         for e in eps:
             if not bool(e["present"][ch_index[c.name]]):

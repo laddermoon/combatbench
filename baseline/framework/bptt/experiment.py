@@ -44,6 +44,14 @@ termination head):
                      the opponent is a latent variable marginalized
                      into the learned dynamics.  "joint" →
                      NotImplementedError (v2).
+    imagine_channels: channels that participate in the imagined J and
+                     imagined-GAE critic fit; ``None`` = all.  Exclude
+                     a channel whose reward head cannot be trusted
+                     (reference-dependent, history-dependent rewards):
+                     its head is exploitable fantasy in imagination and
+                     its critic inflates.  Excluded channels still
+                     learn from real data — real-MC critic fit and
+                     ppo_blend.
     bptt_overrides:  BPTTParams field overrides merged into the default.
 """
 from __future__ import annotations
@@ -67,6 +75,7 @@ class BPTTSpec:
     weight_fns: Mapping[str, WeightFn] = field(default_factory=dict)
     term_channels: Optional[Tuple[str, ...]] = None
     weight_heads: Tuple[str, ...] = ()
+    imagine_channels: Optional[Tuple[str, ...]] = None
     failure_terms: Optional[Callable] = None
     failure_term_dim: int = 0
     imagine_scope: str = "ego"
@@ -91,6 +100,7 @@ class ExperimentDynaBPTT:
     weight_fns: Dict[str, WeightFn] = {}
     term_channels: Optional[Tuple[str, ...]] = None
     weight_heads: Tuple[str, ...] = ()
+    imagine_channels: Optional[Tuple[str, ...]] = None
     failure_terms: Optional[Callable] = None
     failure_term_dim: int = 0
     imagine_scope: str = "ego"
@@ -112,6 +122,9 @@ class ExperimentDynaBPTT:
             weight_fns=dict(self.weight_fns),
             term_channels=self.term_channels,
             weight_heads=tuple(self.weight_heads),
+            imagine_channels=(tuple(self.imagine_channels)
+                              if self.imagine_channels is not None
+                              else None),
             failure_terms=ft,
             failure_term_dim=int(self.failure_term_dim),
             imagine_scope=self.imagine_scope,
@@ -157,6 +170,18 @@ class ExperimentDynaBPTT:
                 f"bptt_spec: {clash} declared in BOTH weight_fns and "
                 "weight_heads — pick one weight source per channel"
             )
+        if spec.imagine_channels is not None:
+            bad = sorted(set(spec.imagine_channels) - set(channels))
+            if bad:
+                raise ValueError(
+                    f"bptt_spec.imagine_channels: {bad} are not "
+                    f"reward channels {channels}"
+                )
+            if not spec.imagine_channels:
+                raise ValueError(
+                    "bptt_spec.imagine_channels: empty — imagination "
+                    "needs at least one channel"
+                )
         if spec.failure_terms is not None and spec.failure_term_dim <= 0:
             raise ValueError(
                 "bptt_spec: failure_terms set but failure_term_dim <= 0"
