@@ -24,6 +24,7 @@ from envs.humanoid28.simulator import Humanoid28Simulator
 from envs.humanoid28.meta import Humanoid28Meta
 
 from .refmotion import RefMotion, load_ref_motion, KIN_JOINTS, hinge_layout
+from .coreclip_ref import CoreClipMotion, load_coreclip_motion
 from .mathutil import (quat_mul, quat_conj, quat_rotate, quat_diff_angle,
                        quat_to_tan_norm, nlerp_quat, compose_group_quat)
 
@@ -55,7 +56,22 @@ class DeepMimic28Simulator(Humanoid28Simulator):
                  control_freq: float = 20.0,
                  **kwargs):
         super().__init__(**kwargs)
-        self.ref: RefMotion = load_ref_motion(motion, motion_dir)
+        # 后端选择：.npz → 自家 CoreClip 管线（sim 原生 hinge 表示，速度
+        # 语义零转换）；否则上游 MimicKit expmap pkl。接口一致可互换。
+        if str(motion).endswith('.npz'):
+            if os.path.isabs(motion):
+                npz_path = motion
+            elif motion_dir is not None:
+                npz_path = os.path.join(motion_dir, motion)
+            else:
+                # repo 相对路径（combatbench 根 = 本文件上三级）
+                npz_path = os.path.join(
+                    os.path.dirname(os.path.dirname(os.path.dirname(
+                        os.path.abspath(__file__)))), motion)
+            self.ref: CoreClipMotion = load_coreclip_motion(npz_path)
+        else:
+            self.ref: RefMotion = load_ref_motion(motion, motion_dir)
+        self._is_coreclip = isinstance(self.ref, CoreClipMotion)
         self.rand_reset = rand_reset
         self.episode_steps = int(episode_steps)
         # 控制周期：参考帧对齐全部由时间推导（ref 60fps，30Hz=2帧/步、
@@ -231,7 +247,13 @@ class DeepMimic28Simulator(Humanoid28Simulator):
         options = options or {}
 
         if self.rand_reset:
-            if self._frame_aligned:
+            if self._is_coreclip:
+                # CoreClip：从 rsi_ok_frames 采样（屏蔽 >0.6rad 跳变帧与端点），
+                # 帧量化语义同下——30fps 对 30Hz 控制精确 1 帧/步。
+                ok = self.ref.rsi_ok_frames
+                self._t0_frame = int(ok[int(self._rng.integers(0, len(ok)))])
+                t0 = self._t0_frame / self._fps
+            elif self._frame_aligned:
                 # 帧量化 RSI（D13）：起始帧均匀采样 → 后续所有查询精确落帧，
                 # ref 查询变纯查表。上游为连续时间采样——方法影响可忽略。
                 nf = self.ref.n_frames - 1 if self.ref.loop_mode == 1 else self.ref.n_frames

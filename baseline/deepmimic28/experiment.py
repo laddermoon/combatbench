@@ -53,10 +53,10 @@ class DeepMimic28Track(CombatExperimentPPOBase):
 
     env_blueprint = "track_env.yaml"
     agent_used = "robot_a"
-    motion: str = "humanoid_spinkick"
+    motion: str = "mocap/humanoid28/data/core/accad_m2ma_kicks_g13_cresent_right.npz"  # CoreClip L1 干净 clip（用户决策 2026-12-03：先用L1跑通再升级 g4）
     rand_reset: bool = True
-    episode_steps: int = 200  # <=0 时自动 = round(10×control_freq)（上游 episode 10s 时长不变）
-    control_freq: float = 20.0  # 30Hz 时 tar_obs 前瞻 33/66/100ms 与上游精确一致
+    episode_steps: int = 300  # <=0 时自动 = round(10×control_freq)（上游 episode 10s 时长不变）；clip播完即终止，此为安全上限
+    control_freq: float = 30.0  # 600Hz物理/30Hz控制=20子步；tar_obs 前瞻 33/66/100ms 与上游精确一致；CoreClip 30fps 精确 1帧/步
     multi_critic: bool = False        # 实验变量：单 critic 加权和 vs 多 critic
     freeze_std: bool = True           # MimicKit FIXED std=0.05
     init_log_std: float = float(np.log(0.05))
