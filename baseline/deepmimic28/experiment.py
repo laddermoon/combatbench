@@ -55,7 +55,8 @@ class DeepMimic28Track(CombatExperimentPPOBase):
     agent_used = "robot_a"
     motion: str = "humanoid_spinkick"
     rand_reset: bool = True
-    episode_steps: int = 200
+    episode_steps: int = 200  # <=0 时自动 = round(10×control_freq)（上游 episode 10s 时长不变）
+    control_freq: float = 20.0  # 30Hz 时 tar_obs 前瞻 33/66/100ms 与上游精确一致
     multi_critic: bool = False        # 实验变量：单 critic 加权和 vs 多 critic
     freeze_std: bool = True           # MimicKit FIXED std=0.05
     init_log_std: float = float(np.log(0.05))
@@ -112,8 +113,10 @@ class DeepMimic28Track(CombatExperimentPPOBase):
         return (RewardChannel(name='r_track', gamma=0.99, gae_lambda=0.95),)
 
     def _materialize_kwargs(self) -> Dict[str, Any]:
+        steps = self.episode_steps if self.episode_steps > 0 else round(10.0 * self.control_freq)
         return dict(motion=self.motion, rand_reset=self.rand_reset,
-                    episode_steps=self.episode_steps,
+                    episode_steps=steps,
+                    control_freq=self.control_freq,
                     initial_distance=self.init_distance)
 
     def build_jobs(self, policy_bp, base_seed, n_episodes, *, update,

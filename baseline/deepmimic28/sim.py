@@ -37,7 +37,8 @@ KEY_BODIES = ['head', 'right_hand', 'left_hand', 'right_foot', 'left_foot']
 JOINT_ERR_W = np.array([1.0, 0.6, 0.6, 0.4, 0.0, 0.6, 0.4, 0.0,
                         1.0, 0.6, 0.4, 1.0, 0.6, 0.4], dtype=np.float64)
 
-CONTROL_DT = 1.0 / 20.0  # 20Hz 决策
+CONTROL_DT = 1.0 / 20.0  # 默认 20Hz 决策（构造参数 control_freq 可覆盖；
+                         # 30Hz 时 tar_obs 前瞻 33/66/100ms 与上游精确一致）
 TAR_OBS_STEPS = (1, 2, 3)
 
 OBS_DIM = 464
@@ -51,11 +52,16 @@ class DeepMimic28Simulator(Humanoid28Simulator):
                  motion_dir: Optional[str] = None,
                  rand_reset: bool = True,
                  episode_steps: int = 200,  # 10s @20Hz，对齐上游 episode_length
+                 control_freq: float = 20.0,
                  **kwargs):
         super().__init__(**kwargs)
         self.ref: RefMotion = load_ref_motion(motion, motion_dir)
         self.rand_reset = rand_reset
         self.episode_steps = int(episode_steps)
+        # 控制周期：参考帧对齐全部由时间推导（ref 60fps，30Hz=2帧/步、
+        # 20Hz=3帧/步均整除）。phy_steps_per_action × 物理 dt 必须等于
+        # 该值——humanoid28 物理 dt 改动时需同步核对。
+        self.control_dt = 1.0 / float(control_freq)
 
         # ---- 查表：CONTROLLED_JOINTS 顺序的 hinge → 组/轴 ----
         self._hl = hinge_layout()
@@ -93,7 +99,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
 
         # 帧对齐加速：fps=60 时 1 控制步 = 3 帧，RSI 帧对齐后全部查询精确落帧
         self._fps = self.ref.fps
-        self._frames_per_step = CONTROL_DT * self._fps  # 60fps→3.0
+        self._frames_per_step = self.control_dt * self._fps  # 60fps: 20Hz→3.0, 30Hz→2.0
         self._frame_aligned = abs(self._frames_per_step - round(self._frames_per_step)) < 1e-9
         self._fk_frames: Optional[list] = None   # 全帧 FK 状态缓存（lazy）
         self._t0_frame = 0
@@ -108,7 +114,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
     # 相位
     # ---------------------------------------------------------
     def motion_time(self, steps_ahead: int = 0) -> float:
-        t = self._motion_time0 + (self._step_count + steps_ahead) * CONTROL_DT
+        t = self._motion_time0 + (self._step_count + steps_ahead) * self.control_dt
         if self.ref.loop_mode == 1:  # WRAP
             t = t % self.ref.duration
         return min(t, self.ref.duration)
@@ -143,7 +149,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
         return self._ref_cache[step_idx]
 
     def motion_time_at_step(self, step_idx: int) -> float:
-        t = self._motion_time0 + step_idx * CONTROL_DT
+        t = self._motion_time0 + step_idx * self.control_dt
         if self.ref.loop_mode == 1:
             t = t % self.ref.duration
         return min(t, self.ref.duration)
@@ -372,7 +378,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
         ch = self._char()
         ref = self.ref_state_at_step(self._step_count)
         return {'char': ch, 'ref': ref,
-                'time': self._motion_time0 + self._step_count * CONTROL_DT,
+                'time': self._motion_time0 + self._step_count * self.control_dt,
                 'step': self._step_count}
 
     def get_static_data(self) -> Dict[str, Any]:

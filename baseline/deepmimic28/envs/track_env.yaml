@@ -16,6 +16,9 @@ parameters:
   episode_steps:
     default: 200
     description: "最大控制步数（200=10s@20Hz，对齐上游 episode_length）"
+  control_freq:
+    default: 20.0
+    description: "控制频率 Hz（30 时 tar_obs 前瞻与上游精确一致；需配合 phy_steps_per_action/物理dt 同步调整）"
   contact_fall:
     default: true
     description: "非白名单（双脚外）身体受力即摔倒终止"
@@ -27,6 +30,8 @@ parameters:
     description: "双机距离（B 仅作场景）"
 
 runtime:
+  # 30Hz 迁移：phy_steps × 物理dt 必须 = 1/control_freq。
+  # 推荐配对 20Hz=25×2ms / 30Hz=16×(1/480)s（60fps 参考帧整除对齐）
   phy_steps_per_action: 25
   max_steps: ${episode_steps}
   strict: true
@@ -38,6 +43,7 @@ simulator:
     motion_dir: ${motion_dir}
     rand_reset: ${rand_reset}
     episode_steps: ${episode_steps}
+    control_freq: ${control_freq}
     initial_distance: ${initial_distance}
 
 plugins:
