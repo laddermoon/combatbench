@@ -32,7 +32,7 @@ parameters:
 runtime:
   # 30Hz 迁移：phy_steps × 物理dt 必须 = 1/control_freq。
   # 推荐配对 20Hz=25×2ms / 30Hz=16×(1/480)s（60fps 参考帧整除对齐）
-  phy_steps_per_action: 25
+  phy_steps_per_action: 20  # 600Hz/30Hz=20（600/20Hz=30 见 control_freq 配对说明）
   max_steps: ${episode_steps}
   strict: true
 
