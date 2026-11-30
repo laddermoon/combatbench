@@ -15,7 +15,7 @@ Humanoid28（MimicKit DeepMimic 系 humanoid，28 hinge dof，pelvis 根）
 | 语义关键点 | 7（`foot_left` 风格） | 7（side-first：`pelvis/torso/head/right_foot/left_foot/right_hand/left_hand`） |
 
 共同点：6 个 CoreState 字段与 `sim.get_core_state()` 逐键对应；
-20Hz `control_dt`；meta_json / lineage / rsi_bad_frames / labels /
+30Hz `control_dt`；meta_json / lineage / rsi_bad_frames / labels /
 split 语义一致；`keypoint_pos` 为可选 sidecar（世界系，FK 自状态）。
 
 ## 2. npz 数组
@@ -47,7 +47,7 @@ clip.state(k)})` 直接落位；采样时跳过 `meta.rsi_bad_frames`
 AMASS smplx npz
   → gmr/build_core.py     (GMR/mink IK + 肘部直接映射 bias; 30fps PHC)
   → phc/combatbench_<bundle>_v1.pkl
-  → clip phc2core          (重采样 20Hz + 速度差分 + FK keypoints)
+  → clip phc2core          (重采样 30Hz + 速度差分 + FK keypoints)
   → data/<bundle>/*.npz
 ```
 

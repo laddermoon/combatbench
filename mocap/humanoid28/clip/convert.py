@@ -8,9 +8,9 @@ Convention notes vs the humanoid21 converter:
 - keypoint_pos = env KEYPOINT_BODIES world positions FK'd from the
   resampled states on the mocap model (same kinematic tree as the
   battle model's `_a` subtree).
-- Velocities are re-derived on the 20 Hz grid by centered finite
-  differences so every stored frame is a self-consistent CoreState
-  usable directly as an RSI seed.
+- Velocities are re-derived on the 30 Hz control grid by centered
+  finite differences so every stored frame is a self-consistent
+  CoreState usable directly as an RSI seed.
 """
 from __future__ import annotations
 
@@ -82,12 +82,13 @@ def phc_to_coreclip(clip: Dict[str, Any], clip_id: Optional[str] = None,
                     meta_extra: Optional[Dict[str, Any]] = None,
                     edge_skip: int = 2, jump_bad_rad: float = 0.6
                     ) -> CoreClip:
-    """PHC clip_dict (30 fps positions) -> CoreClip28 (20 Hz CoreStates).
+    """PHC clip_dict (30 fps positions) -> CoreClip28 (30 Hz CoreStates).
 
-    Positions/dof are resampled onto the 20 Hz grid (lerp pos/dof, slerp
-    root_rot); joint_pos stays in RAW RADIANS (h28 has no norm layer).
-    Velocities are then derived on that grid by centered finite
-    differences (rederive_velocities) so each stored frame is a
+    Positions/dof are resampled onto the control grid (lerp pos/dof,
+    slerp root_rot) — with 30 fps PHC and 30 Hz control this is the
+    identity mapping; joint_pos stays in RAW RADIANS (h28 has no norm
+    layer).  Velocities are then derived on that grid by centered
+    finite differences (rederive_velocities) so each stored frame is a
     self-consistent CoreState usable directly as an RSI seed.
     """
     from .rederive import rederive_velocities
@@ -103,7 +104,8 @@ def phc_to_coreclip(clip: Dict[str, Any], clip_id: Optional[str] = None,
     if dof.shape[1] != N_DOF:
         raise ValueError(f"expected {N_DOF} dof, got {dof.shape[1]}")
 
-    # resample onto the 20Hz grid: 20Hz time k*0.05 = 1.5k in 30Hz frames
+    # resample onto the control grid: k-th control step = fps*dt frames
+    # in PHC time (30fps * 1/30 = 1.0 -> identity at 30Hz control)
     n20 = int(np.floor((T30 - 1) / (fps * CONTROL_DT))) + 1
     rpos, rquat, jp = (np.empty((n20, 3)), np.empty((n20, 4)),
                      np.empty((n20, N_DOF)))
@@ -142,7 +144,7 @@ def phc_to_coreclip(clip: Dict[str, Any], clip_id: Optional[str] = None,
         "joint_space": "humanoid28",
         "dof_names": dof_names,
         "source": {"type": "phc", "bundle": bundle, "phc_clip_id": cid,
-                   "resample": "30fps lerp/slerp -> 20Hz"},
+                   "resample": "30fps lerp/slerp -> 30Hz (identity)"},
         "phc_issues": list(phc_meta.get("issues", [])),
         "phc_quality_level": phc_meta.get("quality_level"),
         "labels": list(phc_meta.get("labels", [])),

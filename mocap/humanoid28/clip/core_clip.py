@@ -19,10 +19,10 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 SPEC_VERSION = 1
-CONTROL_DT = 0.05            # 20 Hz control frames — fixed, not stored per frame
+CONTROL_DT = 1.0 / 30.0      # 30 Hz control frames — fixed, not stored per frame
 CONTROL_FPS = 1.0 / CONTROL_DT
-PHY_DT = 0.002               # Humanoid28Simulator.DT
-PHY_STEPS_PER_ACTION = 25    # CONTROL_DT / PHY_DT
+PHY_DT = 1.0 / 600.0         # Humanoid28Simulator.DT (600 Hz physics)
+PHY_STEPS_PER_ACTION = 20    # CONTROL_DT / PHY_DT
 ROBOT_ID = "humanoid28"
 N_DOF = 28
 

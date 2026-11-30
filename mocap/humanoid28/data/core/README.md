@@ -9,7 +9,7 @@ CoreClip。与 humanoid21 Core 同源同清单（`gmr/build_core.py`
 
 ## 文件
 
-- `*.npz` — 每条 clip 一个文件，20Hz，`set_core_state` 可直接喂
+- `*.npz` — 每条 clip 一个文件，30Hz，`set_core_state` 可直接喂
 - `videos/` — 真 env（battle_humanoid28.xml）运动学回放视频
 - `../phc/combatbench_core_v1.pkl` — canonical PHC bundle（30fps
   运动学位形，转换源）
@@ -38,7 +38,7 @@ sim.set_core_state({'robot_a': clip.state(k)})   # 任一帧 -> RSI seed
 clip.keypoint(k)   # {name: (3,)} 语义关键点
 ```
 
-**RSI**：每帧都是物理自洽状态（速度由 20Hz 网格差分得到）。
+**RSI**：每帧都是物理自洽状态（速度由 30Hz 网格差分得到）。
 采样前屏蔽 `meta.rsi_bad_frames`（>0.6rad 单帧跳变 + 首尾各2帧）。
 
 ## 重新生成
