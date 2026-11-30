@@ -451,6 +451,12 @@ class PPOParams:
     # gradient.  0.0 disables; typical c ≈ 3.
     dual_clip_c: float = 0.0
 
+    # critic epochs 与 actor 分离（MimicKit 保真项：上游 critic 2 epochs /
+    # actor 5 epochs）。0 = 沿用 update_epochs（默认，不影响既有实验）。
+    # 小 buffer 下 critic 多 epoch 会过拟合（样本复用 7x vs 上游 2x），
+    # 优势估计被污染。
+    critic_epochs: int = 0
+
     # --- ADV gradient-signal diagnostic (theta_old frame sampling) ---
     # DUMP-ONLY diagnostic: it runs only on updates that carry a dump
     # request (loop.py wires it via GradDiagSpec — there is no periodic

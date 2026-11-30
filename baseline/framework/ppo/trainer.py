@@ -1378,11 +1378,14 @@ def ppo_update(
     # Zero overhead when dump_callback is None.
     epoch_frames_data: List[Dict[str, Any]] = []
 
+    critic_epochs = pp.critic_epochs if pp.critic_epochs > 0 else pp.update_epochs
+
     for epoch in range(pp.update_epochs):
         perm = torch.randperm(n, device=device)
         epoch_kls: List[float] = []
         epoch_pol_losses: List[float] = []
         early_stop_this_epoch = False
+        critic_active = epoch < critic_epochs
 
         # Even minibatch split: each chunk has size n//n_batches or
         # n//n_batches + 1.  No tiny remainder batch.
@@ -1403,6 +1406,8 @@ def ppo_update(
             step_critic_loss = {key: float("nan") for key in reward_keys}
             step_critic_grad = {key: float("nan") for key in reward_keys}
             for key in reward_keys:
+                if not critic_active:
+                    break
                 critic_optimizers[key].zero_grad()
                 new_val = critics[key](obs_t[idx]).squeeze(-1)
                 ret_val = rets_t[key][idx]
