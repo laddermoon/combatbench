@@ -106,7 +106,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
 
         # 相位状态
         self._motion_time0 = 0.0   # RSI 采样的起始动作时间
-        self._step_count = 0
+        self._dm_step = 0
         self._rng = np.random.default_rng()
         self._ref_cache: Dict[int, Dict[str, np.ndarray]] = {}  # 控制步索引 → ref_state
 
@@ -114,7 +114,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
     # 相位
     # ---------------------------------------------------------
     def motion_time(self, steps_ahead: int = 0) -> float:
-        t = self._motion_time0 + (self._step_count + steps_ahead) * self.control_dt
+        t = self._motion_time0 + (self._dm_step + steps_ahead) * self.control_dt
         if self.ref.loop_mode == 1:  # WRAP
             t = t % self.ref.duration
         return min(t, self.ref.duration)
@@ -246,7 +246,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
             t0 = float(options['start_time'])
             self._t0_frame = int(round(t0 * self._fps))
         self._motion_time0 = t0
-        self._step_count = 0
+        self._dm_step = 0
         self._ref_cache = {}
 
         # RSI：参考状态落入 robot_a
@@ -295,7 +295,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
                              dtype=np.float32)
             conv[rid] = arr * self._a_half + self._a_center
         super().set_action(conv)
-        self._step_count += 1
+        self._dm_step += 1
         for k in ('_dm_obs', '_char_state', '_dm_track'):
             self._data_cache.pop(k, None)
 
@@ -342,7 +342,7 @@ class DeepMimic28Simulator(Humanoid28Simulator):
         # ---- tar_obs 3×108 ----
         tar_all = []
         for k in TAR_OBS_STEPS:
-            ref = self.ref_state_at_step(self._step_count + k)
+            ref = self.ref_state_at_step(self._dm_step + k)
             # root_pos 偏移（相对角色 root；z 为参考绝对高度）
             rp = ref['root_pos'] - ch['root_pos']
             rp[2] = ref['root_pos'][2]
@@ -376,10 +376,10 @@ class DeepMimic28Simulator(Humanoid28Simulator):
     def track_data(self) -> Dict[str, Any]:
         """插件用：当前帧角色状态 + 当前时间参考状态。"""
         ch = self._char()
-        ref = self.ref_state_at_step(self._step_count)
+        ref = self.ref_state_at_step(self._dm_step)
         return {'char': ch, 'ref': ref,
-                'time': self._motion_time0 + self._step_count * self.control_dt,
-                'step': self._step_count}
+                'time': self._motion_time0 + self._dm_step * self.control_dt,
+                'step': self._dm_step}
 
     def get_static_data(self) -> Dict[str, Any]:
         out = super().get_static_data()
