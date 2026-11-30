@@ -69,14 +69,26 @@
 - 新坑：resume 越过 `max_updates` 时循环空转静默退出（`range` 为空）——已加
   fail-loud 提示；BPTT 实验 max_updates 提到 4000。
 
-### Run 5：`r3_imagsample`（+ imag_sample + starts=512）— 运行中，自 u1501
+### Run 5：`r3c_imagsample`（+ imag_sample + starts=512，u1501→~1695）
 
 - **随机想象**：`actor.sample_action`（erfinv 重参数化，梯度穿过 μ/σ）替换
   `deterministic_action`——想象内获得与真实 rollout 同源的探索算子。`a_dev` 指标
-  记录每步采样偏离。
+  记录每步采样偏离（实测 2.3-4.7，σ 未塌缩）。
 - smooth 罚项改用确定性均值算（`a_det`），否则 sampled Δa 里的 σ² 噪声成为
   ~25% J 规模的隐性探索税。
-- 目标判定：能否凭想象内探索把 fpot 推过 0.22→0.5+，逼近 PPO 每 episode 效率。
+- 结果：u1500→1695 约 200 轮，fpot 0.223→0.23——**无突破**。更深的墙：随机想象
+  给的是探索算子，但想象里的"发现"要 WM 能预测起身物理才有回报；WM 只在躺平
+  数据上训练过，flat→lift 区域根本不在分布内。**探索算子 × 不可信的 WM = 仍无发现**。
+- 结构性结论：本任务瓶颈是真实探索供给率，想象无法替代——减少 episodes/update
+  必然比例性变慢（发现是 per-real-episode 的彩票）。
+
+### Run 6：`r4_parity`（eps 128→512 + blend 3→2）— 运行中，自 u1696
+
+- 目标改为"训练出来"：恢复 PPO 级发现供给（512 eps/update + 每 2 update 一次
+  全量 blend）。想象继续跑（imag_sample + frontier），作为巩固/打磨层。
+- 判定：能否在 PPO 的 ~768K eps 内到达 eval success≥0.9；若想象有正贡献则更快。
+- 附带修复：resume 越过 `max_updates` 空转静默退出 → fail-loud 提示；
+  max_updates 1500→4000（resume 在 1500 边界自杀过两次）。
 
 ## 中期结论（u388 / 49.7K eps）
 

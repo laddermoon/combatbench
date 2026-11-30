@@ -13,9 +13,11 @@ collection, trajectories, eval).  BPTT-specific spec only:
   - NO termination heads: both channels emit is_terminated=False
     (episodes always run to the 200-step timeout) → term_channels=()
     and alive ≡ 1 inside imagination.
-  - episodes_per_update 512 → 128: Dyna amortizes each episode
-    through imagination; 4× collection reduction keeps standup's
-    contact-rich coverage honest while testing the efficiency claim.
+  - episodes_per_update stays at PPO parity (512): a 128-episode
+    variant starved real discovery on this absorbing-state task —
+    imagination polishes and (with imag_sample) explores around the
+    frontier, but cannot manufacture the flat→lift transition the
+    WM has never seen.  See BPTT_STANDUP_RUN_OBSERVATIONS.md.
   - v_cap per channel: r_potential return ≤ 1.0; r_std_clip real
     returns reached ~233 in the PPO baseline — generic 10.0 would
     silently cripple the clip critic.
@@ -42,7 +44,7 @@ class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
                                      V2S1StandupStepBeta1Implicit):
     name = "v2_s1_standup_step_beta1_implicit_bptt"
 
-    episodes_per_update: int = 128
+    episodes_per_update: int = 512
     max_updates: int = 4000           # resume-continuation headroom
 
     # --- BPTT spec slots ---
@@ -79,7 +81,7 @@ class V2S1StandupStepBeta1ImplicitBPTT(ExperimentDynaBPTT,
         # u150 both flat — it polishes, never discovers).  One real PPO
         # update on the same trajectories every 5 updates injects
         # stochastic-discovery advantage signal.
-        "ppo_blend_every": 3,
+        "ppo_blend_every": 2,
     }
 
 
