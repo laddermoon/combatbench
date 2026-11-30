@@ -20,9 +20,15 @@ import numpy as np
 import torch
 import gymnasium.spaces as spaces
 
-_REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-if _REPO not in sys.path:
-    sys.path.insert(0, _REPO)
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_REPO = os.path.abspath(os.path.join(_HERE, '..', '..'))
+# envs 命名空间正确性关键：mimic28 必须先于 repo——envs 包命中 mimickit 拷贝件，
+# 其 __init__ 的 __path__ 合并才生效（repo envs 无 base_env；若 repo 命中优先则合并逻辑永不执行）
+for _p in (_HERE, _REPO):
+    if _p in sys.path:
+        sys.path.remove(_p)
+sys.path.insert(0, _REPO)
+sys.path.insert(0, _HERE)
 
 import envs.base_env as base_env  # noqa: E402  (mimickit 拷贝件, flat import)
 from baseline.deepmimic28.sim import DeepMimic28Simulator  # noqa: E402
@@ -49,7 +55,10 @@ class H28VecEnv(base_env.BaseEnv):
         ]
         self._rngs = [np.random.RandomState(seed * 100003 + i) for i in range(self._num_envs)]
         self._action_space = spaces.Box(low=-1.0, high=1.0, shape=(28,), dtype=np.float32)
-        self._dof_err_w = self._sims[0].get_static_data()['dm_dof_err_w']
+        static0 = self._sims[0].get_static_data()
+        self._dof_err_w = static0['dm_dof_err_w']
+        self._duration = static0['dm_duration']
+        self._foot_ids = set(int(x) for x in static0['dm_foot_body_ids'])
         self._ep_len = np.zeros(self._num_envs, dtype=np.int64)
         self._diagnostics = dict()
         for sim in self._sims:
@@ -110,14 +119,35 @@ class H28VecEnv(base_env.BaseEnv):
                   W_KEY * comp['key_pos'])
         ch = track['char']
         ref = track['ref']
-        # deviation：5 key body + root 世界系偏差 > 1m
-        kd = float(np.abs((ch['key_pos'] - ch['root_pos']) - (ref['key_pos'] - ref['root_pos'])).max())
+        # deviation（上游 global_obs 语义）：全部身体世界系位置误差 max > 1m
+        kd = float(np.linalg.norm(ch['body_pos'] - ref['body_pos'], axis=-1).max())
         rd = float(np.linalg.norm(ch['root_pos'] - ref['root_pos']))
         done = base_env.DoneFlags.NULL.value
-        if track['step'] >= 76 - 1:  # clip 播完（参考78帧，末两帧 bad）
+        if track['time'] >= self._duration:  # clip 播完=成功终止（绝对时间语义，对齐框架版 dm_duration 逻辑）
             done = base_env.DoneFlags.SUCC.value
         elif kd > POSE_TERMINATION_DIST or rd > POSE_TERMINATION_DIST:
             done = base_env.DoneFlags.FAIL.value
-        elif ch['root_pos'][2] < FALL_ROOT_H:
+        elif self._contact_fall(sim):
             done = base_env.DoneFlags.FAIL.value
         return float(reward), int(done)
+
+    def _contact_fall(self, sim):
+        """上游 contact 判负：robot_a 非脚身体受力接触（≥0.1N）即 FAIL。"""
+        c = sim.get_derived_state(fields=['contacts'])['contacts']
+        ncon = int(c.get('ncon', 0))
+        if ncon == 0:
+            return False
+        body1 = np.asarray(c['body1']); body2 = np.asarray(c['body2'])
+        aff1 = np.asarray(c['aff1']); aff2 = np.asarray(c['aff2'])
+        fmag = np.asarray(c['force_mag'])
+        for i in range(ncon):
+            if fmag[i] < 0.1:
+                continue
+            a1, a2 = int(aff1[i]), int(aff2[i])
+            if a1 == 1 and a2 == 1:
+                continue  # 自碰撞不计（Isaac 语义）
+            if a1 == 1 and int(body1[i]) not in self._foot_ids:
+                return True
+            if a2 == 1 and int(body2[i]) not in self._foot_ids:
+                return True
+        return False
