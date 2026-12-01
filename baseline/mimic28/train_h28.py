@@ -41,6 +41,8 @@ def main():
     parser.add_argument('--out', type=str, required=True)
     parser.add_argument('--max-samples', type=int, default=100_000_000)
     parser.add_argument('--seed', type=int, default=0)
+    parser.add_argument('--motion', type=str, default=None,
+                        help='CoreClip npz 路径（默认 g13）')
     parser.add_argument('--workers', type=int, default=0,
                         help='>0 启用多进程分片并行（192核吞吐解法）')
     parser.add_argument('--smoke', action='store_true')
@@ -60,10 +62,14 @@ def main():
 
     if args.workers > 0:
         from h28_vec_env_mp import H28VecEnvMP
-        env = H28VecEnvMP(num_envs=args.num_envs, device=device,
-                          num_workers=args.workers, seed=args.seed)
+        kwargs = dict(num_envs=args.num_envs, device=device,
+                      num_workers=args.workers, seed=args.seed)
+        if args.motion: kwargs['motion'] = args.motion
+        env = H28VecEnvMP(**kwargs)
     else:
-        env = H28VecEnv(num_envs=args.num_envs, device=device, seed=args.seed)
+        kwargs = dict(num_envs=args.num_envs, device=device, seed=args.seed)
+        if args.motion: kwargs['motion'] = args.motion
+        env = H28VecEnv(**kwargs)
     agent = ppo_agent.PPOAgent(config, env, device)
 
     os.makedirs(args.out, exist_ok=True)

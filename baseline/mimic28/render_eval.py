@@ -10,6 +10,9 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.abspath(os.path.join(_HERE, '..', '..')))
 
+DEFAULT_MOTION = 'mocap/humanoid28/data/core/accad_m2ma_kicks_g13_cresent_right.npz'
+MOTION = os.environ.get('DM_MOTION', DEFAULT_MOTION)
+
 
 def stage_act(model_path, acts_path, start_f):
     import numpy as np
@@ -17,7 +20,7 @@ def stage_act(model_path, acts_path, start_f):
     from h28_vec_env import H28VecEnv
     import learning.ppo_model as ppo_model
 
-    env = H28VecEnv(num_envs=1, device='cpu', seed=0)
+    env = H28VecEnv(num_envs=1, device='cpu', motion=MOTION, seed=0)
     sim = env._sims[0]
     sd = torch.load(model_path, map_location='cpu')
     model = ppo_model.PPOModel({'actor_net': 'fc_2layers_1024units', 'actor_init_output_scale': 0.01,
@@ -25,12 +28,14 @@ def stage_act(model_path, acts_path, start_f):
                                 'critic_net': 'fc_2layers_1024units'}, env)
     model.load_state_dict({k[len('_model.'):]: v for k, v in sd.items() if k.startswith('_model.')})
     model.eval()
-    obs_mean = sd.get('_obs_norm.mean')
-    obs_std = sd.get('_obs_norm.std')
+    obs_mean = sd.get('_obs_norm._mean')
+    obs_std = sd.get('_obs_norm._std')
 
     sim.reset(seed=0, options={'start_time': start_f / 30.0})
+    import numpy as _np
+    clip_len = len(_np.load(MOTION)['joint_pos'])
     acts = []
-    for k in range(76):
+    for k in range(clip_len - start_f + 1):
         obs = torch.tensor(sim.compute_obs_a(), dtype=torch.float32)[None]
         with torch.no_grad():
             nobs = obs
@@ -52,7 +57,7 @@ def stage_render(acts_path, out_mp4, start_f):
     import mujoco  # noqa — 本进程无 torch，osmesa 安全
     from baseline.deepmimic28.sim import DeepMimic28Simulator
     acts = np.load(acts_path)
-    sim = DeepMimic28Simulator(motion='mocap/humanoid28/data/core/accad_m2ma_kicks_g13_cresent_right.npz',
+    sim = DeepMimic28Simulator(motion=MOTION,
                                control_freq=30.0, episode_steps=300, normalize_actions=True)
     sim.reset(seed=0, options={'start_time': start_f / 30.0})
     frames = []

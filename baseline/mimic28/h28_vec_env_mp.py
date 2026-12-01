@@ -18,8 +18,8 @@ import envs.base_env as base_env
 from h28_vec_env import H28VecEnv, MOTION
 
 
-def _worker(remote, n_envs, device, seed):
-    env = H28VecEnv(num_envs=n_envs, device='cpu', seed=seed)
+def _worker(remote, n_envs, device, seed, motion):
+    env = H28VecEnv(num_envs=n_envs, device='cpu', motion=motion, seed=seed)
     obs, _ = env.reset()
     while True:
         cmd, data = remote.recv()
@@ -51,7 +51,7 @@ class H28VecEnvMP(base_env.BaseEnv):
         self._remotes, self._procs = [], []
         for w in range(self._num_workers):
             parent, child = ctx.Pipe()
-            p = ctx.Process(target=_worker, args=(child, self._shard, 'cpu', seed * 100003 + w), daemon=True)
+            p = ctx.Process(target=_worker, args=(child, self._shard, 'cpu', seed * 100003 + w, motion), daemon=True)
             p.start()
             self._remotes.append(parent)
             self._procs.append(p)
