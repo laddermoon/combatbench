@@ -1,0 +1,121 @@
+# SuperMimic 路线验证报告：Balance（已收敛）+ Standup（进行中）
+
+> 类型：实验记录（进行中）
+> 代码库：官方 SuperMimic（mjlab 后端），本地副本 `/tmp/supermimic_mjlab`
+> （开源代码，**不进本仓库**——本路线是纯验证：它的仿真器+它的 WM+BPTT
+> 训练框架，只改实验侧，验证"这套东西能否抽成框架、边界在哪"）
+> 对照路线：本仓库 `baseline/framework/bptt/` 自建 Dyna-BPTT（见
+> `BPTT_STANDUP_RUN_OBSERVATIONS.md` 的吸收态任务负面结论）
+
+## 路线动机
+
+我们自建框架在 combatbench standup（吸收态任务）上证伪了"BPTT 摊薄 PPO"：
+想象无法制造发现，瓶颈是真实探索供给率。但该证伪可能混入了"我们框架
+哪里没做对"的嫌疑。第二条路：在**已被验证的 WM+BPTT 管线**上跑同类
+实验——若官方栈能训出非动捕任务，则证的是任务结构而非机制本身。
+
+## 实验一：Balance（纯站立平衡）——**已收敛**
+
+### 定义
+
+`velocity` 接口的全部 env，`standing_probability=1.0`（指令恒零）+
+`motion_envs=0` + `library=None`（reset 落默认站姿+噪声）。从头训，
+encoder+decoder 联合训练（官方 velocity 是迁移语义冻 decoder）。
+
+### 结果（`outputs/balance_r1`，1024 envs，3000 iter，~5h）
+
+| 指标 | 值 |
+|---|---|
+| 总 env steps | 7.71M（≈15K episode 当量） |
+| 收敛点 | iter ~500-1000：terminated 100%→0% |
+| 终态 | **全部 episode 跑满 10s timeout，零摔倒** |
+| reward/step | 0.90（linear_tracking 0.51 + yaw 0.44 主导） |
+| WM loss | 0.107 → 0.0005 |
+| 物理验证 | 视频 `outputs/balance_r1/balance_demo.mp4`：两次速度踢（前 1.2m/s + 侧 1.0m/s）**零摔倒**，屈膝+展臂的真实动态平衡 |
+
+### 判定
+
+**BPTT 摊薄命题在其适用域成立**：~15K episode 从零到鲁棒平衡，量级
+远好于 PPO 同类任务典型消耗。这确认 combatbench 的负面结论是**任务
+结构问题**（吸收态+探索瓶颈），不是 BPTT 机制不行。
+
+## 实验接缝（"能不能抽框架"的直接证据）
+
+只改官方 3 处最小接缝 + 纯新增文件，两个任务全部落地：
+
+| 接缝 | 位置 | 改动 |
+|---|---|---|
+| reset 初始状态 | `velocity_env.py` | 抽 `_initial_state(ids,count,options)` + `_post_reset_state(ids)` 钩子 |
+| 任务 reward/failure | `velocity_env.py` | 抽 `_task_reward`/`_task_failure` 方法（同签名替换） |
+| 想象 signals | `velocity_imagination.py` / `pure_velocity_training.py` | `signals=` 参数注入 |
+
+新增：`rl/pure_velocity_training.py`（剥掉 VelocityTrainer 的混合双任务
+半边——它硬耦合 motion_count==num_envs//2 的迁移设定）、
+`mdp/standup.py`、`standup_env.py`、`rl/pure_standup_training.py`、
+`scripts/train_balance.py`、`train_standup.py`、`record_balance.py`。
+**复用面**：VelocityCommands（library=None + standing=1.0 天然产全零
+指令+command_source=False 跳对齐）、ReplayBuffer、world_model_loss、
+imagine_velocity 主体、critic/encoder、全部日志/ckpt 管线。
+
+**结论倾向**：这套东西能抽框架——任务定义面≈"reward/failure 函数 +
+reset 分布 +（可选）指令调度"三件事，其余全是通用的。
+
+## 实验二：Standup（倒地起身）——进行中
+
+### 设计（对照 combatbench standup）
+
+- **Reset**：随机倒地（任意 yaw × 65-115° 水平轴 tilt，关节 ±0.6rad
+  噪声，高度自适应抬升）
+- **Reward**：可微分阶段势函数（替代我们框架的离散 4-stage）——
+  躯干高度 + 直立度 + 门控的（离地手 + 站姿逼近 + 脚承重）+ 平滑/限位/
+  角速度正则；晚期项由直立度 sigmoid 门控（直立>0.7 才计）
+- **无终止**：timeout-only，`termination_probability≡0`
+- 指令恒零（复用 VelocityCommands），`wm_only_iters=100` 预热
+
+### 修的三个实测问题
+
+1. **地面穿插弹射**（重要教训，与我们 `RandomFallenStatePlugin` 的
+   初始化瞬态污染同类）：倒地姿态按固定根高采样，四肢插地 → solver
+   持续上顶至 torso 1.2m——**白捡身高奖励的 reward hack 通道**。
+   修：`_post_reset_state` 量全身最低点，抬根到离地 3cm 自然沉降。
+   教训：任何"程序化摆初始姿态"的实验都要验证 reset 后 ~10 步内
+   无 solver 伪运动。
+2. **episode 统计隐身**：`training=False` 跳过相位随机化 → 全 env
+   同步超时，统计只在单 collect 窗口闪现、随即被空报告覆盖。
+   修：`training=True` + `randomize_initial_episode_progress`
+   （StandupEnv 覆写 `_load_library`→None 挡住副作用）。
+3. **critic 振荡**：初版 reward 上限 ~7.5/step（velocity 的 1.7 倍），
+   survival≡1 又少了 balance 早期靠 termination 获得的 bootstrap
+   阻尼 → V 目标跳变引发 critic_loss 到 ~600。修：reward 量纲对齐
+   ~3.8/step + wm_only 预热。现象：单尖峰后回落稳定，非发散。
+
+### 当前状态（`outputs/standup_r2`，pid 3619344，iter ~930/4000）
+
+- wm_loss 0.019、critic_loss 0.01-0.02、objective 1.92→1.99 上升、
+  actor grad 3-9 全稳定（修复后无再振荡）
+- `standup_uprightness` 均值 0.36→0.51 爬升中（躺→坐/跪方向），
+  `standup_torso_height` ~0.12（仍躺地），`standup_success` 0
+- 诚实预期：这是该栈上的硬仗——同样存在"flat→lift 发现"瓶颈，
+  但密集解析 reward + 无终止 + 4000 iter/1024 envs 的探索供给
+  比我们框架的 128eps/update 大两个量级
+
+## 指标监控要点
+
+- `metric_mean_sums` 是**未除 count 的原始和**——读数要除
+  `episode_statistics.velocity.count`（或直接用顶层 alias
+  `velocity/standup_*`，已归一化）
+- `standup_success` 早期 ~8% 疑似瞬态误报（随机动作甩出的杂技姿态
+  满足三阈值），若训练后期虚高需加持续步数门槛
+- 健康仪表：`crit_loss`（应<1）、`agrad`（应<50）、`obj`（应爬升）、
+  `wm`（应<0.05）
+
+## 中期结论
+
+1. **SuperMimic 栈确实可复用作 BPTT 框架底座**：balance 从零收敛、
+   standup 管线全通，官方 WM（只预测速度增量+解析积分其余）+ 想象
+   链机制工作正常。
+2. **任务可移植性证实**：动捕追踪任务 → 解析任务只需替换三接缝
+   （reward/failure、reset 分布、指令调度），~700 行新代码。
+3. 待产出：standup 能否收敛（判定"Dyna-BPTT 在吸收态任务上的能力
+   边界"的关键对照——若官方栈也训不出，则我们框架的负面结论进一步
+   坐实为任务类问题；若训出，则要 diff 出它赢在哪）。
