@@ -1,3 +1,45 @@
+## ★★★ g13 复现成功 + g4 启动（2026-12-04 晚）
+
+### g13_cresent_right 完结：DeepMimic 复现验证正式通过
+
+`baseline/runs/mimic28_v3/` 200M 样本自动收官（iter1525）。最终指标：
+
+| 指标 | 最终值 | 上游收敛对照 |
+|---|---|---|
+| reward/step | 0.90+ | 0.90 持平 |
+| 全身位置误差 | 0.061m | ~0.074m（更紧） |
+| 末段误差 | 0.045m | — |
+| 峰值脚高保真 | 59%（0.83m/1.41m） | 上游无此数据 |
+| Train_EpLen | 37.8 | 天花板~38（均匀落位+clip终止） |
+
+学习曲线形态与上游 golden 同构：bootstrap 期磨（<52M）→ 突破窗口（52-79M
+死亡相位图 f2/f9 全通）→ 幅度细化慢尾（100M+ 误差持续收紧）。脚高保真爬升
+0.41→0.46→0.49→0.57→0.59——峰值瞬间是最难赚的最后收益。
+
+**核心结论**：MimicKit 原版算法 + humanoid28 仿真器 + CoreClip 数据管线，
+DeepMimic 单 clip 跟踪复现成立。项目级验证目标达成。
+
+视频证据链（runs/mimic28_v3/）：reference_playback.mp4（运动学参考）、
+iter500/700/1000/1400_eval.mp4、final_iter1525_eval.mp4（收敛成品）。
+死亡相位图定量方法见历史会话 MESSAGE 441 段。
+
+### g4_spinning_back_kick 启动（mimic28_g4_v1，运行中）
+
+- clip 分析：82帧/30fps/2.7s；root z 0.76-0.88（无腾空——旋转踢贴地）；
+  水平漂移 0.27m；峰值关节速度 18.58 rad/s；frame21-23 帧间跳变 0.55-0.69 rad
+  （原判 L1_veto 数据断层，但也可能是真实高速旋转——与 joint_vel 峰值自洽。
+  跑起来看跟踪残差自然分晓）
+- 启动命令：`PYTHONPATH=baseline/mimic28:. python3 baseline/mimic28/train_h28.py
+  --num-envs 4096 --workers 64 --motion mocap/humanoid28/data/core/accad_m2ma_kicks_g4_spinning_back_kick.npz
+  --out baseline/runs/mimic28_g4_v1 --max-samples 200000000`
+- 本次修复的埋伏 bug：h28_vec_env_mp 的 _worker 原来不传 motion——MP 版会
+  静默回退 g13！（若用错 clip 训几千万样本又是白等）已修并提交
+- 渲染 g4 视频需带环境变量：`DM_MOTION=mocap/humanoid28/data/core/accad_m2ma_kicks_g4_spinning_back_kick.npz`
+- g4 运动学参考视频：baseline/runs/g4_reference_playback.mp4
+- 判决时间线参照 g13：iter100/13M 首趋势点、52-79M 突破窗口、200M 收官
+
+---
+
 
 ## 运维教训（2026-12-01）
 
