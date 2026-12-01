@@ -11,6 +11,13 @@ import argparse
 import os
 import sys
 
+# OpenMP/BLAS 线程约束必须抢在 numpy/mujoco 加载前：
+# worker 各吃 191%CPU 的过度订阅内耗实测腰斩吞吐——每 worker 单线程化
+os.environ.setdefault('OMP_NUM_THREADS', '1')
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+os.environ.setdefault('MKL_NUM_THREADS', '1')
+os.environ.setdefault('NUMEXPR_NUM_THREADS', '1')
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.abspath(os.path.join(_HERE, '..', '..'))
 for p in (_HERE, _REPO):
