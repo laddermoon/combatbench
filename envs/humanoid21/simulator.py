@@ -37,7 +37,7 @@ class Humanoid21Simulator(BaseSimulator):
     def __init__(self, initial_distance: float = 2.0, debug_torque: bool = False,
                  initial_pose_a: str = 'standing', initial_pose_b: str = 'standing',
                  target_beta: float = 0.0, pd_damping_mode: str = "explicit",
-                 control_mode: str = "pd", pservo_sat_ratio: float = 0.1):
+                 control_mode: str = "pd"):
         """
         初始化模拟器
 
@@ -120,12 +120,8 @@ class Humanoid21Simulator(BaseSimulator):
             raise ValueError(
                 "control_mode='pservo' 无 KD 项, pd_damping_mode='implicit' 无意义; "
                 "pservo 仅保留 XML 被动阻尼 (隐式积分, 无条件稳定)")
-        if not (0.0 < pservo_sat_ratio <= 1.0):
-            raise ValueError(
-                f"pservo_sat_ratio must be in (0, 1], got {pservo_sat_ratio!r}")
         self._control_mode = control_mode
         self._pd_damping_mode = pd_damping_mode
-        self._pservo_sat_ratio = float(pservo_sat_ratio)
         # pservo 差分速度观测状态: set_action (控制步边界) 时的 qpos 快照
         # 及对应 phy_tick; 观测速度 = 位移/(tick差*DT), 即上一控制步平均速度
         self._phy_tick = 0
@@ -235,14 +231,13 @@ class Humanoid21Simulator(BaseSimulator):
             actuator_ids = np.asarray(self._robot(robot_id)['actuator_ids'])
             gear = self.model.actuator_gear[actuator_ids, 0].astype(np.float32)
             gear[gear == 0] = 1.0
-            # pservo: 纯比例伺服 KP = gear/(sat_ratio*scale) —— 误差达
-            # sat_ratio 倍机械半幅时 ctrl 恰好满格 (简化力矩控制, 无量纲
-            # 统一控制性格)。sat_ratio 越小伺服越硬; 过小刚度会激发无阻尼
-            # 弹簧振荡。此时 alpha 代数上退化为 1+sat_ratio*beta 全关节一致,
-            # 仍走同一浮点路径计算保持语义统一。
+            # pservo: 纯比例伺服 KP = gear/(0.1*scale) —— 误差达 0.1 倍
+            # 机械半幅时 ctrl 恰好满格 (简化力矩控制, 无量纲统一控制性格)。
+            # 此时 alpha = 1 + beta*gear/(KP*scale) 代数上退化为 1+0.1*beta
+            # 全关节一致, 仍走同一浮点路径计算保持语义统一。
             scale32 = scale.astype(np.float32)
             if self._control_mode == "pservo":
-                kp = (gear / (self._pservo_sat_ratio * scale32)).astype(np.float32)
+                kp = (gear / (0.1 * scale32)).astype(np.float32)
             else:
                 kp = self.KP.astype(np.float32)
             if beta == 0.0:
