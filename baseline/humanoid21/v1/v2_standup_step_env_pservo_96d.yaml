@@ -1,5 +1,5 @@
 # V2 线 Stage 1 [pservo 纯比例伺服 96 维变体] — 从零起身+标准踱步
-# control_mode=pservo: KP=gear/(0.1*scale) 无量纲归一化增益, 无 KD 项,
+# control_mode=pservo: KP=gear/(0.1*scale) 无量纲归一化增益 (0.3倍半行程饱和), 无 KD 项,
 # 阻尼仅 XML 被动残留 (隐式积分无条件稳定) — 简化力矩控制范式。
 # 与 v2_standup_step_env_beta1_implicit_96d.yaml 构成控制模式对照,
 # 其余 (target_beta=1.0 / 96 维观测 / 插件 / 奖励) 全部相同。
@@ -26,6 +26,7 @@ simulator:
     initial_pose_b: "standing"
     target_beta: 1.0
     control_mode: "pservo"
+    pservo_sat_ratio: 0.3
 
 plugins:
   - cls: "envs.humanoid21.disturbance_plugins:RandomFallenStatePlugin"
