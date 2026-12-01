@@ -36,8 +36,7 @@ class Humanoid21Simulator(BaseSimulator):
     
     def __init__(self, initial_distance: float = 2.0, debug_torque: bool = False,
                  initial_pose_a: str = 'standing', initial_pose_b: str = 'standing',
-                 target_beta: float = 0.0, pd_damping_mode: str = "explicit",
-                 control_mode: str = "pd"):
+                 target_beta: float = 0.0, pd_damping_mode: str = "explicit"):
         """
         初始化模拟器
 
@@ -113,19 +112,7 @@ class Humanoid21Simulator(BaseSimulator):
         if pd_damping_mode not in ("explicit", "implicit"):
             raise ValueError(
                 f"pd_damping_mode must be 'explicit' or 'implicit', got {pd_damping_mode!r}")
-        if control_mode not in ("pd", "pservo"):
-            raise ValueError(
-                f"control_mode must be 'pd' or 'pservo', got {control_mode!r}")
-        if control_mode == "pservo" and pd_damping_mode == "implicit":
-            raise ValueError(
-                "control_mode='pservo' 无 KD 项, pd_damping_mode='implicit' 无意义; "
-                "pservo 仅保留 XML 被动阻尼 (隐式积分, 无条件稳定)")
-        self._control_mode = control_mode
         self._pd_damping_mode = pd_damping_mode
-        # pservo 差分速度观测状态: set_action (控制步边界) 时的 qpos 快照
-        # 及对应 phy_tick; 观测速度 = 位移/(tick差*DT), 即上一控制步平均速度
-        self._phy_tick = 0
-        self._fd_snap = None
         self._target_beta = float(target_beta)
         self._compute_normalization_params()
         self._build_pd_tables()
@@ -231,15 +218,8 @@ class Humanoid21Simulator(BaseSimulator):
             actuator_ids = np.asarray(self._robot(robot_id)['actuator_ids'])
             gear = self.model.actuator_gear[actuator_ids, 0].astype(np.float32)
             gear[gear == 0] = 1.0
-            # pservo: 纯比例伺服 KP = gear/(0.1*scale) —— 误差达 0.1 倍
-            # 机械半幅时 ctrl 恰好满格 (简化力矩控制, 无量纲统一控制性格)。
-            # 此时 alpha = 1 + beta*gear/(KP*scale) 代数上退化为 1+0.1*beta
-            # 全关节一致, 仍走同一浮点路径计算保持语义统一。
+            kp = self.KP.astype(np.float32)
             scale32 = scale.astype(np.float32)
-            if self._control_mode == "pservo":
-                kp = (gear / (0.1 * scale32)).astype(np.float32)
-            else:
-                kp = self.KP.astype(np.float32)
             if beta == 0.0:
                 alpha = np.ones(self.ACTION_DIM, dtype=np.float32)
             else:
@@ -251,7 +231,6 @@ class Humanoid21Simulator(BaseSimulator):
                 'scale': scale32,
                 'scale_eff': scale_eff,
                 'alpha': alpha,
-                'kp_eff': kp.astype(np.float32),
                 'lower': lower.astype(np.float32),
                 'upper': upper.astype(np.float32)
             }
@@ -682,7 +661,7 @@ class Humanoid21Simulator(BaseSimulator):
         qvel_indices = cache['qvel_indices']
 
         joint_pos = self.data.qpos[qpos_indices]
-        joint_vel = self._obs_joint_vel(robot_id, qpos_indices, qvel_indices)
+        joint_vel = self.data.qvel[qvel_indices]
 
         # 归一化
         joint_pos_norm = (joint_pos - norm_params['reference']) / norm_params['scale']
@@ -1003,16 +982,6 @@ class Humanoid21Simulator(BaseSimulator):
         """
         self._data_cache.pop('_action', None)
 
-        # pservo: 控制步边界快照关节位置, 供差分速度观测使用
-        if self._control_mode == "pservo":
-            self._fd_snap = {
-                'tick': self._phy_tick,
-                'qpos': {
-                    r: self.data.qpos[self._robot(r)['qpos_indices']].copy()
-                    for r in ('robot_a', 'robot_b')
-                },
-            }
-
         def _to_numpy(raw: Any) -> np.ndarray:
             """将支持的多类型输入统一转为 np.ndarray(float32, shape=(ACTION_DIM,))."""
             # 1) torch.Tensor: detach -> cpu -> numpy
@@ -1049,8 +1018,6 @@ class Humanoid21Simulator(BaseSimulator):
         """
         self._data_cache.clear()
         self._seed = seed
-        self._phy_tick = 0
-        self._fd_snap = None
         mujoco.mj_resetData(self.model, self.data)
 
         # 设置初始距离
@@ -1152,22 +1119,6 @@ class Humanoid21Simulator(BaseSimulator):
         mujoco.mj_step(self.model, self.data)
         self.data.xfrc_applied[:] = 0.0
         self.data.qfrc_applied[:] = 0.0
-        self._phy_tick += 1
-
-    def _obs_joint_vel(self, robot_id: str, qpos_indices, qvel_indices) -> np.ndarray:
-        """观测用关节速度。
-
-        pd 模式: 瞬时 qvel (legacy)。pservo 模式: 上一控制步的差分平均速度
-        (本控制步起点的位置快照到当前位置的位移 / 实际经过时间) —— 本质是
-        控制周期窗的低通, 降低观测抖动; 首个控制步无快照时回退瞬时 qvel。
-        """
-        if self._control_mode != "pservo" or self._fd_snap is None:
-            return self.data.qvel[qvel_indices]
-        dt_ticks = self._phy_tick - self._fd_snap['tick']
-        if dt_ticks <= 0:
-            return self.data.qvel[qvel_indices]
-        qpos_now = self.data.qpos[qpos_indices]
-        return (qpos_now - self._fd_snap['qpos'][robot_id]) / (dt_ticks * self.DT)
 
     def _apply_pd_control(self) -> None:
         """应用 PD 控制力矩 (按 CONTROLSPEC.md) — 向量化实现。
@@ -1194,15 +1145,9 @@ class Humanoid21Simulator(BaseSimulator):
             current_pos = self.data.qpos[qpos_indices]
             current_vel = self.data.qvel[qvel_indices]
 
-            # 控制律三态:
-            # pservo:   Torque = KP_pservo * (Target - Current)   —— 纯比例,
-            #           无 KD 项 (阻尼仅 XML 被动残留, 隐式积分无条件稳定)
-            # implicit: Torque = KP * (Target - Current)          —— 阻尼走
-            #           dof_damping 隐式通道, ctrl 只留位置项
-            # explicit: Torque = KP*(Target-Current) - KD*Vel     —— legacy
-            if self._control_mode == "pservo":
-                torque = norm_params['kp_eff'] * (target_pos_rad - current_pos)
-            elif self._pd_damping_mode == "implicit":
+            # PD 控制: Torque = KP * (Target - Current) - KD * Vel
+            # implicit 模式阻尼由 dof_damping 隐式通道施加, ctrl 只留位置项
+            if self._pd_damping_mode == "implicit":
                 torque = self.KP * (target_pos_rad - current_pos)
             else:
                 torque = self.KP * (target_pos_rad - current_pos) - self.KD * current_vel
