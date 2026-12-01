@@ -119,3 +119,31 @@ reset 分布 +（可选）指令调度"三件事，其余全是通用的。
 3. 待产出：standup 能否收敛（判定"Dyna-BPTT 在吸收态任务上的能力
    边界"的关键对照——若官方栈也训不出，则我们框架的负面结论进一步
    坐实为任务类问题；若训出，则要 diff 出它赢在哪）。
+
+## 方向备注（2026-12-01）：框架化别往 PPO 上对接
+
+两条线的证据都指向：这个范式的接口不是"env+reward→trainer"的
+gym/PPO 契约，而是**可微 MDP 的特制化定义面**。
+
+**为什么 PPO 对接点是错的**：
+
+- combatbench 把 BPTT 塞进 PPO 形状（channel/eps_per_update/blend），
+  PPO 的账本反过来塑造实验——数据供给按 update 计，但 BPTT 的经济学
+  在 reset 分布×想象 horizon×WM 可信域上；blend 兜底终成拐杖，说明
+  对接点本身接错。
+- 该范式的实验要求是 PPO 接口表达不了的：reward 须解析可微；
+  **reset 分布即课程**（standup 成败大半由 reset 设计决定，不由
+  exploration 参数决定）；termination 概率是结构性量（survival≡1
+  改变 critic 动力学）；探索算子在想象里而非真实 rollout 的
+  action noise 上。
+
+**接口的暂定形状**——一个可微 MDP 的 DSL：
+`(state_fn, reward_fn, failure_fn, reset_sampler, horizon, wm_spec)`。
+任务作者的作业面是写这三个可微函数+一个采样器；框架负责 WM、
+想象、critic、收集。PPO 层的概念（advantage、clip、黑盒 reward）
+在这个面里是不存在的，也是不应该存在的。
+
+**适用范围**（用来给框架定边界而非硬扩）：稠密解析 reward 主导、
+技能在想象 horizon 内可发现、无长吸收区、动力学 WM 可学——这些
+不是缺陷清单，是**框架的合同条款**：接口设计应让"不满足条款的任务"
+在定义时就不可表达/报错，而不是跑了几百万 step 才诊断出来。
