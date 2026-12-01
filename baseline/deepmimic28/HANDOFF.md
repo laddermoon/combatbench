@@ -1,4 +1,14 @@
 
+## 运维教训（2026-12-01）
+
+1. **pkill -f train_h28 杀不死 spawn workers**——多进程 worker 命令行是
+   `python3 -c from multiprocessing.spawn...` 不含入口名。v1 死后 86 个孤儿
+   worker 继续烧 CPU 数小时。正确清理：按 PPID=1 找孤儿 spawn 进程杀掉，
+   或 kill 主进程前记录 pid 用 pkill -g 进程组。
+2. **机器重度共享**：192核常驻负载 500-670（他人 standup 训练 86workers +
+   round_runner 400%CPU）。吞吐预期按 contention 打折，判决时间放宽。
+3. iter0 的 SPS 含 torch.compile 预热水分（~3-5min），稳态看 iter100+。
+
 ## ★ mimic28_v2 运行中（2026-12-01，v1 终止 bug 修复后重跑）
 
 **v1_corrupted 教训**：clip 终止误用局部步数→clamp 白拿奖励（ep_len 算术矛盾实锤）。
