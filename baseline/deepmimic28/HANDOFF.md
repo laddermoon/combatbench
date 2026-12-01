@@ -1,3 +1,28 @@
+## ★ AMP 复现线启动（2026-12-04 晚，amp28_g13_v1 运行中）
+
+**同套路第三批**：MimicKit amp_agent/amp_model 逐字（learning/ 拷贝件已含）+
+humanoid28 + CoreClip g13。与 DeepMimic 的本质差异全部按上游 amp_env.py
+逐行核对复刻：
+
+- 策略 obs=纯本体感觉 140d（无 tar_obs/相位）；disc_obs=10步历史×142d
+- **关键语义陷阱**：AMP 的 enable_tar_obs=False → _track_global_root()=False
+  → disc 位置观测相对角色自己最新帧 root（非世界原点）——不逐行读上游必错
+- reset 用参考帧回填 disc 历史（落位自洽）；终止只有 10s timeout+非脚接触
+- demo 采样帧对齐查表（vs 上游连续插值——documented simplification，零FK成本）
+- 端到端验证：RSI 落位处物理提取特征 vs 参考帧特征全部件 maxdiff=0.00000
+
+**新坑（已修）**：CUDA 张量过 multiprocessing pipe = worker 被迫建 CUDA 上下文，
+64 worker 显存 OOM 团灭。action 必须 .detach().cpu() 后再分片下发——DM 版
+原本就有这行，AMP MP 抄写时漏了。教训：跨进程边界绝不许 CUDA 张量。
+
+**运行中**：
+- mimic28_g4_v1（DeepMimic×g4 回旋踢，pid 2362898，200M 预算）
+- amp28_g13_v1（AMP×g13，pid 2507944，200M 预算）
+- AMP 无上游 golden 对照——判读指标：Disc_Reward_Mean 爬升、ep_len 延长、
+  视频直接看动作像不像参考。渲染需适配 AMPModel（多 disc 键，eval_actor 同接口）
+
+---
+
 ## ★★★ g13 复现成功 + g4 启动（2026-12-04 晚）
 
 ### g13_cresent_right 完结：DeepMimic 复现验证正式通过

@@ -92,8 +92,10 @@ class H28AmpEnvMP(base_env.BaseEnv):
         return obs.to(self._device), dict()
 
     def step(self, action):
-        for w, r in enumerate(self._remotes):
-            r.send(('step', action[w * self._shard:(w + 1) * self._shard]))
+        a = action.detach().cpu()  # 必须 cpu——CUDA 张量过 pipe 会让 worker 建 CUDA 上下文→OOM
+        chunks = torch.chunk(a, self._num_workers, dim=0)
+        for r, c in zip(self._remotes, chunks):
+            r.send(('step', c))
         obs_l, r_l, d_l, disc_l = [], [], [], []
         for r in self._remotes:
             o, rw, d, disc = r.recv()
