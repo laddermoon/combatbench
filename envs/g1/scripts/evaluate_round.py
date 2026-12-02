@@ -34,7 +34,6 @@ def parse_args() -> argparse.Namespace:
   parser.add_argument("--video", action="store_true")
   parser.add_argument("--width", type=int, default=960)
   parser.add_argument("--height", type=int, default=540)
-  parser.add_argument("--action-clip", type=float, default=None)
   parser.add_argument(
     "--separation",
     type=float,
@@ -59,7 +58,6 @@ def main() -> None:
     width=args.width,
     height=args.height,
     max_steps=args.max_steps,
-    action_clip=args.action_clip,
     record_trace=True,
     post_reset_hook=hook,
   )

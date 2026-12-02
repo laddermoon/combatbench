@@ -86,7 +86,7 @@ def _to_policy_observation(obs: torch.Tensor, fmt: str) -> Any:
   raise ValueError(f"observation_format must be 'numpy' or 'torch', got {fmt!r}")
 
 
-def _to_action_tensor(action: Any, device: str, action_clip: float | None) -> torch.Tensor:
+def _to_action_tensor(action: Any, device: str) -> torch.Tensor:
   if isinstance(action, torch.Tensor):
     arr = action.detach().to(device=device, dtype=torch.float32).reshape(-1)
   else:
@@ -95,8 +95,6 @@ def _to_action_tensor(action: Any, device: str, action_clip: float | None) -> to
     raise ValueError(f"Each robot action must have shape (29,), got {tuple(arr.shape)}")
   if not bool(torch.isfinite(arr).all().item()):
     raise ValueError("Policy returned non-finite action")
-  if action_clip is not None:
-    arr = torch.clamp(arr, -action_clip, action_clip)
   return arr
 
 
@@ -112,7 +110,6 @@ def run_g1_combat_round(
   height: int = 540,
   frame_skip: int = 1,
   max_steps: int = 1500,
-  action_clip: float | None = None,
   observation_format: str = "numpy",
   record_trace: bool = True,
   post_reset_hook: Callable[[Any], None] | None = None,
@@ -183,8 +180,8 @@ def run_g1_combat_round(
     for step in range(max_steps):
       obs_a = _to_policy_observation(obs["actor_a"], observation_format)
       obs_b = _to_policy_observation(obs["actor_b"], observation_format)
-      action_a = _to_action_tensor(_policy_act(policy_a, obs_a), env.device, action_clip)
-      action_b = _to_action_tensor(_policy_act(policy_b, obs_b), env.device, action_clip)
+      action_a = _to_action_tensor(_policy_act(policy_a, obs_a), env.device)
+      action_b = _to_action_tensor(_policy_act(policy_b, obs_b), env.device)
       action = torch.cat([action_a, action_b], dim=0).unsqueeze(0)
 
       obs, reward, terminated, time_out, extras = env.step(action)

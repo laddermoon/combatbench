@@ -264,7 +264,7 @@ cd /data1/mono/things/combatbench/envs/g1
 
 1. **用 extras 判胜负，不用 reward 判胜负。** reward 只是 A-centric step-level zero-sum damage signal。
 2. **比赛评测建议 `auto_reset=False`。** 这样终端状态清晰可见，外层 runner 控制 reset。
-3. **action 不在环境层 clip。** 若提交策略输出无界，adapter 必须明确自己的 clipping 规则。
+3. **正式评测不 clip action。** adapter/runner 原样传递 policy 输出的 finite raw action；不做 clip/tanh/squash。
 4. **actor observation 是 noise-free。** 不要误把 MJLab velocity training corruption 当作线上标准观测。
 5. **critic 不冻结。** 线上提交不应依赖 `obs["critic"]`。
 6. **hit_count 不是招式计数。** 它是 contact-substep 计数，持续接触会产生较大计数。

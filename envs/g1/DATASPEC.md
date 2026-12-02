@@ -94,9 +94,9 @@ JointPositionActionCfg(
 - action 是 dimensionless raw action；
 - joint order 与 `G1_OBSERVATION_V1.md` 中 29 个 joint 的顺序一致；
 - `use_default_offset=True` 表示零动作对应 G1 knees-bent default pose；
-- v1 环境层不额外 clip 到 `[-1, 1]`；
-- 上层 policy adapter 如需 clip/tanh/squash，应自行实现；
-- `last_applied_action` observation 反映 action manager 中实际 latch 的 raw action。
+- v1 正式评测不额外 clip 到 `[-1, 1]`，也不做 tanh/squash；
+- adapter/runner 原样传递 policy 输出的 finite raw action，只做 shape 和 finite 校验；
+- `last_applied_action` observation 反映 action manager 中实际 latch 的 raw action，因此它与 policy 实际送入环境的动作一致。
 
 ---
 
@@ -296,7 +296,7 @@ auto_reset=False
 - adapter 强制 `num_envs=1`、`auto_reset=False`；
 - terminal 结果从 `extras["combat"]` 和 damage sensor 汇总到 `RoundResult`；
 - 可选写出 MP4 和 per-step trace；
-- 默认不在 adapter 中 clip action；调用方/比赛 runner 必须显式决定动作约束。
+- adapter 不 clip、不 tanh、不 squash action；这是 v1 正式评测动作规则，而不是可配置比赛语义。
 
 该 adapter 是评测便利层，不冻结为 Humanoid21 `EnvRuntime` 兼容接口。
 

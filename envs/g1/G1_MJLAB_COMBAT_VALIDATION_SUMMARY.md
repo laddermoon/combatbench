@@ -256,4 +256,4 @@ contact capacity 为 320 contacts/world，stress 中 per-world max 为 51，未�
 2. 脚本化真实打击伤害 validation 和视频证据；
 3. `num_envs=1/4/16/64/256` 并行吞吐/contact stress benchmark。
 
-下一步主要是冻结比赛 runner 的 action clipping/reset 规则，并在需要时实现 Humanoid21 `EnvRuntime`/`RoundRunner` 兼容 adapter。
+动作规则已冻结为不 clip、不 tanh、不 squash；下一步主要是在需要时实现 Humanoid21 `EnvRuntime`/`RoundRunner` 兼容 adapter。

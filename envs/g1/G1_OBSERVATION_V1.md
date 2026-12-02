@@ -148,7 +148,7 @@ V1 标准观测使用无噪声、无偏差版本。训练时可以额外注入�
 
 `last_applied_action` 是当前被 action pipeline latch 并实际用于 position-PD actuator target 计算的 dimensionless raw action，顺序与关节顺序一致。
 
-它与策略动作接口处于同一 action 空间，也就是 MJLab `JointPositionAction` 在 per-joint scale 和 default-pose offset 之前的 raw action；它不是关节目标弧度，也不是 scale/offset 后的物理量。V1 不把该量定义为严格有界的 `[-1, 1]` 向量；是否存在额外 clipping 由 action spec 决定。若未来 action pipeline 引入 clipping，则该观测必须反映 clipping 后实际生效的 raw-equivalent action。
+它与策略动作接口处于同一 action 空间，也就是 MJLab `JointPositionAction` 在 per-joint scale 和 default-pose offset 之前的 raw action；它不是关节目标弧度，也不是 scale/offset 后的物理量。V1 正式评测不对 action 做 clip/tanh/squash，也不把该量定义为严格有界的 `[-1, 1]` 向量；因此该观测等于 policy 上一个控制周期实际送入环境的 finite raw action。
 
 reset 时该向量初始化为零。若上层 runner 因 agent inactive、timeout 或 hold 策略复用动作，则观测必须反映实际送入环境/执行器的值，而不是策略上一次主动输出的原始值。
 

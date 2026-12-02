@@ -293,10 +293,23 @@ sha256=3e5058daa6a2d08662dc50d0545b434eace017184b1a9bc7c8d992e3f5dc2cf8
 
 ---
 
+## [2026-12-02] Action clipping decision frozen
+
+**Why:** 需要明确外部 policy 的 raw action 是否由 runner 进行 clip/tanh/squash。
+
+**Decision:** v1 正式评测不做任何 action range transform：不 clip、不 tanh、不 squash。policy 输出的 finite raw action 原样进入 MJLab `JointPositionAction`；`last_applied_action` observation 因此等于实际送入环境的 raw action。
+
+**Rationale:** 这与 MJLab G1 demo 默认行为一致。MJLab 虽然提供可选 `clip_actions` wrapper，但 G1 velocity/tracking demo 使用默认值 `None`，RSL-RL Gaussian policy 输出本身也不经过 tanh。
+
+**Action:** 从 evaluation adapter 和 `evaluate_round.py` 中移除 action clipping 开关；adapter 只做 action shape 和 finite 校验。
+
+**Caveat:** 异常幅度动作的 `last_applied_action` 观测只有该机器人自己能看到，但其物理效果可能通过接触影响对手。该结果被视为 policy 自身行为，而不是 runner 需要隐藏的 harness 漏洞。
+
+---
+
 ## 当前遗留事项
 
 1. `obs["critic"]` 仍是 v0 placeholder，不可作为 frozen contract。
 2. 尚未实现 Humanoid21 `EnvRuntime`/`RoundRunner` adapter；当前只有 MJLab-native single-round evaluation adapter。
-3. 比赛 runner 的 action clipping/tanh/squash 规则尚未冻结；当前环境和 adapter 默认都不 clip。
-4. benchmark 只测 random-policy stress，不代表训练 rollout 中真实 policy inference throughput。
-5. `device_free_delta_mib` 是空闲 GPU 上 free-memory 前后差估计，不是严格 per-process memory accounting。
+3. benchmark 只测 random-policy stress，不代表训练 rollout 中真实 policy inference throughput。
+4. `device_free_delta_mib` 是空闲 GPU 上 free-memory 前后差估计，不是严格 per-process memory accounting。
