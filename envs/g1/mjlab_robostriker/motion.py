@@ -206,8 +206,7 @@ class RoboStrikerMotionSet:
       probs = probs / probs.sum()
       bins = torch.multinomial(probs, idxs.numel(), replacement=True)
       T = self.motions[t].time_step_total
-      jitter = torch.rand(idxs.numel(), device=self.device)
-      time_steps = ((bins.float() + jitter) / bc * (T - 1)).long().clamp(max=T - 1)
+      time_steps = (bins.float() / bc * (T - 1)).long().clamp(max=T - 1)
       out_time_steps[mask] = time_steps
       out_bins[mask] = bins
     return out_time_steps, out_bins

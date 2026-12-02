@@ -68,7 +68,14 @@ class RoboStrikerMotionCommand(MotionCommand):
     jv, valid = self.motion_set.gather_multi_frames(
       self.traj_ids, self.time_steps, "joint_vel", self.cfg.num_future_frames
     )
-    jv = jv * valid.unsqueeze(-1).to(jv.dtype)
+    # Match upstream's end-of-clip semantics exactly: if any requested future
+    # frame is unavailable, positions repeat the current frame and velocities
+    # are zeroed for *all* frames in that env's command.
+    sufficient = (self.time_steps + self.cfg.num_future_frames) < self.motion_set.traj_lengths[self.traj_ids]
+    insufficient = ~sufficient
+    if torch.any(insufficient):
+      jp[insufficient] = self.joint_pos[insufficient].unsqueeze(1).repeat(1, total_frames, 1)
+      jv[insufficient] = 0.0
     return torch.cat(
       [jp.reshape(self.num_envs, total_frames * 29), jv.reshape(self.num_envs, total_frames * 29)], dim=1
     )

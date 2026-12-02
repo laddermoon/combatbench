@@ -61,6 +61,16 @@ def main() -> None:
     rollout["nonfinite_critic"] += int((~torch.isfinite(obs["critic"])).sum().item())
   elapsed = time.perf_counter() - start
 
+  # Force every env to the final frame and verify upstream end-of-clip command
+  # semantics: repeated current position frames and all-zero velocity frames.
+  cmd.time_steps.copy_(cmd.motion_set.traj_lengths[cmd.traj_ids] - 1)
+  end_command = cmd.command
+  end_jp = end_command[:, : num_frames * 29].reshape(args.num_envs, num_frames, 29)
+  end_jv = end_command[:, num_frames * 29 :].reshape(args.num_envs, num_frames, 29)
+  end_current = cmd.joint_pos
+  end_pos_repeat_err = (end_jp - end_current.unsqueeze(1)).abs().max().item()
+  end_vel_max_abs = end_jv.abs().max().item()
+
   report = {
     "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
     "num_envs": args.num_envs,
@@ -86,6 +96,8 @@ def main() -> None:
       "joint_pos_current_frame_max_abs_err": jp0_err,
       "joint_vel_current_frame_max_abs_err": jv0_err,
       "num_future_frames": cmd.cfg.num_future_frames,
+      "end_clip_joint_pos_repeat_max_abs_err": end_pos_repeat_err,
+      "end_clip_joint_vel_max_abs": end_vel_max_abs,
     },
     "sampling": {
       "trajectory_ids_after_reset": cmd.traj_ids.detach().cpu().tolist(),
@@ -103,6 +115,8 @@ def main() -> None:
       "motion_count_ok": cmd.motion_set.traj_count == 86,
       "future_frame_current_joint_pos_ok": jp0_err < 1e-5,
       "future_frame_current_joint_vel_ok": jv0_err < 1e-5,
+      "end_clip_joint_pos_repeat_ok": end_pos_repeat_err < 1e-5,
+      "end_clip_joint_vel_zero_ok": end_vel_max_abs < 1e-7,
       "finite_obs_ok": rollout["nonfinite_actor"] == 0 and rollout["nonfinite_critic"] == 0,
     },
   }

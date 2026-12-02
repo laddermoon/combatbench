@@ -136,3 +136,34 @@ CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
 **Conclusion:** Stage1 最小训练闭环已打通。下一阶段可以开始更长 smoke（数百到数千 iteration）并检查 motion tracking error/reward 是否下降，以及录制 deterministic replay 视频。
 
 **Next step:** 提交当前 Stage1 implementation/validation artifacts，然后运行较长 smoke training 并检查 TensorBoard曲线与视频证据。
+
+## [2026-12-03 01:20] 修正 future-frame/end-of-clip 细节并确认 upstream 实际语义
+
+**Why:** 初步 Stage1 实现后复核 upstream `commands.py`，发现两个容易误移植的细节：一是注释与代码对 `num_future_frames` 的解释不一致；二是 clip 尾部 padding 行为不是简单的最后一帧填充。
+
+**Findings:**
+
+1. upstream Stage1 配置值是 `num_future_frames=4`，但代码语义是 `1 + num_future_frames`，即**当前帧+未来4帧=共5帧**。这解释了 upstream checkpoint 的 actor input `428`：
+   - command `5*29*2=290`
+   - future anchor pos `5*3=15`
+   - future anchor ori `5*6=30`
+   - 其余 proprio/action `93`
+   - 合计 `428`。
+2. upstream 尾部行为：若当前 env 的完整 future window 不足，则该 env 的 position/orientation observation/command全部重复**当前帧**，velocity command全部置零；不是仅把越界帧替换为最后一帧。
+3. upstream bin-to-time sampling 无 jitter：`time_step = floor(bin / bin_count * (T-1))`。已移除初版实现中额外加入的 jitter。
+
+**Changes:**
+
+- `mjlab_robostriker/mdp/commands.py`：实现 upstream end-of-clip command semantics。
+- `mjlab_robostriker/mdp/observations.py`：实现相同 end-of-clip anchor pos/ori semantics。
+- `mjlab_robostriker/motion.py`：移除 bin sampling jitter。
+- `README.md`：修正 future-frame 语义说明，避免后续 Stage2 按注释误解。
+
+**Validation:** 更新 `stage1_env_validation.json` 后全部检查通过：
+
+- normal current-frame joint pos/vel error = 0
+- end-of-clip repeated-position error = 0
+- end-of-clip velocity max abs = 0
+- actor/critic/command/action shape 仍为 `428/554/290/29`
+
+**Next step:** 提交修正，然后运行较长 smoke training，重点看 tracking error、episode length、reward 曲线是否随训练改善。

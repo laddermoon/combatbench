@@ -230,7 +230,7 @@ kangning-xxx_mirror.npz
 - 随机选择 clip；
 - 随机选择初始 timestep；
 - 跟踪当前帧 + 后续帧；
-- clip 尾部不足 future frames 时重复最后一帧或零速度填充；
+- clip 尾部不足 future frames 时按 upstream 的特殊逻辑处理：position/orientation 全部重复**当前帧**，velocity command 全部置零（不是只对越界帧做 padding）；
 - episode 结束后重新采样。
 
 ---
@@ -245,15 +245,15 @@ MJLab 侧可基于 `mjlab_skill` 单机器人环境扩展，不建议一开始�
 
 ### 4.2 reference command 必须包含未来帧
 
-upstream Stage1 使用：
+upstream Stage1 配置值是：
 
 ```text
-当前帧 + 未来 3 帧 = 共 4 帧
+num_future_frames = 4
 ```
 
-也就是 `num_future_frames=4` 的语义是“当前帧之外再取 3 个 future frames”，总共 4 帧。
+注意：upstream 代码里的语义是 **当前帧 + 未来 4 帧 = 共 5 帧**。源码注释中“current frame + 3 future frames, 4 frames total”与实现不一致；实际 `MotionCommand` 使用 `1 + num_future_frames`。这也被 upstream Stage1 checkpoint shape 证实：command 为 `5*29*2=290`，actor observation 为 `428`。
 
-这是原样复现侧确认过的重要坑：upstream Stage2 配置原本误写成 0，导致 Stage1 teacher checkpoint 维度无法衔接；我们已修为 4。你移植时不要踩这个坑：**Stage1 和 Stage2 teacher observation 的 reference command 结构必须一致。**
+这是原样复现侧确认过的重要坑：upstream Stage2 配置原本误写成 0，导致 Stage1 teacher checkpoint 维度无法衔接；你移植时不要踩这个坑：**Stage1 和 Stage2 teacher observation 的 reference command 结构必须一致，并且应以 checkpoint/code shape 而不是注释文字为准。**
 
 ### 4.3 reward 配置
 

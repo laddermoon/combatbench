@@ -5,6 +5,8 @@
     "actor_shape_ok": true,
     "command_shape_ok": true,
     "critic_shape_ok": true,
+    "end_clip_joint_pos_repeat_ok": true,
+    "end_clip_joint_vel_zero_ok": true,
     "finite_obs_ok": true,
     "future_frame_current_joint_pos_ok": true,
     "future_frame_current_joint_vel_ok": true,
@@ -18,6 +20,8 @@
     "critic_obs": 554
   },
   "future_frame_consistency": {
+    "end_clip_joint_pos_repeat_max_abs_err": 0.0,
+    "end_clip_joint_vel_max_abs": 0.0,
     "joint_pos_current_frame_max_abs_err": 0.0,
     "joint_vel_current_frame_max_abs_err": 0.0,
     "num_future_frames": 4
@@ -49,26 +53,26 @@
   "num_envs": 8,
   "sampling": {
     "time_steps_after_rollout": [
-      1493,
-      928,
-      89,
-      428,
-      700,
-      369,
-      756,
-      484
+      1499,
+      794,
+      794,
+      1033,
+      1361,
+      1416,
+      604,
+      1361
     ],
     "trajectory_ids_after_reset": [
-      84,
+      85,
+      68,
+      68,
+      40,
       80,
-      17,
-      11,
-      22,
-      21,
-      6,
-      25
+      66,
+      33,
+      81
     ],
-    "unique_trajectories_after_reset": 8
+    "unique_trajectories_after_reset": 7
   },
   "shapes": {
     "action": [
@@ -88,16 +92,16 @@
       554
     ]
   },
-  "steps": 32,
-  "steps_per_second": 14.84676667142297,
-  "timestamp": "2026-12-03 00:49:51",
-  "wall_time_s": 2.15535144507885,
+  "steps": 8,
+  "steps_per_second": 6.1342750984118215,
+  "timestamp": "2026-12-03 00:53:54",
+  "wall_time_s": 1.304147575981915,
   "zero_action_rollout": {
     "nonfinite_actor": 0,
     "nonfinite_critic": 0,
-    "reward_max": 0.07930824905633926,
-    "reward_min": -0.7615562677383423,
-    "terminated_count": 31,
+    "reward_max": 0.07669451832771301,
+    "reward_min": 0.030615270137786865,
+    "terminated_count": 7,
     "truncated_count": 0
   }
 }
