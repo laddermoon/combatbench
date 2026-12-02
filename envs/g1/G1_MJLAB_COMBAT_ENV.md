@@ -86,7 +86,41 @@ while True:
         break
 ```
 
-注意：当前 `make_g1_combat_env` 不是 CombatBench Humanoid21 `EnvRuntime` 插件接口；它是 MJLab `ManagerBasedRlEnv` 接口。后续如要复用现有 `RoundRunner`/`MatchRunner`，需要单独写 adapter。
+注意：当前 `make_g1_combat_env` 不是 CombatBench Humanoid21 `EnvRuntime` 插件接口；它是 MJLab `ManagerBasedRlEnv` 接口。单局外部策略评测可以使用下面介绍的 `run_g1_combat_round` adapter；如要复用现有 `RoundRunner`/`MatchRunner`，仍需要单独的 EnvRuntime adapter。
+
+
+### 3.1 单局评测 adapter
+
+`run_g1_combat_round` 封装了 external policy A/B、action concat、terminal extras 和可选视频输出。policy 可以是 callable，也可以是实现 `act(obs)` 的对象；每个 policy 接收 shape `(152,)` 的 observation，返回 shape `(29,)` 的 action。
+
+```python
+from mjlab_combat.evaluation import run_g1_combat_round
+from mjlab_combat.policies import ZeroPolicy
+
+result = run_g1_combat_round(
+    ZeroPolicy(),
+    ZeroPolicy(),
+    seed=3,
+    device="cuda:4",
+    max_steps=1500,
+    video_path="runs/demo/round.mp4",
+)
+print(result.winner, result.hp_a, result.hp_b)
+```
+
+adapter 内部强制 `num_envs=1` 和 `auto_reset=False`，并返回 `RoundResult`，包含 steps、finish_reason、winner、HP、damage、hit_count、reward sum、obs finite 状态和可选 per-step trace。
+
+命令行内置策略 smoke/demo：
+
+```bash
+.venv/bin/python scripts/evaluate_round.py \
+  --policy-a zero --policy-b zero \
+  --seed 3 --device cuda:4 \
+  --max-steps 1500 \
+  --out runs/eval_adapter_zero_seed3
+```
+
+已验证 zero/zero seed=3 full round：1500 steps、30s、`time_out=True`、`finish_reason=timeout`、`winner=robot_a`、HP A/B 约 99.979/99.358、obs finite。这里的非 draw 结果来自倒地缠抱/接触中发生的合法 hand/foot→head/torso 接触；v1 规则不区分主动攻击和被动碰撞。
 
 ---
 
@@ -117,6 +151,64 @@ round_summary.json
 ```
 
 脚本默认录制 50 FPS、最多 1500 control steps。视频首帧包含 reset 初始帧，所以 30s round 通常写出 1501 frames，视频 metadata duration 约 30.02s。
+
+
+## 4.1 真实打击 validation
+
+受控近距离打击验证：
+
+```bash
+.venv/bin/python scripts/validate_strike.py \
+  --device cuda:4 \
+  --out runs/validate_strike \
+  --video
+```
+
+该脚本将两台机器人临时放置到 0.65m 面对面距离，A 执行 `ScriptedPunchPolicy`，B 执行 zero policy。当前通过结果：
+
+| 指标 | 值 |
+|---|---:|
+| separation | 0.65 m |
+| steps | 100 |
+| first damage step | 26 |
+| damage taken by B | 0.068123 |
+| damage taken by A | 0 |
+| hit count taken by B | 116 contact-substeps |
+| max single-step damage to B | 0.013252 |
+| zero/zero control damage | 0 / 0 |
+| validation | pass |
+
+视频：`runs/validate_strike/strike.mp4`；抽帧拼图：`runs/validate_strike/contact_sheet.png`。
+
+---
+
+## 4.2 并行吞吐/contact stress benchmark
+
+运行示例：
+
+```bash
+.venv/bin/python scripts/benchmark_parallel.py \
+  --num-envs 64 --steps 100 --warmup-steps 20 \
+  --device cuda:4 \
+  --out runs/parallel_benchmark/result_n64.json
+```
+
+当前 cuda:4、random policy、100 timed steps 结果：
+
+| num_envs | control steps/s | env steps/s | physics steps/s | nacon max | per-world contact max | device delta MiB |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 84.80 | 84.8 | 339.2 | 48 | 48 | 178 |
+| 4 | 77.09 | 308.4 | 1233.5 | 129 | 44 | 178 |
+| 16 | 62.63 | 1002.0 | 4008.1 | 431 | 44 | 178 |
+| 64 | 63.94 | 4092.1 | 16368.5 | 1767 | 50 | 232 |
+| 256 | 58.28 | 14919.2 | 59676.8 | 6624 | 51 | 304 |
+
+解释：
+
+- 这里不含渲染；渲染会显著降低 wall-time throughput。
+- control-step rate 在小/中规模下大致被 fixed per-step launch overhead 限制，因此 env throughput 随 `num_envs` 近似扩展。
+- contact capacity 当前为 `nconmax=320` contacts/world；stress run 中 per-world contact max 为 51，未接近容量上限。
+- `device delta MiB` 是在基本空闲 GPU 上用 `torch.cuda.mem_get_info` 前后差估计，包含 Warp/CUDA 分配但不是严格 per-process accounting。
 
 ---
 
@@ -157,8 +249,13 @@ cd /data1/mono/things/combatbench/envs/g1
 | `mjlab_combat/damage.py` | per-substep contact damage sensor |
 | `mjlab_combat/rewards.py` | A-centric zero-sum HP damage reward |
 | `mjlab_combat/terminations.py` | KO/timeout 和 combat extras |
+| `mjlab_combat/evaluation.py` | 单局 external-policy evaluation adapter |
+| `mjlab_combat/policies.py` | zero/random/scripted-punch demo policies |
 | `arena_circular.xml` | 从 Humanoid21 circular arena 拆出的固定场地 |
 | `scripts/rollout_video.py` | 单局 rollout + MP4 录制 |
+| `scripts/evaluate_round.py` | external-policy adapter CLI |
+| `scripts/validate_strike.py` | 近距离脚本化打击 validation |
+| `scripts/benchmark_parallel.py` | 并行吞吐/contact stress benchmark |
 | `scripts/validate_env.py` | contract validation |
 
 ---

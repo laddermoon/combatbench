@@ -163,9 +163,140 @@ parallel_num_envs_2=pass
 
 ---
 
+## [2026-12-02] External-policy evaluation adapter implementation
+
+**Why:** 原环境只暴露 MJLab `ManagerBasedRlEnv`，外部比赛 policy 需要手动拼接 A/B action、控制 reset 并从 terminal extras 提取结果，容易出错。
+
+**Action:** 新增 `mjlab_combat/evaluation.py` 和 `scripts/evaluate_round.py`。adapter 接收 callable 或实现 `act(obs)` 的 policy，向每个 policy 提供 `(152,)` observation，收集 `(29,)` action，按 A-first/B-second 拼成 `(1,58)`，强制 `num_envs=1` 和 `auto_reset=False`，返回 `RoundResult`，可选输出 MP4/per-step trace。
+
+**Initial issue:** 第一版 `_policy_act` 固定调用 `act(obs, want_extra=False)`，过窄；`_policy_reset` 也只支持 keyword seed。
+
+**Fix:** 改成调用 `act(obs)`，兼容返回 action 或 `(action, extra)`；reset 改为 positional seed。
+
+**Smoke result:** zero/zero 5 steps 成功，HP 100/100，finish none/winner ongoing。
+
+---
+
+## [2026-12-02] CUDA device routing fix in damage sensor
+
+**Why:** strike validation 和 benchmark 需要使用空闲 GPU（如 cuda:4），但非默认 device 曾触发 CUDA illegal memory access。
+
+**Root cause:** `mjwarp.contact_force` kernel launch 没有显式 scoped 到 env 实际 Warp device；Warp arrays 虽已在正确 device 上创建，launch context 仍可能错误。
+
+**Fix:** 在 `CombatDamageSensor.initialize` 保存 `wp.get_device(device)`，并在每次 `update` 中用 `wp.ScopedDevice` 包裹 `mjwarp.contact_force`。
+
+**Result:** cuda:4 上 adapter smoke、scripted strike validation 和 parallel benchmark 均通过，无 CUDA error 700。
+
+---
+
+## [2026-12-02] Evaluation adapter full-round validation
+
+**Why:** 需要验证 adapter 不只是 smoke step，而能正确跑完 30s round、识别 timeout 并提取 terminal combat extras。
+
+**Command:**
+
+```bash
+.venv/bin/python scripts/evaluate_round.py \
+  --policy-a zero --policy-b zero \
+  --seed 3 --device cuda:4 \
+  --max-steps 1500 \
+  --out runs/eval_adapter_zero_seed3
+```
+
+**Result:**
+
+```text
+steps=1500
+sim_time=30.0s
+terminated=False
+time_out=True
+finish_reason=timeout
+winner=robot_a
+HP=99.9793/99.3583
+damage_taken=0.0207/0.6417
+throughput=88.63 env steps/s without rendering
+all_obs_finite=True
+```
+
+**Interpretation:** zero policy 在该 seed 下并非 draw，因为倒地/缠抱接触仍可能形成合法 hand/foot→head/torso 伤害。v1 不区分主动攻击和被动碰撞。
+
+---
+
+## [2026-12-02] Scripted real-strike damage validation
+
+**Why:** synthetic hand-pelvis overlap 只能验证分类/积分通路，不能证明动作驱动的挥拳可以在动力学中造成合法伤害。
+
+**Action:** 新增 `ScriptedPunchPolicy` 和 `scripts/validate_strike.py`；controlled fixture 将双方面对面放到 0.65m，A 执行 windup→punch→retract primitive，B 执行 zero policy；同时跑 zero/zero negative control。
+
+**Command:**
+
+```bash
+.venv/bin/python scripts/validate_strike.py \
+  --device cuda:4 \
+  --out runs/validate_strike \
+  --video
+```
+
+**Result:**
+
+```text
+validation=pass
+steps=100
+first_damage_step=26
+damage_taken_b=0.068123
+damage_taken_a=0
+hit_count_taken_b=116 contact-substeps
+max_single_step_damage_b=0.013252
+A-centric reward sum=0.068123
+zero control damage=0/0
+video=runs/validate_strike/strike.mp4
+sha256=3e5058daa6a2d08662dc50d0545b434eace017184b1a9bc7c8d992e3f5dc2cf8
+```
+
+**Visual check:** `runs/validate_strike/contact_sheet.png` 显示近距离站姿、A 挥臂接触、后续失衡倒地。视频为 101 frames、50fps、960x544。
+
+---
+
+## [2026-12-02] Parallel throughput/contact stress benchmark
+
+**Why:** 需要量化 MJLab dual-G1 combat 在 vectorized worlds 下的吞吐、显存和 contact capacity pressure。
+
+**Action:** 新增 `scripts/benchmark_parallel.py`，测量 build/reset/timed step throughput、finite observation、nacon total/per-world contacts、HP/damage 范围和 device free-memory delta。
+
+**Initial issues and fixes:**
+
+1. `torch.cuda.reset_peak_memory_stats(torch.device(...))` 在当前 torch 版本报错，改为传 integer device index。
+2. `wp.to_torch(env.sim.data.nacon)` 在 WarpBridge 对象上报 `torch.device has no attribute is_cpu`，改为 unwrap `.struct` 后读取 raw arrays。
+3. timed loop 中每步 `.item()` 会强制 CUDA sync，改为 GPU boolean accumulation，loop 结束后同步一次。
+4. contact capacity 语义容易误读；阅读 MuJoCo Warp `_resolve_batch_size` 后确认 `nconmax` 是 per-world 配置，会乘 `nworld`，总容量是 `nconmax*nworld`。benchmark 记录两者，不做运行时 resize。
+
+**Command example:**
+
+```bash
+.venv/bin/python scripts/benchmark_parallel.py \
+  --num-envs 256 --steps 100 --warmup-steps 20 \
+  --device cuda:4 \
+  --out runs/parallel_benchmark/result_n256.json
+```
+
+**Result table:**
+
+| num_envs | control steps/s | env steps/s | physics steps/s | nacon max | per-world contact max | device delta MiB |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 84.80 | 84.8 | 339.2 | 48 | 48 | 178 |
+| 4 | 77.09 | 308.4 | 1233.5 | 129 | 44 | 178 |
+| 16 | 62.63 | 1002.0 | 4008.1 | 431 | 44 | 178 |
+| 64 | 63.94 | 4092.1 | 16368.5 | 1767 | 50 | 232 |
+| 256 | 58.28 | 14919.2 | 59676.8 | 6624 | 51 | 304 |
+
+**Interpretation:** random-policy stress 中 per-world contact max=51，低于配置容量 320 contacts/world，没有 contact-capacity 压力。throughput 随 `num_envs` 基本扩展；fixed per-control-step overhead 使 control-step rate 从 84.8/s 缓降到 58.3/s，但 env throughput 提升到约 14.9k env steps/s（约 59.7k physics steps/s）。
+
+---
+
 ## 当前遗留事项
 
 1. `obs["critic"]` 仍是 v0 placeholder，不可作为 frozen contract。
-2. 尚未实现 Humanoid21 `EnvRuntime`/`RoundRunner` adapter。
-3. 尚未进行大规模 `num_envs` throughput benchmark；目前只做了 small-N smoke 和单环境 30s rollout。
-4. rollout 视频 wall-time throughput 包含离线渲染开销，不代表纯物理 step throughput。
+2. 尚未实现 Humanoid21 `EnvRuntime`/`RoundRunner` adapter；当前只有 MJLab-native single-round evaluation adapter。
+3. 比赛 runner 的 action clipping/tanh/squash 规则尚未冻结；当前环境和 adapter 默认都不 clip。
+4. benchmark 只测 random-policy stress，不代表训练 rollout 中真实 policy inference throughput。
+5. `device_free_delta_mib` 是空闲 GPU 上 free-memory 前后差估计，不是严格 per-process memory accounting。

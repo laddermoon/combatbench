@@ -286,6 +286,20 @@ auto_reset=False
 - HP 差值绝对值不超过 `1e-6` 判定平局；
 - 若双方同 step KO，仍按 HP 比较，通常平局。
 
+## 8.1 单局 evaluation adapter（便捷接口，不改变环境 contract）
+
+`mjlab_combat.evaluation.run_g1_combat_round` 是单环境评测适配器：
+
+- policy A/B 分别接收 `(152,)` actor observation；
+- policy A/B 分别返回 `(29,)` action；
+- adapter 按 A-first/B-second 拼接成 `(1,58)` 环境动作；
+- adapter 强制 `num_envs=1`、`auto_reset=False`；
+- terminal 结果从 `extras["combat"]` 和 damage sensor 汇总到 `RoundResult`；
+- 可选写出 MP4 和 per-step trace；
+- 默认不在 adapter 中 clip action；调用方/比赛 runner 必须显式决定动作约束。
+
+该 adapter 是评测便利层，不冻结为 Humanoid21 `EnvRuntime` 兼容接口。
+
 ---
 
 ## 9. Reset 语义
@@ -307,7 +321,7 @@ auto_reset=False
 v1 环境明确不包含：
 
 - match-level 多回合 runner；
-- policy adapter/runner；
+- Humanoid21 `EnvRuntime`/`RoundRunner` 兼容 adapter；
 - 犯规、倒地判负、出界判负；
 - self-play/league/training framework；
 - actor observation mirror transform；

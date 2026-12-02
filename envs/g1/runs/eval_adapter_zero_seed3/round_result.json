@@ -1,0 +1,21 @@
+{
+  "steps": 1500,
+  "sim_time_s": 30.0,
+  "terminated": false,
+  "time_out": true,
+  "finish_reason": "timeout",
+  "finish_reason_code": 2,
+  "winner": "robot_a",
+  "winner_code": 1,
+  "hp_a": 99.97931671142578,
+  "hp_b": 99.3582763671875,
+  "damage_taken_a": 0.020688313990831375,
+  "damage_taken_b": 0.6417173147201538,
+  "hit_count_taken_a": 14.0,
+  "hit_count_taken_b": 17.0,
+  "reward_sum_a_centric": 0.6210290152812377,
+  "all_obs_finite": true,
+  "video_path": null,
+  "wall_time_s": 16.92389154434204,
+  "env_steps_per_s": 88.63209717870573
+}

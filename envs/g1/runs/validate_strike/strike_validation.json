@@ -1,0 +1,17 @@
+{
+  "separation_m": 0.65,
+  "steps": 100,
+  "strike_damage_taken_b": 0.06812300533056259,
+  "strike_damage_taken_a": 0.0,
+  "strike_hp_a": 100.0,
+  "strike_hp_b": 99.9319076538086,
+  "strike_hit_count_taken_b": 116.0,
+  "strike_first_damage_step": 26,
+  "strike_max_step_damage_b": 0.013251791708171368,
+  "strike_reward_sum_a_centric": 0.06812300568867613,
+  "strike_obs_finite": true,
+  "zero_control_damage_taken_b": 0.0,
+  "zero_control_damage_taken_a": 0.0,
+  "video_path": "runs/validate_strike/strike.mp4",
+  "validation": "pass"
+}

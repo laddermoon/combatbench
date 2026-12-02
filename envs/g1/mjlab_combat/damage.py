@@ -121,6 +121,7 @@ class CombatDamageSensor(Sensor[dict[str, torch.Tensor]]):
     # of active contacts in that flattened array.
     self._ncon_alloc = int(self._data.contact.geom.shape[0])
     device_wp = wp.get_device(device)
+    self._device_wp = device_wp
     with wp.ScopedDevice(device_wp):
       self._contact_ids_torch = torch.arange(
         self._ncon_alloc, dtype=torch.int32, device=device
@@ -171,13 +172,14 @@ class CombatDamageSensor(Sensor[dict[str, torch.Tensor]]):
       self.hit_count_taken_a_step.zero_()
       self.hit_count_taken_b_step.zero_()
 
-    mjwarp.contact_force(
-      self._model,
-      self._data,
-      self._contact_ids_wp,
-      False,
-      self._contact_forces_wp,
-    )
+    with wp.ScopedDevice(self._device_wp):
+      mjwarp.contact_force(
+        self._model,
+        self._data,
+        self._contact_ids_wp,
+        False,
+        self._contact_forces_wp,
+      )
     forces = wp.to_torch(self._contact_forces_wp)[:, :3]
     force_mag = torch.linalg.norm(forces, dim=1)
 

@@ -92,9 +92,88 @@ SHA256：`8d24ba33ba0f7a2b5a8e3c6e0346335a26948b2f32ed16e0a5be77b1b3a350d7`
 视频：`runs/validate_random_seed2/round.mp4`  
 SHA256：`7de8ea60f359859aae5ccf06abd16c42cfbf133fe84bf040c3c7031d14274184`
 
-### 5. 视频人工检查
+### 5. 跑 evaluation adapter full-round validation
 
-已抽取视频帧做视觉检查：两台 G1 位于圆形 arena 内，渲染视角覆盖比赛区域。零动作和随机动作都会在无主动平衡反馈的情况下逐渐倒地；这不违反 v1 规则，因为 v1 不判倒地，episode 继续到 KO 或 timeout。
+```bash
+.venv/bin/python scripts/evaluate_round.py \
+  --policy-a zero --policy-b zero \
+  --seed 3 --device cuda:4 \
+  --max-steps 1500 \
+  --out runs/eval_adapter_zero_seed3
+```
+
+结果：
+
+| 指标 | 值 |
+|---|---:|
+| steps | 1500 |
+| sim time | 30.0 s |
+| terminated | False |
+| time_out | True |
+| finish | timeout |
+| winner | robot_a |
+| HP | A 99.9793 / B 99.3583 |
+| damage | A 0.0207 / B 0.6417 |
+| wall time | 16.92 s |
+| throughput without rendering | 88.63 env steps/s |
+| obs finite | true |
+
+这个 run 与 zero seed=1 的 draw 不矛盾：zero policy 没有主动平衡，倒地/缠抱中的合法 hand/foot→head/torso 接触也会产生伤害；v1 规则不区分主动攻击和被动碰撞。
+
+### 6. 跑脚本化真实打击 validation
+
+```bash
+.venv/bin/python scripts/validate_strike.py \
+  --device cuda:4 \
+  --out runs/validate_strike \
+  --video
+```
+
+结果：
+
+| 指标 | 值 |
+|---|---:|
+| separation | 0.65 m |
+| steps | 100 |
+| first damage step | 26 |
+| damage taken by B | 0.068123 |
+| damage taken by A | 0 |
+| hit count taken by B | 116 contact-substeps |
+| max single-step damage to B | 0.013252 |
+| A-centric reward sum | 0.068123 |
+| zero/zero control damage | 0 / 0 |
+| validation | pass |
+
+视频：`runs/validate_strike/strike.mp4`
+
+SHA256：`3e5058daa6a2d08662dc50d0545b434eace017184b1a9bc7c8d992e3f5dc2cf8`
+
+抽帧拼图：`runs/validate_strike/contact_sheet.png`
+
+### 7. 跑并行吞吐/contact stress benchmark
+
+```bash
+.venv/bin/python scripts/benchmark_parallel.py \
+  --num-envs 256 --steps 100 --warmup-steps 20 \
+  --device cuda:4 \
+  --out runs/parallel_benchmark/result_n256.json
+```
+
+cuda:4、random policy、100 timed steps、无渲染结果：
+
+| num_envs | control steps/s | env steps/s | physics steps/s | nacon max | per-world contact max | device delta MiB |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 84.80 | 84.8 | 339.2 | 48 | 48 | 178 |
+| 4 | 77.09 | 308.4 | 1233.5 | 129 | 44 | 178 |
+| 16 | 62.63 | 1002.0 | 4008.1 | 431 | 44 | 178 |
+| 64 | 63.94 | 4092.1 | 16368.5 | 1767 | 50 | 232 |
+| 256 | 58.28 | 14919.2 | 59676.8 | 6624 | 51 | 304 |
+
+contact capacity 为 320 contacts/world，stress 中 per-world max 为 51，未接近上限。详细 JSON 在 `runs/parallel_benchmark/result_n*.json`。
+
+### 8. 视频人工检查
+
+已抽取视频帧做视觉检查：两台 G1 位于圆形 arena 内，渲染视角覆盖比赛区域。打击视频中可以清楚看到双方从近距离站姿接触、A 手臂挥向 B，到后续失衡倒地的过程。零动作和随机动作都会在无主动平衡反馈的情况下逐渐倒地；这不违反 v1 规则，因为 v1 不判倒地，episode 继续到 KO 或 timeout。
 
 ---
 
@@ -131,6 +210,25 @@ SHA256：`7de8ea60f359859aae5ccf06abd16c42cfbf133fe84bf040c3c7031d14274184`
 - **Root cause:** 仓库约定大型训练产物不入库。
 - **Solution:** 只对本次小型受控验证证据使用 `git add -f`；不批量加入 `runs/`。
 
+### Issue: 非默认 CUDA device 上 damage sensor 触发 illegal memory access
+
+- **Symptom:** 在 `cuda:4` 等非默认设备执行 damage sensor 时曾出现 CUDA error 700 级联失败。
+- **Root cause:** `mjwarp.contact_force` launch 没有显式 scoped 到 env 实际 Warp device。
+- **Solution:** 初始化和每次 update 都使用 `wp.ScopedDevice(wp.get_device(env.device))`；已在 cuda:4 的 strike/adapter/benchmark 中验证。
+
+### Issue: WarpBridge `.nacon` 不能直接传给 `wp.to_torch`
+
+- **Symptom:** parallel benchmark 中 `wp.to_torch(env.sim.data.nacon)` 报 `AttributeError: 'torch.device' object has no attribute 'is_cpu'`。
+- **Root cause:** `env.sim.data` 有时是 MJLab WarpBridge 视图，而不是 raw struct；桥接对象上的字段不一定是 raw warp array。
+- **Solution:** benchmark 使用 `getattr(env.sim.data, "struct", env.sim.data)` 后读取 raw contact arrays。
+
+### Issue: benchmark 中每步 `.item()` 会污染 throughput
+
+- **Symptom:** 初版 benchmark 在每个 control step 内对 obs finite 做 `.item()`。
+- **Root cause:** `.item()` 强制 CUDA synchronization，固定开销会掩盖并行 scaling。
+- **Solution:** timed loop 中累积 GPU boolean，loop 结束后只同步一次。
+
+
 ---
 
 ## 验收结论
@@ -148,5 +246,14 @@ SHA256：`7de8ea60f359859aae5ccf06abd16c42cfbf133fe84bf040c3c7031d14274184`
 | KO termination | pass |
 | timeout/draw 结果写入 extras | pass |
 | `num_envs=2` smoke | pass |
+| evaluation adapter full-round timeout extraction | pass |
+| scripted strike damage validation | pass |
+| parallel throughput/contact stress benchmark | pass |
 
-因此，当前实现满足“用于比赛评测的仿真环境”的最小可运行标准。下一步不是继续改环境，而是写 evaluation/policy adapter，把现有 policy 接口或 Humanoid21 风格 runner 对接到 MJLab `ManagerBasedRlEnv`。
+因此，当前实现满足“用于比赛评测的仿真环境”的最小可运行标准，并进一步完成了：
+
+1. 单局 external-policy evaluation adapter；
+2. 脚本化真实打击伤害 validation 和视频证据；
+3. `num_envs=1/4/16/64/256` 并行吞吐/contact stress benchmark。
+
+下一步主要是冻结比赛 runner 的 action clipping/reset 规则，并在需要时实现 Humanoid21 `EnvRuntime`/`RoundRunner` 兼容 adapter。
