@@ -1,6 +1,6 @@
 # G1 Combat Actor Observation V1
 
-> 状态：**Frozen v1 草案**  
+> 状态：**Frozen v1**  
 > 标识：`g1-combat-actor-obs-v1`  
 > 适用范围：`obs["actor_a"]` / `obs["actor_b"]`  
 > 不适用范围：训练用 critic privileged observation
