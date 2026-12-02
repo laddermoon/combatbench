@@ -75,3 +75,64 @@ PYTHONPATH=$PWD CUDA_VISIBLE_DEVICES=6 .venv/bin/python \
 5. quaternion 均为 wxyz，无需额外坐标系旋转；不需要 Y-up/Z-up 转换。
 
 **Next step:** 实现 MJLab 侧 RoboStriker multi-motion loader/command，并按 upstream Stage1 的当前帧+4个未来帧 command contract 输出训练观测。
+
+## [2026-12-03 01:00] Stage1 multi-motion tracking env 接口验证通过
+
+**Why:** Phase0 已证明单帧 npz→MJLab mapping 正确；下一步需要把 86 条轨迹接入 upstream-style Stage1 task，并确认 observation/action/checkpoint 接口与 RoboStriker upstream 对齐。
+
+**Implemented:**
+
+- 新 package：`envs/g1/mjlab_robostriker/`
+  - `motion.py`：加载 86 个原版 npz，按 Isaac→MJCF joint/body mapping 显式重排，按 tracked body subset 存储，支持 multi-frame gather 与 trajectory/bin adaptive sampling。
+  - `mdp/commands.py`：`RoboStrikerMotionCommand`，多轨迹 adaptive sampling、RSI reset perturbation、trajectory wrap/resample、当前帧+未来4帧 command。
+  - `mdp/observations.py`：当前帧+未来4帧 anchor pos/ori relative observation。
+  - `env_cfg.py`：基于 MJLab G1 tracking env，替换 command/observation，保留 upstream-aligned action、noise、push、friction/COM/encoder-bias randomization、rewards、terminations。
+- velocity reward/reset 读取 MJLab `body_com_*`，与 Phase0 npz velocity 语义一致。
+- validation script：`scripts/validate_stage1_env.py`
+- training launcher：`scripts/train_stage1.py`，本地 TensorBoard，不使用 W&B。
+
+**Command:**
+
+```bash
+cd /data1/mono/things/combatbench/envs/g1
+CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/validate_stage1_env.py --num-envs 8 --steps 32 --device cuda:0
+```
+
+**Result:** `artifacts/phase1/stage1_env_validation.json`
+
+- actor obs shape: `[N,428]` ✅，与 upstream Stage1 checkpoint actor input 一致
+- critic obs shape: `[N,554]` ✅，与 upstream privileged critic input 一致
+- command shape: `[N,290]` = 5 frames × 29 joint pos + 5 frames × 29 joint vel ✅
+- action shape: `[N,29]` ✅
+- motion count: 86 trajectories ✅
+- future-frame command current frame joint pos/vel error: exactly `0.0` ✅
+- rollout observations finite ✅
+- zero-action rollout rewards/terminations均无 NaN；频繁 early termination 是 zero action 下的预期现象，不是接口错误。
+
+**Next step:** 用 rsl_rl 跑小规模 smoke training，确认 runner/TensorBoard/checkpoint pipeline 能闭环。
+
+## [2026-12-03 01:04] Stage1 smoke training pipeline 跑通
+
+**Why:** 接口 shape 正确不等于 PPO runner 可训练；需要验证 rsl_rl wrapper、reset rollout、reward manager、checkpoint 和 TensorBoard 全链路。
+
+**Command:**
+
+```bash
+cd /data1/mono/things/combatbench/envs/g1
+CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/train_stage1.py --smoke --run-name smoke0
+```
+
+**Result:**
+
+- run dir: `baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_00-50-09_smoke0/`
+- 4 iterations 正常完成；collection/learning 均运行。
+- TensorBoard event file 已生成：`events.out.tfevents.*`
+- checkpoints 已生成：`model_0.pt`, `model_2.pt`, `model_3.pt`
+- 约 2000 env steps/s（64 envs smoke 配置，含 Python/compile warm-up；非正式性能指标）。
+- 初始 mean reward 为负、mean episode length 约 6.7 control steps、主要 termination 是 `ee_body_pos`，符合随机初始策略/仅4轮更新的状态；该 smoke 只证明训练链路，不证明收敛。
+
+**Conclusion:** Stage1 最小训练闭环已打通。下一阶段可以开始更长 smoke（数百到数千 iteration）并检查 motion tracking error/reward 是否下降，以及录制 deterministic replay 视频。
+
+**Next step:** 提交当前 Stage1 implementation/validation artifacts，然后运行较长 smoke training 并检查 TensorBoard曲线与视频证据。

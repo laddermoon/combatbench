@@ -1,0 +1,103 @@
+{
+  "all_checks_passed": true,
+  "checks": {
+    "action_shape_ok": true,
+    "actor_shape_ok": true,
+    "command_shape_ok": true,
+    "critic_shape_ok": true,
+    "finite_obs_ok": true,
+    "future_frame_current_joint_pos_ok": true,
+    "future_frame_current_joint_vel_ok": true,
+    "motion_count_ok": true
+  },
+  "device": "cuda:0",
+  "expected_shapes": {
+    "action": 29,
+    "actor_obs": 428,
+    "command": 290,
+    "critic_obs": 554
+  },
+  "future_frame_consistency": {
+    "joint_pos_current_frame_max_abs_err": 0.0,
+    "joint_vel_current_frame_max_abs_err": 0.0,
+    "num_future_frames": 4
+  },
+  "motion_set": {
+    "anchor_body": "torso_link",
+    "fps": 50.0,
+    "max_length": 1742,
+    "min_length": 552,
+    "total_frames": 88312,
+    "tracked_bodies": [
+      "pelvis",
+      "left_hip_roll_link",
+      "left_knee_link",
+      "left_ankle_roll_link",
+      "right_hip_roll_link",
+      "right_knee_link",
+      "right_ankle_roll_link",
+      "torso_link",
+      "left_shoulder_roll_link",
+      "left_elbow_link",
+      "left_wrist_yaw_link",
+      "right_shoulder_roll_link",
+      "right_elbow_link",
+      "right_wrist_yaw_link"
+    ],
+    "trajectory_count": 86
+  },
+  "num_envs": 8,
+  "sampling": {
+    "time_steps_after_rollout": [
+      1493,
+      928,
+      89,
+      428,
+      700,
+      369,
+      756,
+      484
+    ],
+    "trajectory_ids_after_reset": [
+      84,
+      80,
+      17,
+      11,
+      22,
+      21,
+      6,
+      25
+    ],
+    "unique_trajectories_after_reset": 8
+  },
+  "shapes": {
+    "action": [
+      8,
+      29
+    ],
+    "actor_obs": [
+      8,
+      428
+    ],
+    "command": [
+      8,
+      290
+    ],
+    "critic_obs": [
+      8,
+      554
+    ]
+  },
+  "steps": 32,
+  "steps_per_second": 14.84676667142297,
+  "timestamp": "2026-12-03 00:49:51",
+  "wall_time_s": 2.15535144507885,
+  "zero_action_rollout": {
+    "nonfinite_actor": 0,
+    "nonfinite_critic": 0,
+    "reward_max": 0.07930824905633926,
+    "reward_min": -0.7615562677383423,
+    "terminated_count": 31,
+    "truncated_count": 0
+  }
+}
