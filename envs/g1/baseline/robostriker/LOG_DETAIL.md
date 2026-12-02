@@ -167,3 +167,21 @@ CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
 - actor/critic/command/action shape 仍为 `428/554/290/29`
 
 **Next step:** 提交修正，然后运行较长 smoke training，重点看 tracking error、episode length、reward 曲线是否随训练改善。
+
+## [2026-12-03 01:28] 修正 reward 语义：upstream undesired-contacts 替代 MJLab self-collision 成本
+
+**Why:** smoke300 中途复核 upstream reward config，发现 MJLab 内置 tracking task 虽然大部分 reward/termination 与 upstream 一致，但最后一个 contact penalty 不一致：MJLab 使用 `self_collision_cost` weight `-10`，RoboStriker upstream 使用 `undesired_contacts` weight `-0.1`、threshold `1.0`，排除双脚踝和双手腕。继续用错误 reward 训练会偏离 Stage1 目标，因此停止了第一轮 smoke300（仅作为废弃调试运行，不作为证据）。
+
+**Changes:**
+
+- 新增 `mjlab_robostriker/mdp/rewards.py::undesired_contacts`。
+- 新增 `undesired_contact` ContactSensor：primary 为 robot 所有 body，排除：
+  `left/right_ankle_roll_link`、`left/right_wrist_yaw_link`；secondary 为 terrain；`reduce=netforce`。
+- reward term 替换为 `undesired_contacts`，weight `-0.1`，threshold `1.0`。
+- 新增 `rollout_stage1_video.py`，可加载 rsl_rl checkpoint 并用 play env 录 video。
+
+**Validation:** 更新后的 `stage1_env_validation.json` 全部通过；reward terms 现在为 upstream 对齐的 9 项，其中第 9 项是 `undesired_contacts(-0.1)`。
+
+**Known upstream-randomization nuance:** MJLab tracking base 使用 foot geom friction + encoder bias 来表达关节/接触不确定性；upstream Isaac 版本还包括更广泛的 rigid-body material/default joint position randomization。当前先保留 MJLab/CombatBench 侧 encoder-bias 语义，后续若做严格 ablation，需要单独评估是否再叠加 upstream-style default-joint/material randomization，避免双重随机化。
+
+**Next step:** 重新运行 300-iteration smoke training，并用最终 checkpoint 录制 rollout video。

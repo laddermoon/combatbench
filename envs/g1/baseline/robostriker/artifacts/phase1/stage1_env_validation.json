@@ -50,58 +50,50 @@
     ],
     "trajectory_count": 86
   },
-  "num_envs": 8,
+  "num_envs": 4,
   "sampling": {
     "time_steps_after_rollout": [
-      1499,
       794,
-      794,
-      1033,
-      1361,
-      1416,
-      604,
-      1361
+      814,
+      553,
+      1474
     ],
     "trajectory_ids_after_reset": [
-      85,
       68,
-      68,
-      40,
-      80,
-      66,
-      33,
-      81
+      19,
+      35,
+      82
     ],
-    "unique_trajectories_after_reset": 7
+    "unique_trajectories_after_reset": 4
   },
   "shapes": {
     "action": [
-      8,
+      4,
       29
     ],
     "actor_obs": [
-      8,
+      4,
       428
     ],
     "command": [
-      8,
+      4,
       290
     ],
     "critic_obs": [
-      8,
+      4,
       554
     ]
   },
-  "steps": 8,
-  "steps_per_second": 6.1342750984118215,
-  "timestamp": "2026-12-03 00:53:54",
-  "wall_time_s": 1.304147575981915,
+  "steps": 4,
+  "steps_per_second": 6.575607966175774,
+  "timestamp": "2026-12-03 01:04:53",
+  "wall_time_s": 0.6083087709266692,
   "zero_action_rollout": {
     "nonfinite_actor": 0,
     "nonfinite_critic": 0,
-    "reward_max": 0.07669451832771301,
-    "reward_min": 0.030615270137786865,
-    "terminated_count": 7,
+    "reward_max": 0.07112359255552292,
+    "reward_min": 0.03913792595267296,
+    "terminated_count": 0,
     "truncated_count": 0
   }
 }

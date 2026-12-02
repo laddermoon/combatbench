@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from mjlab.managers import ObservationTermCfg
+from mjlab.managers import ObservationTermCfg, RewardTermCfg
+from mjlab.sensor import ContactMatch, ContactSensorCfg
 from mjlab.tasks.tracking.config.g1 import unitree_g1_flat_tracking_env_cfg
-from mjlab_robostriker.mdp import RoboStrikerMotionCommandCfg, motion_anchor_ori_b, motion_anchor_pos_b
+from mjlab_robostriker.mdp import RoboStrikerMotionCommandCfg, motion_anchor_ori_b, motion_anchor_pos_b, undesired_contacts
 ROBOSTRIKER_MOTION_DIR = "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226"
 
 ROBOSTRIKER_TRACKED_BODIES = (
@@ -34,6 +35,35 @@ def robostriker_stage1_tracking_env_cfg(play: bool = False):
   command.
   """
   cfg = unitree_g1_flat_tracking_env_cfg(has_state_estimation=True, play=play)
+
+  # RoboStriker upstream penalizes undesired contacts on all robot bodies
+  # except the two feet and two hands, rather than MJLab's much harsher
+  # self-collision cost. Track per-body net contact force against the terrain.
+  undesired_contact_cfg = ContactSensorCfg(
+    name="undesired_contact",
+    primary=ContactMatch(
+      mode="body",
+      pattern=".*",
+      entity="robot",
+      exclude=(
+        "left_ankle_roll_link",
+        "right_ankle_roll_link",
+        "left_wrist_yaw_link",
+        "right_wrist_yaw_link",
+      ),
+    ),
+    secondary=ContactMatch(mode="body", pattern="terrain"),
+    fields=("found", "force"),
+    reduce="netforce",
+    num_slots=1,
+  )
+  cfg.scene.sensors = (undesired_contact_cfg,)
+  cfg.rewards.pop("self_collisions", None)
+  cfg.rewards["undesired_contacts"] = RewardTermCfg(
+    func=undesired_contacts,
+    weight=-0.1,
+    params={"sensor_name": "undesired_contact", "threshold": 1.0},
+  )
 
   motion_cmd = cfg.commands["motion"]
   assert isinstance(motion_cmd, RoboStrikerMotionCommandCfg) is False
