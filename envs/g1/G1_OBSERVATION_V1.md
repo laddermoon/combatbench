@@ -25,7 +25,7 @@
 
 | 名称 | 值 |
 |---|---:|
-| observation dim | 150 |
+| observation dim | 152 |
 | action dim per robot | 29 |
 | initial HP | 100 |
 | round duration | 30 s |
@@ -33,7 +33,6 @@
 | control frequency | 50 Hz |
 | physics dt | 0.005 s |
 | physics frequency | 200 Hz |
-| ego-frame fall threshold | 0.30 m |
 
 单位约定：
 
@@ -44,7 +43,7 @@
 | 角速度 | rad/s，raw value |
 | 关节位置 | rad，相对于 default joint pose |
 | 关节速度 | rad/s，raw value |
-| action | dimensionless normalized action |
+| action | dimensionless raw action |
 | HP | 除以 initial HP 后的 `[0, 1]` |
 | time | 除以 round duration 后的 `[0, 1]` |
 
@@ -74,63 +73,18 @@ G1 的身体坐标约定为：
 
 该约定满足右手坐标系：`x × y = z`。
 
-### 3.3 水平 ego 坐标系 `H`
+### 3.3 ego 坐标系
 
-所有 arena 和 opponent 观测都表达在 self robot 的水平 ego frame `H` 中。
+本文档中的 **ego 坐标系就是 self robot 的 `pelvis` body frame `B`**。V1 不再定义额外的水平 ego frame，也不使用 pelvis-head 距离切换规则。
 
-`H` 的轴定义如下：
-
-1. `z_H` 永远等于世界系竖直向上方向。
-2. `x_H` 按如下规则确定：
-   - 计算 self `pelvis` COM 的水平 XY 坐标 `pelvis_xy`；
-   - 计算 self head center 的水平 XY 坐标 `head_xy`；
-   - 令：
-     ```text
-     d_xy = head_xy - pelvis_xy
-     ```
-   - 如果：
-     ```text
-     ||d_xy||_2 > 0.30 m
-     ```
-     则认为上半身已经明显倒地/水平伸展，使用 pelvis 指向 head 的水平连线作为正方向：
-     ```text
-     x_H = normalize(d_xy)
-     ```
-   - 否则使用 pelvis body `+x` forward direction 的水平投影：
-     ```text
-     f_xy = horizontal_projection(R_pelvis @ [1, 0, 0])
-     x_H = normalize(f_xy)
-     ```
-3. `y_H` 由右手坐标系约束确定：
-   ```text
-   y_H = z_H × x_H
-   ```
-   因此在正常站立时，`+y_H` 指向机器人左侧。
-
-设 `R_WH` 的列向量为 `[x_H, y_H, z_H]` 在世界系中的表达，则任意世界系向量 `v_W` 在 `H` 中为：
+设 `R_WB` 为 self pelvis body frame 相对世界系的旋转矩阵，则任意世界系向量 `v_W` 在 ego/body frame 中为：
 
 ```text
-v_H = R_WH^T v_W
+v_B = R_WB^T v_W
 ```
 
-相对位置向量的参考原点是 self pelvis body frame origin。也就是说，所有 opponent/arena relative position 都是“目标点减 self pelvis origin”后再旋转到 `H`。
+所有 arena 和 opponent relative position 的参考原点都是 self pelvis body frame origin：先计算“目标点减 self pelvis origin”，再旋转到 `B`。
 
-#### 数值退化情况
-
-使用 `eps = 1e-6`：
-
-- 如果主方向向量的水平投影长度小于 `eps`，则使用另一方向向量；
-- 如果 pelvis forward 和 pelvis-to-head 方向都退化，则使用 world `+x` 作为 fallback。
-
-该 fallback 只用于数值退化情况，不改变上述 0.30 m 规则。
-
-#### 关于 head COM 的实现解释
-
-G1 XML 中没有独立的 head body；head 是 `torso_link` 上的 `head_collision` 球体。因此本文档中的 “head COM / head center” 操作性地定义为 `head_collision` 的几何中心，即本文第 6.3 节定义的 head keypoint。
-
-#### 关于 0.30 m 硬切换
-
-`x_H` 在 pelvis-head 水平距离跨过 0.30 m 时会发生不连续切换。这是 V1 的有意设计，用于在站立和倒地状态下都给出可解释的 ego 水平方向；该行为属于 frozen contract。
 
 ---
 
@@ -145,7 +99,7 @@ G1 XML 中没有独立的 head body；head 是 `torso_link` 上的 `head_collisi
 | `[6:9]` | `projected_gravity` | 3 | 世界重力方向投影到 pelvis body frame，无量纲 |
 | `[9:38]` | `joint_pos_rel` | 29 | `joint_pos - default_joint_pos`，rad |
 | `[38:67]` | `joint_vel` | 29 | 关节速度，rad/s |
-| `[67:96]` | `last_applied_action` | 29 | 当前实际 latch/执行中的 normalized action |
+| `[67:96]` | `last_applied_action` | 29 | 当前实际 latch/执行中的 dimensionless raw action |
 | `[96:97]` | `base_height` | 1 | self pelvis body frame origin 的世界 z 坐标，m |
 
 ### 4.1 `base_lin_vel` 的语义
@@ -200,57 +154,73 @@ reset 时该向量初始化为零。若上层 runner 因 agent inactive、timeou
 
 ---
 
-## 5. 模块二：场地位置感知，2 维
+## 5. 模块二：场地位置感知，4 维
 
 | 索引 | 名称 | 维度 | 定义 |
 |---|---:|---:|---|
-| `[97:99]` | `arena_center_rel_xy` | 2 | 从 self 指向场地中心的 XY 向量，在 `H` 中表达，m |
+| `[97:98]` | `arena_center_dist` | 1 | self pelvis origin 到参考点 `P` 的距离，m |
+| `[98:101]` | `arena_center_dir` | 3 | `P` 相对 self pelvis origin 的方向单位向量，在 ego/body frame `B` 中表达 |
+
+参考点 `P` 定义为：
+
+> 位于圆形场地中心正上方，且高度与 self pelvis/root body frame origin 相同的点。
 
 设：
 
-- `c_W` 为场地中心世界坐标，V1 circular arena 中 XY 为 `(0, 0)`；
-- `r_self_W` 为 self pelvis body frame origin 的世界位置；
-- `R_WH` 为 `H` 相对世界的旋转矩阵。
+- `c_xy` 为场地中心世界 XY 坐标，V1 circular arena 中为 `(0, 0)`；
+- `r_self_W = [x_r, y_r, z_r]` 为 self pelvis body frame origin 的世界位置；
+- `R_WB` 为 self pelvis body frame 相对世界系的旋转矩阵。
 
 则：
 
 ```text
-arena_center_rel_H = R_WH^T (c_W - r_self_W)
-arena_center_rel_xy = [arena_center_rel_H.x, arena_center_rel_H.y]
+P_W = [c_x, c_y, z_r]
+d_W = P_W - r_self_W
+arena_center_dist = ||d_W||_2
+d_B = R_WB^T d_W
 ```
 
-该向量表示“场地中心相对自己的方向和距离”。不包含 z 分量。
+方向向量定义为：
+
+```text
+arena_center_dir = d_B / arena_center_dist    if arena_center_dist > eps
+                 = [0, 0, 0]                 otherwise
+```
+
+其中 `eps = 1e-6`。零向量只用于机器人 root 恰好位于场地中心垂直线上的数值退化情况；不引入额外 fallback 方向。
+
+因为 `P_W` 与 root 等高，`arena_center_dist` 等于 root 到场地中心的水平径向距离。`arena_center_dir` 是从 self root 指向 `P` 的单位方向向量；它仍然是三维向量，因为它表达在随机器人姿态旋转的 ego/body frame `B` 中。
 
 ---
 
 ## 6. 模块三：对手观测，48 维
 
-所有 opponent position/velocity/vector 都表达在 self horizontal ego frame `H` 中。
+所有 opponent position/velocity/vector 都直接表达在 self ego/body frame `B` 中，即 self pelvis body frame。
 
 ### 6.1 opponent root 和 orientation
 
 | 索引 | 名称 | 维度 | 定义 |
 |---|---:|---:|---|
-| `[99:102]` | `opponent_root_rel_pos` | 3 | opponent pelvis origin 相对 self pelvis origin 的位置，在 `H` 中，m |
-| `[102:105]` | `opponent_root_rel_vel` | 3 | opponent pelvis origin 相对 self pelvis origin 的线速度，在 `H` 中，m/s |
-| `[105:108]` | `opponent_forward_vec` | 3 | opponent `torso_link` body `+x` 轴单位向量，在 `H` 中 |
-| `[108:111]` | `opponent_up_vec` | 3 | opponent `torso_link` body `+z` 轴单位向量，在 `H` 中 |
+| `[101:104]` | `opponent_root_rel_pos` | 3 | opponent pelvis origin 相对 self pelvis origin 的位置，在 `B` 中，m |
+| `[104:107]` | `opponent_root_rel_vel` | 3 | opponent pelvis origin 相对 self pelvis origin 的线速度，在 `B` 中，m/s |
+| `[107:110]` | `opponent_forward_vec` | 3 | opponent `torso_link` body `+x` 轴单位向量，在 `B` 中 |
+| `[110:113]` | `opponent_up_vec` | 3 | opponent `torso_link` body `+z` 轴单位向量，在 `B` 中 |
 
 位置定义为：
 
 ```text
-opponent_root_rel_pos = R_WH^T (p_opp_pelvis_W - p_self_pelvis_W)
+opponent_root_rel_pos = R_WB^T (p_opp_pelvis_W - p_self_pelvis_W)
 ```
 
 速度定义为：
 
 ```text
-opponent_root_rel_vel = R_WH^T (v_opp_pelvis_W - v_self_pelvis_W)
+opponent_root_rel_vel = R_WB^T (v_opp_pelvis_W - v_self_pelvis_W)
 ```
 
 其中 `v_*_W` 是相应 pelvis body frame origin 的世界系线速度。
 
-重要：速度是**先在世界系做速度差，再旋转到 `H`**。它不是相对位置在旋转坐标系 `H` 中的时间导数，因此不会因为 self yaw 转动额外引入旋转视速度。
+重要：速度是**先在世界系做速度差，再旋转到 `B`**。它不是相对位置在旋转坐标系 `B` 中的时间导数，因此不会因为 self 身体旋转额外引入旋转视速度。
 
 ### 6.2 opponent keypoint 顺序
 
@@ -283,7 +253,7 @@ keypoint position 和 velocity 都使用以下固定顺序。这里的 left/righ
 对每个 opponent keypoint `k`：
 
 ```text
-p_k_rel_H = R_WH^T (p_k_W - p_self_pelvis_W)
+p_k_rel_B = R_WB^T (p_k_W - p_self_pelvis_W)
 ```
 
 其中：
@@ -295,19 +265,19 @@ p_k_rel_H = R_WH^T (p_k_W - p_self_pelvis_W)
 
 | 索引 | 内容 |
 |---|---|
-| `[111:114]` | opponent head position |
-| `[114:117]` | opponent torso position |
-| `[117:120]` | opponent left hand position |
-| `[120:123]` | opponent right hand position |
-| `[123:126]` | opponent left foot position |
-| `[126:129]` | opponent right foot position |
+| `[113:116]` | opponent head position |
+| `[116:119]` | opponent torso position |
+| `[119:122]` | opponent left hand position |
+| `[122:125]` | opponent right hand position |
+| `[125:128]` | opponent left foot position |
+| `[128:131]` | opponent right foot position |
 
 ### 6.5 keypoint velocity
 
 对每个 opponent keypoint `k`：
 
 ```text
-v_k_rel_H = R_WH^T (v_k_W - v_self_pelvis_W)
+v_k_rel_B = R_WB^T (v_k_W - v_self_pelvis_W)
 ```
 
 其中：
@@ -315,18 +285,18 @@ v_k_rel_H = R_WH^T (v_k_W - v_self_pelvis_W)
 - `v_k_W` 是该 keypoint material point 的世界系线速度，包含所属 body 旋转带来的速度；
 - `v_self_pelvis_W` 是 self pelvis body frame origin 的世界系线速度。
 
-与 root velocity 一样，该量是先在世界系做差再旋转，不是 `H` 中相对位置的时间导数。
+与 root velocity 一样，该量是先在世界系做差再旋转，不是 `B` 中相对位置的时间导数。
 
 布局：
 
 | 索引 | 内容 |
 |---|---|
-| `[129:132]` | opponent head velocity |
-| `[132:135]` | opponent torso velocity |
-| `[135:138]` | opponent left hand velocity |
-| `[138:141]` | opponent right hand velocity |
-| `[141:144]` | opponent left foot velocity |
-| `[144:147]` | opponent right foot velocity |
+| `[131:134]` | opponent head velocity |
+| `[134:137]` | opponent torso velocity |
+| `[137:140]` | opponent left hand velocity |
+| `[140:143]` | opponent right hand velocity |
+| `[143:146]` | opponent left foot velocity |
+| `[146:149]` | opponent right foot velocity |
 
 ---
 
@@ -334,9 +304,9 @@ v_k_rel_H = R_WH^T (v_k_W - v_self_pelvis_W)
 
 | 索引 | 名称 | 维度 | 定义 |
 |---|---:|---:|---|
-| `[147:148]` | `self_hp_norm` | 1 | `clip(self_hp / 100, 0, 1)` |
-| `[148:149]` | `opponent_hp_norm` | 1 | `clip(opponent_hp / 100, 0, 1)` |
-| `[149:150]` | `remaining_time_norm` | 1 | `clip(remaining_time / 30, 0, 1)` |
+| `[149:150]` | `self_hp_norm` | 1 | `clip(self_hp / 100, 0, 1)` |
+| `[150:151]` | `opponent_hp_norm` | 1 | `clip(opponent_hp / 100, 0, 1)` |
+| `[151:152]` | `remaining_time_norm` | 1 | `clip(remaining_time / 30, 0, 1)` |
 
 `remaining_time` 按控制步时间计算：
 
@@ -366,22 +336,24 @@ remaining_time_norm = 1
 | `[38:67]` | 29 | `joint_vel` |
 | `[67:96]` | 29 | `last_applied_action` |
 | `[96:97]` | 1 | `base_height` |
-| `[97:99]` | 2 | `arena_center_rel_xy` |
-| `[99:102]` | 3 | `opponent_root_rel_pos` |
-| `[102:105]` | 3 | `opponent_root_rel_vel` |
-| `[105:108]` | 3 | `opponent_forward_vec` |
-| `[108:111]` | 3 | `opponent_up_vec` |
-| `[111:129]` | 18 | opponent keypoint positions |
-| `[129:147]` | 18 | opponent keypoint velocities |
-| `[147:148]` | 1 | `self_hp_norm` |
-| `[148:149]` | 1 | `opponent_hp_norm` |
-| `[149:150]` | 1 | `remaining_time_norm` |
+| `[97:98]` | 1 | `arena_center_dist` |
+| `[98:101]` | 3 | `arena_center_dir` |
+| `[101:104]` | 3 | `opponent_root_rel_pos` |
+| `[104:107]` | 3 | `opponent_root_rel_vel` |
+| `[107:110]` | 3 | `opponent_forward_vec` |
+| `[110:113]` | 3 | `opponent_up_vec` |
+| `[113:131]` | 18 | opponent keypoint positions |
+| `[131:149]` | 18 | opponent keypoint velocities |
+| `[149:150]` | 1 | `self_hp_norm` |
+| `[150:151]` | 1 | `opponent_hp_norm` |
+| `[151:152]` | 1 | `remaining_time_norm` |
 
 总维度：
 
 ```text
-97 + 2 + 48 + 3 = 150
+97 + 4 + 48 + 3 = 152
 ```
+
 
 ---
 
@@ -429,7 +401,7 @@ V1 actor observation 不包含：
 - 世界系绝对 yaw；
 - 世界系绝对 XY 坐标。
 
-其中“世界系绝对 XY 坐标”不直接给出，但 `arena_center_rel_xy` 在固定圆形场地中可以等价推断相对场地中心的位置。
+其中“世界系绝对 XY 坐标”不直接给出，但 `arena_center_dist` 与 `arena_center_dir` 在固定圆形场地中可以表达相对场地中心的位置和方向。
 
 ---
 
@@ -445,12 +417,12 @@ V1 actor observation 不包含：
 
 实现后至少应满足以下检查：
 
-1. `obs["actor_a"].shape[-1] == 150`；
-2. `obs["actor_b"].shape[-1] == 150`；
+1. `obs["actor_a"].shape[-1] == 152`；
+2. `obs["actor_b"].shape[-1] == 152`；
 3. reset 时 HP/time normalization 均为 1；
 4. reset 时 `last_applied_action` 全零；
 5. 所有有限状态输入产生 finite observation，无 NaN/Inf；
-6. `R_WH` 是右手正交旋转矩阵，行列式为 `+1`；
+6. `R_WB` 是右手正交旋转矩阵，行列式为 `+1`；
 7. opponent keypoint position/velocity 顺序与本文一致；
 8. actor observation 不包含 foot contact force；
 9. 同一 state 重复计算得到完全相同 observation；
