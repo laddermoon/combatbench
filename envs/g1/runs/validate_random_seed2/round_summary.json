@@ -1,0 +1,41 @@
+{
+  "policy": "random",
+  "seed": 2,
+  "steps": 1500,
+  "sim_time_s": 30.0,
+  "terminated": false,
+  "time_out": true,
+  "finish_reason": "timeout",
+  "winner": "draw",
+  "hp_a": 100.0,
+  "hp_b": 100.0,
+  "damage_taken_a": 0.0,
+  "damage_taken_b": 0.0,
+  "hit_count_taken_a": 0.0,
+  "hit_count_taken_b": 0.0,
+  "reward_sum_a_centric": 0.0,
+  "obs_shapes": {
+    "actor_a": [
+      1,
+      152
+    ],
+    "actor_b": [
+      1,
+      152
+    ],
+    "critic": [
+      1,
+      339
+    ]
+  },
+  "all_obs_finite": {
+    "actor_a": true,
+    "actor_b": true,
+    "critic": true
+  },
+  "frames_written": 1501,
+  "video_fps": 50,
+  "video_path": "runs/validate_random_seed2/round.mp4",
+  "wall_time_s": 41.555540561676025,
+  "env_steps_per_s": 36.09626970857774
+}
