@@ -1,0 +1,12 @@
+{
+  "policy": "punch",
+  "steps": 150,
+  "sim_time_s": 3.0,
+  "reward_sum": 0.0,
+  "all_obs_finite": true,
+  "video_path": "runs/skill_demo/skill_demo.mp4",
+  "frames_written": 151,
+  "fps": 50,
+  "wall_time_s": 1.121572494506836,
+  "env_steps_per_s_with_rendering": 133.74079761643597
+}

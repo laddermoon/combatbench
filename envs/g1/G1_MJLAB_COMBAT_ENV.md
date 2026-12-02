@@ -31,6 +31,18 @@ HP:      100 / 100
 
 ---
 
+## 1.1 相关单机器人训练环境
+
+如果需要训练基础运动技能，而不是进行 combat 评测，使用 `mjlab_skill`：
+
+- 单机器人、无围栏、无对手、无 HP/damage；
+- action/dynamics 与 combat 对齐；
+- `obs["actor"]` 严格等于 combat actor v1 的前 97 维本体观测。
+
+使用说明见 `G1_MJLAB_SKILL_ENV.md`，验证结果见 `G1_MJLAB_SKILL_VALIDATION_SUMMARY.md`。
+
+---
+
 ## 2. Python 环境
 
 使用项目内 venv：

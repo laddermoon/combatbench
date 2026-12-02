@@ -8,6 +8,7 @@ from mjlab.entity import Entity
 from mjlab.utils.lab_api.math import quat_apply, quat_apply_inverse
 
 from mjlab_combat.damage import INITIAL_HP
+from mjlab_common.proprioception import proprio_observation
 
 ROUND_DURATION_S = 30.0
 ACTOR_OBS_DIM = 152
@@ -86,15 +87,8 @@ def actor_observation(env, self_entity: str, opponent_entity: str, action_name: 
   self_root_quat = self_data.root_link_quat_w
   self_root_lin_vel = self_data.root_link_lin_vel_w
 
-  # Proprioception, 97 dims. This follows MJLab's velocity-actor ordering and
-  # appends base_height as dimension 96.
-  base_lin_vel = env.scene[f"{self_entity}/imu_lin_vel"].data
-  base_ang_vel = env.scene[f"{self_entity}/imu_ang_vel"].data
-  projected_gravity = self_data.projected_gravity_b
-  joint_pos_rel = self_data.joint_pos - self_data.default_joint_pos
-  joint_vel_rel = self_data.joint_vel - self_data.default_joint_vel
-  last_action = env.action_manager.get_term(action_name).raw_action
-  base_height = self_root_pos[:, 2:3]
+  # Proprioception, 97 dims. Shared with the single-robot skill environment.
+  proprio = proprio_observation(env, self_entity, action_name)
 
   # Arena awareness, 4 dims.
   center_at_root_height = torch.cat(
@@ -151,13 +145,7 @@ def actor_observation(env, self_entity: str, opponent_entity: str, action_name: 
 
   obs = torch.cat(
     [
-      base_lin_vel,
-      base_ang_vel,
-      projected_gravity,
-      joint_pos_rel,
-      joint_vel_rel,
-      last_action,
-      base_height,
+      proprio,
       arena_dist,
       arena_dir,
       opponent_root_rel_pos,

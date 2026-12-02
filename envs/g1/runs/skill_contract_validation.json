@@ -1,0 +1,14 @@
+{
+  "reset_obs_shapes": {
+    "actor": [
+      1,
+      97
+    ]
+  },
+  "reset_contract": "pass",
+  "action_echo_and_zero_reward": "pass",
+  "zero_action_20_steps": "pass",
+  "combat_negative": "pass",
+  "timeout_truncation": "pass",
+  "parallel_num_envs_2": "pass"
+}

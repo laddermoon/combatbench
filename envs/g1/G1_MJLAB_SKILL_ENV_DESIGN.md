@@ -1,7 +1,7 @@
 # G1 MJLab Skill Environment 设计文档
 
-> 状态：设计草案，未实现  
-> 文档版本：`g1-skill-env-design-v0`  
+> 状态：设计已批准；base environment 已实现并通过验收
+> 文档版本：`g1-skill-env-design-v1`
 > 依赖规范：`G1_OBSERVATION_V1.md`、`DATASPEC.md`、`MJLAB_COMBAT_DESIGN_PLAN.md`  
 > 目标：设计一个**非战斗、无围栏、单机器人**的 G1 技能训练环境，用于分阶段训练中的基础技能学习。
 

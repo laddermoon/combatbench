@@ -1,0 +1,31 @@
+{
+  "reset_obs_shapes": {
+    "actor_a": [
+      1,
+      152
+    ],
+    "actor_b": [
+      1,
+      152
+    ],
+    "critic": [
+      1,
+      339
+    ]
+  },
+  "reset_contract": "pass",
+  "action_echo": "pass",
+  "zero_action_20_steps": "pass",
+  "hand_hand_no_damage": {
+    "damage_taken_a": 0.0,
+    "damage_taken_b": 0.0
+  },
+  "hand_pelvis_damage": {
+    "damage_taken_a": 0.28024545311927795,
+    "damage_taken_b": 0.28024157881736755,
+    "hp_a": 99.7197494506836,
+    "hp_b": 99.71975708007812
+  },
+  "ko_termination": "pass",
+  "parallel_num_envs_2": "pass"
+}

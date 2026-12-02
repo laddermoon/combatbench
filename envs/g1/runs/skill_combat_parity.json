@@ -1,0 +1,31 @@
+{
+  "action_audit": {
+    "skill_action_dim": 29,
+    "combat_a_action_dim": 29,
+    "target_names_equal": true,
+    "target_ids_equal": true,
+    "scale_max_abs_err": 0.0,
+    "offset_max_abs_err": 0.0,
+    "skill_clip_is_none": true,
+    "combat_clip_is_none": true,
+    "decimation_equal": true,
+    "timestep_equal": true,
+    "impratio_equal": true
+  },
+  "steps": 40,
+  "seed": 21,
+  "device": "cuda:5",
+  "initial_obs_max_abs_err": 0.0,
+  "initial_state_max_abs_err": {
+    "root_pos": 0.0,
+    "root_quat": 0.0,
+    "joint_pos": 0.0,
+    "joint_vel": 0.0
+  },
+  "max_obs_max_abs_err": 0.0004636049270629883,
+  "max_root_pos_max_abs_err": 5.21540641784668e-07,
+  "max_joint_pos_max_abs_err": 4.9620866775512695e-06,
+  "max_joint_vel_max_abs_err": 0.0004636049270629883,
+  "all_obs_finite": true,
+  "pass": true
+}
