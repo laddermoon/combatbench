@@ -33,6 +33,9 @@ def main() -> None:
   out.mkdir(parents=True, exist_ok=True)
 
   env_cfg = robostriker_stage1_tracking_env_cfg(play=True)
+  # Make play/rollout deterministic at the reference frame; upstream fixed-init
+  # evaluation does not apply RSI joint perturbations.
+  env_cfg.commands["motion"].joint_position_range = (0.0, 0.0)
   env_cfg.scene.num_envs = 1
   env_cfg.seed = args.seed
   env_cfg.viewer.width = args.width

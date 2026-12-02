@@ -185,3 +185,48 @@ CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
 **Known upstream-randomization nuance:** MJLab tracking base 使用 foot geom friction + encoder bias 来表达关节/接触不确定性；upstream Isaac 版本还包括更广泛的 rigid-body material/default joint position randomization。当前先保留 MJLab/CombatBench 侧 encoder-bias 语义，后续若做严格 ablation，需要单独评估是否再叠加 upstream-style default-joint/material randomization，避免双重随机化。
 
 **Next step:** 重新运行 300-iteration smoke training，并用最终 checkpoint 录制 rollout video。
+
+## [2026-12-03 01:38] 300-iteration smoke training 与 rollout video 完成
+
+**Why:** 验证修正后的 upstream-aligned reward 下，Stage1 PPO 是否能表现出正常早期学习趋势，并产出 TensorBoard/视频/接口三类证据。
+
+**Command:**
+
+```bash
+cd /data1/mono/things/combatbench/envs/g1
+CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/train_stage1.py \
+  --num-envs 1024 --max-iterations 300 --save-interval 100 \
+  --run-name smoke300_contactfix
+```
+
+**Result:**
+
+- run dir: `runs/stage1/robostriker_stage1/2026-12-03_01-07-11_smoke300_contactfix/`
+- 300 iterations 完成，checkpoint: `model_299.pt`
+- 训练吞吐约 18k env steps/s（1024 envs）
+- TensorBoard summary: `artifacts/phase1/smoke300_tensorboard_summary.json`
+- mean reward: `-0.4609 -> +0.1589`
+- mean episode length: `6.51 -> 15.49` control steps
+- body linear/angular velocity error均下降；anchor/body pose error绝对值仍高，符合短 smoke 未收敛状态。
+
+**Video command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_stage1_video.py \
+  --checkpoint baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_01-07-11_smoke300_contactfix/model_299.pt \
+  --steps 300 \
+  --out baseline/robostriker/artifacts/phase1/smoke300_rollout
+```
+
+**Video result:**
+
+- `stage1_rollout.mp4`, 301 frames, 6s, 50fps
+- montage 检查确认机器人保持站立并尝试拳击/手臂动作，而非空白渲染或立即倒地
+- mean reward/step in deterministic play rollout: `0.076`
+- 4 次 early termination；这仍反映 smoke checkpoint 未收敛，不是最终质量结论。
+
+**Conclusion:** Stage1 smoke 训练证据链已闭环：接口测试、TensorBoard 曲线、checkpoint、video 均存在。可以进入更长 Stage1 训练或开始 Stage2 latent distillation 设计/实现。
+
+**Next step:** 提交 RESULTS/artifacts。后续建议先跑更长 Stage1（例如数千 iteration）确认 tracking error持续下降，同时并行设计 Stage2 latent distillation 数据接口。

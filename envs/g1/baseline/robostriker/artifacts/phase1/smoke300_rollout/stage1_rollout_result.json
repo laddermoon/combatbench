@@ -1,0 +1,18 @@
+{
+  "checkpoint": "baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_01-07-11_smoke300_contactfix/model_299.pt",
+  "video_path": "baseline/robostriker/artifacts/phase1/smoke300_rollout/stage1_rollout.mp4",
+  "steps": 300,
+  "sim_time_s": 6.0,
+  "frames_written": 301,
+  "fps": 50,
+  "reward_sum": 22.9052192568779,
+  "mean_reward_per_step": 0.07635073085625967,
+  "anchor_pos_error": {
+    "min": 7.450580596923828e-09,
+    "max": 0.5044078230857849,
+    "mean": 0.13689971041632817
+  },
+  "terminated_count": 4,
+  "truncated_count": 0,
+  "wall_time_s": 7.337447131052613
+}
