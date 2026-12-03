@@ -497,3 +497,109 @@ CUDA_VISIBLE_DEVICES=4 PYTHONPATH=$PWD .venv/bin/python \
 - anchor pos error mean `0.1163m`, max `0.2528m`
 
 **Visual interpretation:** 与 reference 对照，policy 能完成 Clip41 前 10 秒的站立、出拳和部分转体/抬腿节奏，无摔倒；但下肢下蹲深度、跨步/转身幅度和动作速度仍比 reference 保守，说明该 hard clip 还未完全收敛。
+
+## [2026-12-03 13:55] Combat endpoint bridge：Stage2 prior/decoder autopilot 首次接入双人对抗环境
+
+**Why:** 用户确认终点策略必须运行在自定义双人对抗仿真环境、外部输入格式冻结为 `152 -> 29`。在写 Stage3 trainer 前，先验证最小终点链路：frozen combat actor obs 能否精确重建 Stage2 decoder/prior 输入，Stateful prior history 能否在 external policy 内维护，以及 decoder 输出能否直接驱动 combat env。
+
+**Implementation:**
+
+- 新增 `envs/g1/mjlab_robostriker/combat_policy.py`
+  - `extract_decoder_observation(obs152)`：`[base_ang_vel(3), joint_pos_rel(29), joint_vel(29), last_action(29)] -> 90`
+  - `extract_amp_observation(obs152)`：预留 AMP 61 维提取
+  - `RoboStrikerCombatPolicy`：stateful 152->29 external policy，内部加载 Stage2 checkpoint、student/prior normalizer、10-step prior history，默认 `dz=0`，使用 `normalize(prior_mean)` 后送 frozen decoder
+  - history ordering 按 MJLab CircularBuffer 语义：reset 首帧 backfill，oldest -> newest flatten
+- 新增 `scripts/validate_combat_adapter.py`
+- 新增 `scripts/rollout_combat_autopilot.py`
+  - 支持 opponent：`zero/random/scripted_punch/robostriker`
+  - 支持 controlled-test `--initial-separation`
+  - 输出 round result、policy trace、mp4、montage
+
+**Validation command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/validate_combat_adapter.py \
+  --checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt \
+  --device cuda:0 --policy-device cpu --seed 3 \
+  --out baseline/robostriker/artifacts/combat_bridge/adapter_validation_seed3
+```
+
+**Validation result:** `all_passed=true`
+
+- actor shapes `(1,152)`，reset finite，HP/time 均为 1
+- reset last action 为 0
+- decoder extraction 90 维、AMP extraction 61 维
+- decoder slice 与 frozen obs slice 精确一致
+- A/B action echo max abs error 均为 0，确认 `[67:96]` 是实际 raw action 且顺序正确
+- policy first action finite，shape `(29,)`
+- student/prior normalizer finite
+- first-frame backfill 与 chronological history ordering 通过
+
+Artifact:
+
+- `artifacts/combat_bridge/adapter_validation_seed3/combat_adapter_validation.json`
+
+**Rollout 1：standard spawn，A=autopilot，B=zero，10s**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_combat_autopilot.py \
+  --checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt \
+  --out baseline/robostriker/artifacts/combat_bridge/verify1000_autopilot_zero_seed3 \
+  --device cuda:0 --policy-device cpu --seed 3 --max-steps 500
+```
+
+Result:
+
+- 500 steps / 10s，obs finite
+- 无 HP damage；zero opponent 约 2s 后倒地，这是 zero policy 无平衡反馈导致，不是 autopilot 攻击结果
+- autopilot 保持站立并持续 boxing-like guard/punch
+- action raw range 较大：`action_min mean=-3.39`，`action_max mean=2.87`，z norm 恒为约 1
+
+**Rollout 2：controlled close separation 0.65m，autopilot vs autopilot，6s**
+
+Result:
+
+- 300 steps / 6s，obs finite
+- 双方都保持站立，早期有接近/出手交互，随后分开
+- 无有效 HP damage；出手没有稳定命中 head/torso，体现 high-level targeting/engagement 的必要性
+- 说明 short-horizon contact proximity 下 decoder 没有立即崩溃
+
+**Rollout 3：controlled close separation 0.65m，autopilot vs scripted_punch，4s**
+
+Result:
+
+- 200 steps / 4s，obs finite
+- scripted opponent 约 1.5s 后失衡倒地；autopilot 保持站立
+- 无有效 HP damage
+- 说明 autopilot 在近距离身体交互干扰下短期不崩，但 scripted punch primitive 自身稳定性太差，不能作为强攻击对手
+
+**Rollout 4：standard spawn，autopilot vs autopilot，完整 30s round**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_combat_autopilot.py \
+  --checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt \
+  --out baseline/robostriker/artifacts/combat_bridge/verify1000_autopilot_vs_autopilot_standard_full_seed3 \
+  --device cuda:0 --policy-device cpu --seed 3 --max-steps 1500 \
+  --opponent robostriker
+```
+
+Result:
+
+- 1500 steps / 30s，finish_reason=`timeout`，winner=`draw`
+- HP 双方均 100，damage/hit_count 均为 0，obs finite
+- z norm 恒为约 1
+- action range 随时间变大：max abs 峰值约 `7.89`
+- 视频目视：前约 10s 双方均能站立并做 boxing-like 动作；之后逐渐向场地边缘漂移，约 14s 后一方倒地，约 18–24s 后另一方也倒地；由于规则不判倒地，round 继续到 timeout
+
+**Interpretation / blockers confirmed:**
+
+1. **接口桥接成功**：frozen 152 obs 可以精确重建 decoder/prior 输入，Stateful external policy 可以驱动 combat env，action echo/reset/history/normalizer 链路全部通过。
+2. **verify1000 autopilot 不具备 30s combat autonomy**：10s 后长时稳定性和场地边界保持失败。这不是接口错误，而是高层 combat policy 缺失、低层训练 episode 10s、无 arena/opponent 意识、verify1000 checkpoint 非正式质量共同导致。
+3. **autopilot 没有有效进攻性**：即使 close separation，也没有稳定命中 head/torso，进一步确认 Stage3 high-level 必须学习接近、瞄准、距离管理和打击时机。
+4. **短期接触 proximity 不是立即崩溃级问题**：close autopilot-vs-autopilot 6s 双方站立，说明 decoder 有一定鲁棒性，但还不能据此判断真实对抗质量。
+5. 当前结果使用的是 Stage2 pipeline 验证 checkpoint（teacher=Stage1-3000），不是正式 Stage2；正式模型质量预计会改善，但 arena/targeting/high-level 缺失仍然是独立问题。
+
+**Submission-contract caveat:** 同仓新增 `envs/g1/SUBMISSION_CONTRACT.md` 草案提出 ONNX-only、stateless、单模型输入输出。若该草案冻结且 combat obs 仍保持单帧无 stacking，则当前“policy 内维护 10-step prior history”的 torch stateful wrapper 只能作为训练/评测 bridge，不能成为合法 v1 提交。这是后续终点路线必须优先关闭的契约级风险。

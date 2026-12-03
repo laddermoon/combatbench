@@ -149,3 +149,45 @@ A 300-step deterministic rollout from `model_2999.pt` had no termination, mean a
 1. Stage1 smoke is not converged; long3000 Stage1 is currently the first longer training attempt.
 2. MJLab base tracking randomization uses foot friction + encoder bias. Upstream Isaac additionally uses broader rigid-body material/default-joint-position randomization. We intentionally did not stack both yet because encoder bias and default-joint randomization can overlap.
 3. Stage2 continuous-latent training and prior-conditioned inference/video export are implemented; FSQ/VQ ablations are not implemented yet.
+
+## Combat endpoint bridge: Stage2 prior/decoder autopilot in dual-G1 combat env
+
+Status: **interface bridge passed; autopilot combat capability not sufficient**
+
+Implementation:
+
+- `envs/g1/mjlab_robostriker/combat_policy.py`
+- `scripts/validate_combat_adapter.py`
+- `scripts/rollout_combat_autopilot.py`
+
+The external policy contract remains the frozen combat interface `152 -> 29`. Internally the policy reconstructs the Stage2 90-dim decoder/prior frame from combat obs slices `[3:6], [9:38], [38:67], [67:96]`, maintains a 10-step prior history with reset backfill, computes normalized prior-mean latent, and runs the frozen Stage2 decoder.
+
+Interface validation artifact:
+
+- `artifacts/combat_bridge/adapter_validation_seed3/combat_adapter_validation.json`
+
+Validation passed:
+
+- actor obs shapes and finite checks passed;
+- decoder/AMP extraction shapes are 90/61;
+- decoder slice semantics exactly match the frozen combat layout;
+- A/B raw action echo error is zero;
+- student/prior normalizers load correctly;
+- first-frame history backfill and oldest-to-newest ordering match MJLab semantics;
+- first policy action is finite and shape `(29,)`.
+
+Rollout artifacts:
+
+- standard 10s vs zero opponent: `artifacts/combat_bridge/verify1000_autopilot_zero_seed3/`
+- close 0.65m autopilot vs autopilot 6s: `artifacts/combat_bridge/verify1000_autopilot_vs_autopilot_close_seed3/`
+- close 0.65m autopilot vs scripted punch 4s: `artifacts/combat_bridge/verify1000_autopilot_vs_scripted_close_seed3/`
+- standard full-round autopilot vs autopilot 30s: `artifacts/combat_bridge/verify1000_autopilot_vs_autopilot_standard_full_seed3/`
+
+Key findings:
+
+1. **Endpoint interface is validated.** A stateful RoboStriker hierarchical policy can run inside the dual-G1 combat environment without changing the frozen observation/action contract.
+2. **Short-horizon behavior is promising.** In close autopilot-vs-autopilot, both robots remain standing for 6s and show boxing-like guard/punch motion even near contact.
+3. **No meaningful offense yet.** HP/damage remained zero in these tests. The autopilot does not aim, close distance deliberately, or hit head/torso reliably.
+4. **Long-horizon autonomy fails.** In the standard 30s autopilot-vs-autopilot round, both robots initially box upright but drift toward the arena edge and eventually fall; the round ends as a 100HP/100HP timeout draw. This is not a contract/interface failure. It shows the need for high-level arena/opponent control and longer-horizon combat training.
+5. **Current checkpoint caveat.** These tests use the verify1000 Stage2 pipeline checkpoint distilled from Stage1-3000, not the final formal Stage2. Results should be interpreted as endpoint/interface evidence, not final combat skill quality.
+6. **Submission-contract caveat.** `envs/g1/SUBMISSION_CONTRACT.md` is currently a draft for an ONNX-only, stateless, single-model submission format. If frozen in that form while combat observations remain single-frame, the current torch stateful prior-history wrapper is a training/evaluation bridge rather than a legal v1 submission. This contract conflict must be resolved before the final endpoint.

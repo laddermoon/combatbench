@@ -1,0 +1,50 @@
+{
+  "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt",
+  "self_side": "robot_a",
+  "opponent": "zero",
+  "seed": 3,
+  "video_path": "baseline/robostriker/artifacts/combat_bridge/verify1000_autopilot_zero_seed3/combat_autopilot.mp4",
+  "montage_path": "baseline/robostriker/artifacts/combat_bridge/verify1000_autopilot_zero_seed3/combat_autopilot_montage.png",
+  "round_result_path": "baseline/robostriker/artifacts/combat_bridge/verify1000_autopilot_zero_seed3/round_result.json",
+  "policy_trace_path": "baseline/robostriker/artifacts/combat_bridge/verify1000_autopilot_zero_seed3/robostriker_policy_trace.json",
+  "round": {
+    "steps": 500,
+    "sim_time_s": 10.0,
+    "finish_reason": "none",
+    "winner": "ongoing",
+    "hp_a": 100.0,
+    "hp_b": 100.0,
+    "damage_taken_a": 0.0,
+    "damage_taken_b": 0.0,
+    "hit_count_taken_a": 0.0,
+    "hit_count_taken_b": 0.0,
+    "all_obs_finite": true
+  },
+  "policy_trace": {
+    "z_norm": {
+      "min": 0.9999998807907104,
+      "max": 1.0000001192092896,
+      "mean": 1.0
+    },
+    "z_mean_abs": {
+      "min": 0.08137533068656921,
+      "max": 0.09188218414783478,
+      "mean": 0.08666085451841354
+    },
+    "action_min": {
+      "min": -4.583156108856201,
+      "max": -0.914861798286438,
+      "mean": -3.394770622253418
+    },
+    "action_max": {
+      "min": 0.8951328992843628,
+      "max": 5.043665885925293,
+      "mean": 2.8682239055633545
+    },
+    "action_l2": {
+      "min": 2.8123350143432617,
+      "max": 11.199901580810547,
+      "mean": 8.27474308013916
+    }
+  }
+}

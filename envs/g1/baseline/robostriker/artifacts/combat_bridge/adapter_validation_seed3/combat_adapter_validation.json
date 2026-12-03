@@ -1,0 +1,45 @@
+{
+  "reset_actor_a_shape": [
+    1,
+    152
+  ],
+  "reset_actor_b_shape": [
+    1,
+    152
+  ],
+  "actor_dim_correct": true,
+  "reset_obs_finite": true,
+  "reset_last_action_a_zero": true,
+  "reset_last_action_b_zero": true,
+  "reset_hp_time": {
+    "self_hp_norm_a": 1.0,
+    "opponent_hp_norm_a": 1.0,
+    "remaining_time_norm_a": 1.0
+  },
+  "decoder_obs_dim_correct": true,
+  "amp_obs_dim_correct": true,
+  "decoder_slice_semantics": {
+    "base_ang_vel_matches": true,
+    "joint_pos_matches": true,
+    "joint_vel_matches": true,
+    "last_action_matches": true
+  },
+  "action_echo_a_max_abs_error": 0.0,
+  "action_echo_b_max_abs_error": 0.0,
+  "action_echo_correct": true,
+  "policy_first_action": {
+    "shape": [
+      29
+    ],
+    "finite": true,
+    "min": -0.914861798286438,
+    "max": 0.8951328992843628,
+    "l2": 2.8123350143432617
+  },
+  "prior_norm_finite": true,
+  "student_norm_finite": true,
+  "history_first_frame_backfilled": true,
+  "history_newest_is_latest_frame": true,
+  "history_oldest_remains_reset_frame_after_second_step": true,
+  "all_passed": true
+}
