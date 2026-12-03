@@ -470,3 +470,30 @@ CUDA_VISIBLE_DEVICES=4 PYTHONPATH=$PWD .venv/bin/python \
 - reward sum `27.176`, mean reward/step `0.0906`
 - anchor pos error mean `0.1843m`, max `0.3346m`
 - montage 目视：机器人稳定站立，保持 boxing guard 并做出连续出拳动作。
+
+## [2026-12-03 13:04] formal30k iter9500 Clip41 单轨迹 rollout 对照视频
+
+**Why:** 用户指定 Clip41 较难，要求查看当前 Stage1 中间 checkpoint 在该 clip 上的效果。为支持单 clip 评估，`rollout_stage1_video.py` 新增 `--motion-file` 参数，可将 multi-motion env 临时缩成单个 npz 轨迹。
+
+**Command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=4 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_stage1_video.py \
+  --checkpoint baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_10-52-18_formal30k_resume3000/model_9500.pt \
+  --steps 500 --device cuda:0 \
+  --motion-file /data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz \
+  --out baseline/robostriker/artifacts/phase1/formal30k_iter9500_clip41_rollout
+```
+
+**Result:**
+
+- policy video: `artifacts/phase1/formal30k_iter9500_clip41_rollout/stage1_rollout.mp4`
+- reference-vs-policy video: `artifacts/phase1/formal30k_iter9500_clip41_rollout/clip41_reference_vs_policy.mp4`
+- montage: `artifacts/phase1/formal30k_iter9500_clip41_rollout/clip41_reference_vs_policy_montage.png`
+- 500 steps / 10s / fps50，覆盖 Stage1 episode 长度
+- no termination/truncation
+- reward sum `42.220`, mean reward/step `0.0844`
+- anchor pos error mean `0.1163m`, max `0.2528m`
+
+**Visual interpretation:** 与 reference 对照，policy 能完成 Clip41 前 10 秒的站立、出拳和部分转体/抬腿节奏，无摔倒；但下肢下蹲深度、跨步/转身幅度和动作速度仍比 reference 保守，说明该 hard clip 还未完全收敛。

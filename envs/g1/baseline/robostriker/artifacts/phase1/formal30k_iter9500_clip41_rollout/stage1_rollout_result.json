@@ -1,0 +1,18 @@
+{
+  "checkpoint": "baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_10-52-18_formal30k_resume3000/model_9500.pt",
+  "video_path": "baseline/robostriker/artifacts/phase1/formal30k_iter9500_clip41_rollout/stage1_rollout.mp4",
+  "steps": 500,
+  "sim_time_s": 10.0,
+  "frames_written": 501,
+  "fps": 50,
+  "reward_sum": 42.21958935260773,
+  "mean_reward_per_step": 0.08443917870521546,
+  "anchor_pos_error": {
+    "min": 0.003029713872820139,
+    "max": 0.2528476119041443,
+    "mean": 0.11628864825796335
+  },
+  "terminated_count": 0,
+  "truncated_count": 0,
+  "wall_time_s": 10.587772493017837
+}
