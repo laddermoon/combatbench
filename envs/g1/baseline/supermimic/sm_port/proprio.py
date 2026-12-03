@@ -105,6 +105,11 @@ def proprio_observation_upstream_order(
     state[..., layout.q] - default_q + context[..., 1 : 1 + num_joints]
   )
   extras = [] if anchor_orientation is None else [anchor_orientation]
+  lin_vel = quat_inverse_apply(state[..., 3:7], state[..., layout.v])
+  height = state[..., 2:3]
+  if _ZERO_ROOT_CHANNELS:
+    lin_vel = lin_vel * 0
+    height = height * 0
   return torch.cat(
     (
       joint_pos_rel,
@@ -112,8 +117,8 @@ def proprio_observation_upstream_order(
       quat_inverse_apply(state[..., 3:7], state[..., layout.w]),
       quat_inverse_apply(state[..., 3:7], gravity),
       *extras,
-      quat_inverse_apply(state[..., 3:7], state[..., layout.v]),
-      state[..., 2:3],
+      lin_vel,
+      height,
       previous_action,
     ),
     dim=-1,

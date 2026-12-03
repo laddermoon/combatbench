@@ -52,9 +52,13 @@ def apply_patches(proprio97: bool = True, env: str = "cb") -> None:
   )
 
   probe = os.environ.get("SM_OBS_PROBE")
-  if probe == "upstream_order":
+  if probe in ("upstream_order", "upstream_order_zeroed"):
     # A/B isolation probe: upstream order + CombatBench-only channels,
     # actions last — keeps every upstream positional convention intact.
+    if probe == "upstream_order_zeroed":
+      from . import proprio as _proprio_mod
+
+      _proprio_mod._ZERO_ROOT_CHANNELS = True
     sm_env.observe = proprio_observation_upstream_order
     sm_kinematics.observe = proprio_observation_upstream_order
   else:
