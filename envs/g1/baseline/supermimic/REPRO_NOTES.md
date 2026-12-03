@@ -104,7 +104,9 @@ asset-zoo G1 关节无 damping/armature/frictionloss（vendored RoboJuDo-Plus XM
 - **课程 warm-start（`SM_INIT_FROM`，全 86 + easy8 ckpt 仅权重）——收敛路径打通**：
   - iter 0 eval 即 **74/86 success、completion 91.3%**（easy8 知识大幅迁移）；
   - iter 250 全程健康：crit~0.7、vmax~8.6、surv→0.996、wml 0.96→**0.037**（单调降、
-    史上最低）、realr 0.064 **持续爬升**（冷启动峰值~0.03 后崩溃）。
+    史上最低）、realr 0.064 **持续爬升**（冷启动峰值~0.03 后崩溃）；
+  - **eval@250 = 84/86（98.5%）、eval@500 = 84/86（98.9%）**；iter ~500 时
+    wml→0.013、surv→1.0、realr→0.074 仍在爬——稳定且持续学习，非退化均衡。
   - 机制：已会跟踪的 actor 使动作分布保持在 WM 有效域内 → 想象链不外推 →
     反馈回路不点燃。发散本质是冷启动下 actor-BPTT-WM 的鸡生蛋不稳定性，
     需要一个"已在分布内"的策略来打破，调参（lr/horizon/warmup）都只是绕路。
