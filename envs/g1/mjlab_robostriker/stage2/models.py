@@ -90,7 +90,7 @@ class StudentTeacherStage2Latent(nn.Module):
     self.teacher.eval()
     self.std = nn.Parameter(init_noise_std * torch.ones(num_actions))
     self.distribution: Normal | None = None
-    Normal.set_default_validate_args = False
+    Normal.set_default_validate_args(False)
 
   def reset(self, dones=None, hidden_states=None) -> None:
     pass

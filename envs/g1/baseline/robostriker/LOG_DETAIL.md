@@ -603,3 +603,135 @@ Result:
 5. 当前结果使用的是 Stage2 pipeline 验证 checkpoint（teacher=Stage1-3000），不是正式 Stage2；正式模型质量预计会改善，但 arena/targeting/high-level 缺失仍然是独立问题。
 
 **Submission-contract caveat:** 同仓新增 `envs/g1/SUBMISSION_CONTRACT.md` 草案提出 ONNX-only、stateless、单模型输入输出。若该草案冻结且 combat obs 仍保持单帧无 stacking，则当前“policy 内维护 10-step prior history”的 torch stateful wrapper 只能作为训练/评测 bridge，不能成为合法 v1 提交。这是后续终点路线必须优先关闭的契约级风险。
+
+## [2026-12-03 14:55] Stage3a vectorized trainer skeleton + warmup smoke
+
+**Why:** 第一步已经证明 frozen 152 接口可驱动 Stage2 prior/decoder。第二步目标是建立可训练的 vectorized combat adapter：高层 actor 从 152 维 obs 输出 latent residual，低层 decoder/prior 冻结，先对抗 frozen/simple opponent，为后续 warmup/self-play 打底。
+
+**Implemented files:**
+
+- `envs/g1/mjlab_robostriker/stage3/hierarchy.py`
+- `envs/g1/mjlab_robostriker/stage3/models.py`
+- `envs/g1/mjlab_robostriker/stage3/storage.py`
+- `envs/g1/mjlab_robostriker/stage3/rewards.py`
+- `envs/g1/mjlab_robostriker/stage3/runner.py`
+- `envs/g1/mjlab_robostriker/stage3/deploy.py`
+- `scripts/validate_stage3a.py`
+- `scripts/train_stage3a.py`
+- `scripts/rollout_stage3a_video.py`
+
+**Design decisions:**
+
+1. high-level actor 严格使用 frozen actor obs `(num_envs,152)`，输出 `dz32`；
+2. critic 使用当前 v0 privileged critic obs `(num_envs,339)`；
+3. low-level pipeline 直接 batched 实现：
+   `obs152 -> decoder obs90 -> 10-frame prior history -> z_prior -> z=normalize(z_prior+dz) -> frozen decoder -> action29`；
+4. opponent 支持 `zero/random/autopilot`，warmup 默认 frozen Stage2 prior-mean autopilot；
+5. train env 使用 `auto_reset=False`：先基于 terminal pre-reset state 计算 reward，再 manual partial reset，避免 auto-reset 返回 post-reset obs 导致 terminal reward/bootstrap 错位；
+6. reset 后 priority history 用当前帧 backfill，不重复追加第一帧；
+7. PPO 初步沿用 upstream：24 steps/env、5 epochs、4 minibatches、gamma .99、lam .95、clip .2、entropy .005、adaptive KL desired .01；
+8. 本阶段不实现 AMP；reward shaping 只用于 warmup pipeline 验证，不代表最终 combat reward 设计。
+
+**Bug fixed during validation:**
+
+`stage2/models.py` 原本把 `Normal.set_default_validate_args` 赋值为 `False`，会把 torch 的 class method 全局 monkeypatch 成 bool，导致 Stage3 actor 初始化时崩溃。已改为正确调用：
+
+```python
+Normal.set_default_validate_args(False)
+```
+
+另一个 inference-mode 问题：batched history 原先在 `torch.inference_mode()` 内重新绑定为 inference tensor，之后 inference mode 外 manual reset 无法原地更新。已改为始终对同一个 normal tensor `copy_` 回写。
+
+**Validation commands:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/validate_stage3a.py \
+  --stage2-checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt \
+  --device cuda:0 --num-envs 4 --seed 7 --opponent autopilot \
+  --out baseline/robostriker/artifacts/stage3a/validation_seed7
+```
+
+同样命令以 `--train-side robot_b --seed 8` 跑过 side-B validation。
+
+**Validation result:** both `all_passed=true`
+
+关键检查：
+
+- `actor_a/actor_b` obs `(4,152)`，critic `(4,339)`；
+- latent action `(4,32)`，joint action `(4,29)`，env action `(4,58)`；
+- zero-init actor mean max abs exactly 0；
+- `z_input` norm mean 1；
+- A/B action echo max abs error 0；
+- first history 全部等于 reset frame；
+- 第二步后 newest slot 是最新 frame，oldest 仍保留 reset frame，证明没有错误双追加；
+- reward components finite；
+- 手工把 env0 opponent HP 置零后能触发 KO termination；
+- manual partial reset 后 HP 恢复 100/100、episode length 为 0、history 正确 backfill、`_manual_reset_pending` 清除、post-reset action finite。
+
+Artifacts:
+
+- `artifacts/stage3a/validation_seed7/stage3a_validation.json`
+- `artifacts/stage3a/validation_sideB_seed8/stage3a_validation.json`
+
+**Smoke training command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/train_stage3a.py \
+  --stage2-checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt \
+  --device cuda:0 --seed 21 --num-envs 64 --max-iterations 50 \
+  --num-steps-per-env 24 --save-interval 25 --opponent autopilot \
+  --run-name smoke50_autopilot_seed21
+```
+
+**Smoke result:**
+
+- run dir: `runs/stage3a/robostriker_stage3a/2026-12-03_14-52-07_smoke50_autopilot_seed21/`
+- 50/50 iterations 完成，无 NaN/崩溃
+- 76,800 env steps，约 25.9s，约 3k env steps/s（含 PPO update）
+- adaptive LR 从 `1e-3` 降到约 `1.98e-4`
+- mean latent std 保持在约 1.0
+- damage 基本仍为 0
+
+Artifact copies:
+
+- `artifacts/stage3a/smoke50_autopilot_seed21/run_metadata.json`
+- `artifacts/stage3a/smoke50_autopilot_seed21/train_summary.json`
+- `artifacts/stage3a/smoke50_autopilot_seed21/tensorboard_summary.json`
+
+**Important negative/interpretation signals:**
+
+- 训练 rollout 的 `face_opponent` 从约 1 降到约 0.12，`balance` 从约 0.98 降到约 0.11；说明 initial latent exploration `std=1` 对 verify1000 low-level 很破坏稳定，且 50 iter 远不足以恢复。
+- `glove_distance/punch_proximity` 仍能给接近奖励，但没有 AMP/style constraint 时可能奖励坏姿态，这是 upstream 也需要 AMP 的原因之一。
+- 因此本次 smoke 只证明训练链路和吞吐，不证明 reward 设计已经正确，更不能作为 formal warmup 配置冻结。
+
+**Deployment rollout command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_stage3a_video.py \
+  --checkpoint baseline/robostriker/runs/stage3a/robostriker_stage3a/2026-12-03_14-52-07_smoke50_autopilot_seed21/model_49.pt \
+  --out baseline/robostriker/artifacts/stage3a/smoke50_rollout_close_seed7 \
+  --device cuda:0 --policy-device cpu --seed 7 --max-steps 300 \
+  --self-side robot_a --opponent autopilot --initial-separation 0.65
+```
+
+**Deployment rollout result:**
+
+- 300 steps / 6s，无 termination，obs finite
+- HP 100/100，damage/hit 均为 0
+- high-level deterministic `dz` L2 mean 约 1.34
+- low-level normalized z norm 恒为约 1
+- montage 目视：双方短时间保持站立，但逐渐分开，没有持续 engagement
+
+Artifacts:
+
+- `artifacts/stage3a/smoke50_rollout_close_seed7/stage3a_combat.mp4`
+- `artifacts/stage3a/smoke50_rollout_close_seed7/stage3a_combat_montage.png`
+- `artifacts/stage3a/smoke50_rollout_close_seed7/stage3a_combat_summary.json`
+- `artifacts/stage3a/smoke50_rollout_close_seed7/stage3a_policy_trace.json`
+
+**Conclusion:**
+
+Stage3a trainer skeleton、latent residual pipeline、manual reset、PPO update、checkpoint deployment loop 已打通。下一步不应直接长训 self-play；应先补 AMP/style regularization，并用正式 Stage1/Stage2 低层模型替换 verify1000 checkpoint，再做 1000-iteration 级 warmup 学习能力和行为质量评估。

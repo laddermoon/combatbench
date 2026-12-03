@@ -1,0 +1,53 @@
+{
+  "decimation": 4,
+  "device": "cuda:0",
+  "dims": {
+    "actor_obs": 152,
+    "critic_obs": 339,
+    "joint_action": 29,
+    "latent": 32,
+    "prior_history_length": 10
+  },
+  "env_auto_reset": false,
+  "episode_length_s": 30.0,
+  "max_iterations": 50,
+  "normalize_z": true,
+  "num_envs": 64,
+  "opponent_mode": "autopilot",
+  "ppo_cfg": {
+    "clip_param": 0.2,
+    "desired_kl": 0.01,
+    "entropy_coef": 0.005,
+    "gamma": 0.99,
+    "lam": 0.95,
+    "learning_rate": 0.001,
+    "max_grad_norm": 1.0,
+    "normalize_advantage": true,
+    "num_learning_epochs": 5,
+    "num_mini_batches": 4,
+    "num_steps_per_env": 24,
+    "schedule": "adaptive",
+    "use_clipped_value_loss": true,
+    "value_loss_coef": 1.0
+  },
+  "reward_cfg": {
+    "balance_weight": 0.01,
+    "damage_weight": 1.0,
+    "face_opponent_weight": 0.1,
+    "face_temperature": 3.0,
+    "glove_distance_std": 0.8,
+    "glove_distance_weight": 0.5,
+    "latent_l2_weight": 0.0,
+    "punch_proximity_scale": 10.0,
+    "punch_proximity_weight": 0.6,
+    "terminal_loss_penalty": 5.0,
+    "terminal_win_bonus": 5.0,
+    "upright_threshold": 0.7,
+    "velocity_towards_weight": 0.1
+  },
+  "seed": 21,
+  "smoke": false,
+  "stage2_checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt",
+  "timestamp": "2026-12-03_14-52-07",
+  "train_side": "robot_a"
+}

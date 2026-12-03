@@ -1,0 +1,106 @@
+"""Train a Stage3a latent-residual combat policy against a frozen warmup opponent."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+from mjlab_combat import make_g1_combat_env
+from mjlab_robostriker.stage3.rewards import Stage3RewardCfg
+from mjlab_robostriker.stage3.runner import Stage3PPOCfg, Stage3aCombatRunner
+
+
+def main() -> None:
+  parser = argparse.ArgumentParser()
+  parser.add_argument("--stage2-checkpoint", type=str, required=True)
+  parser.add_argument("--num-envs", type=int, default=256)
+  parser.add_argument("--max-iterations", type=int, default=1000)
+  parser.add_argument("--device", type=str, default="cuda:0")
+  parser.add_argument("--seed", type=int, default=42)
+  parser.add_argument("--run-name", type=str, default="")
+  parser.add_argument("--train-side", choices=("robot_a", "robot_b"), default="robot_a")
+  parser.add_argument("--opponent", choices=("zero", "random", "autopilot"), default="autopilot")
+  parser.add_argument("--num-steps-per-env", type=int, default=24)
+  parser.add_argument("--save-interval", type=int, default=100)
+  parser.add_argument("--learning-rate", type=float, default=1.0e-3)
+  parser.add_argument("--terminal-win-bonus", type=float, default=5.0)
+  parser.add_argument("--terminal-loss-penalty", type=float, default=5.0)
+  parser.add_argument("--latent-l2-weight", type=float, default=0.0)
+  parser.add_argument(
+    "--log-root",
+    type=str,
+    default=str(Path(__file__).parents[1] / "runs" / "stage3a"),
+  )
+  parser.add_argument("--smoke", action="store_true")
+  args = parser.parse_args()
+
+  num_envs = 16 if args.smoke else args.num_envs
+  max_iterations = 4 if args.smoke else args.max_iterations
+  num_steps = 8 if args.smoke else args.num_steps_per_env
+  save_interval = 2 if args.smoke else args.save_interval
+
+  env = make_g1_combat_env(
+    num_envs=num_envs,
+    device=args.device,
+    seed=args.seed,
+    # Manual partial resets keep terminal-state reward shaping correct. The runner
+    # resets done envs immediately after storing the terminal transition.
+    auto_reset=False,
+  )
+  timestamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+  run_dir = Path(args.log_root).resolve() / "robostriker_stage3a" / (
+    timestamp + (f"_{args.run_name}" if args.run_name else "")
+  )
+  run_dir.mkdir(parents=True, exist_ok=True)
+
+  ppo_cfg = Stage3PPOCfg(num_steps_per_env=num_steps, learning_rate=args.learning_rate)
+  reward_cfg = Stage3RewardCfg(
+    terminal_win_bonus=args.terminal_win_bonus,
+    terminal_loss_penalty=args.terminal_loss_penalty,
+    latent_l2_weight=args.latent_l2_weight,
+  )
+  runner = Stage3aCombatRunner(
+    env=env,
+    stage2_checkpoint=args.stage2_checkpoint,
+    log_dir=run_dir,
+    device=args.device,
+    train_side=args.train_side,
+    opponent_mode=args.opponent,
+    seed=args.seed,
+    ppo_cfg=ppo_cfg,
+    reward_cfg=reward_cfg,
+    save_interval=save_interval,
+  )
+  runner.write_metadata(
+    {
+      "timestamp": timestamp,
+      "device": args.device,
+      "smoke": args.smoke,
+      "max_iterations": max_iterations,
+      "env_auto_reset": env.cfg.auto_reset,
+      "episode_length_s": env.cfg.episode_length_s,
+      "decimation": env.cfg.decimation,
+    }
+  )
+  print(f"[INFO] Logging to {run_dir}")
+  try:
+    runner.learn(num_learning_iterations=max_iterations)
+  finally:
+    runner.writer.close()
+    env.close()
+
+  summary = {
+    "run_dir": str(run_dir),
+    "final_checkpoint": str(run_dir / f"model_{runner.current_learning_iteration}.pt"),
+    "iterations_completed": runner.current_learning_iteration + 1,
+    "tot_timesteps": runner.tot_timesteps,
+    "tot_time_s": runner.tot_time,
+  }
+  (run_dir / "train_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+  print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+  main()

@@ -1,0 +1,133 @@
+{
+  "obs_shapes": {
+    "actor_a": [
+      4,
+      152
+    ],
+    "actor_b": [
+      4,
+      152
+    ],
+    "critic": [
+      4,
+      339
+    ]
+  },
+  "actor_dim_correct": true,
+  "critic_dim_correct": true,
+  "reset_obs_finite": true,
+  "latent_action_shape": [
+    4,
+    32
+  ],
+  "latent_action_finite": true,
+  "zero_init_actor_mean": true,
+  "ego_joint_action_shape": [
+    4,
+    29
+  ],
+  "opponent_joint_action_shape": [
+    4,
+    29
+  ],
+  "joint_actions_finite": true,
+  "env_action_shape": [
+    4,
+    58
+  ],
+  "env_action_finite": true,
+  "z_prior_finite": true,
+  "z_input_finite": true,
+  "z_input_norm_mean": 1.0,
+  "env_action_side_slices_finite": true,
+  "ego_action_echo_max_abs_error": 0.0,
+  "opponent_action_echo_max_abs_error": 0.0,
+  "ego_action_echo_correct": true,
+  "opponent_action_echo_correct": true,
+  "first_history_backfilled": true,
+  "history_shape": [
+    4,
+    10,
+    90
+  ],
+  "history_newest_is_latest_frame": true,
+  "history_oldest_remains_reset_frame_after_second_step": true,
+  "shaped_reward_shape": [
+    4
+  ],
+  "shaped_reward_finite": true,
+  "reward_components": {
+    "damage": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.0
+    },
+    "punch_proximity": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 1.0309375643886018e-16
+    },
+    "glove_distance": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.05000539869070053
+    },
+    "face_opponent": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.9999746084213257
+    },
+    "velocity_towards": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.04510815441608429
+    },
+    "balance": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.9999749064445496
+    },
+    "latent_l2": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 37.99325180053711
+    },
+    "terminal": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.0
+    }
+  },
+  "step2_latent_action_shape": [
+    4,
+    32
+  ],
+  "step2_joint_action_finite": true,
+  "forced_ko_registered_env0": true,
+  "forced_done_ids": [
+    0
+  ],
+  "manual_reset_env0_hp_a": 100.0,
+  "manual_reset_env0_hp_b": 100.0,
+  "manual_reset_env0_episode_length_zero": true,
+  "manual_reset_env0_history_backfilled": true,
+  "post_reset_action_finite": true,
+  "manual_reset_pending_cleared": true,
+  "all_passed": true
+}

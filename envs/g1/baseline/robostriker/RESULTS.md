@@ -191,3 +191,74 @@ Key findings:
 4. **Long-horizon autonomy fails.** In the standard 30s autopilot-vs-autopilot round, both robots initially box upright but drift toward the arena edge and eventually fall; the round ends as a 100HP/100HP timeout draw. This is not a contract/interface failure. It shows the need for high-level arena/opponent control and longer-horizon combat training.
 5. **Current checkpoint caveat.** These tests use the verify1000 Stage2 pipeline checkpoint distilled from Stage1-3000, not the final formal Stage2. Results should be interpreted as endpoint/interface evidence, not final combat skill quality.
 6. **Submission-contract caveat.** `envs/g1/SUBMISSION_CONTRACT.md` is currently a draft for an ONNX-only, stateless, single-model submission format. If frozen in that form while combat observations remain single-frame, the current torch stateful prior-history wrapper is a training/evaluation bridge rather than a legal v1 submission. This contract conflict must be resolved before the final endpoint.
+
+## Stage3a vectorized combat trainer skeleton and warmup smoke
+
+Status: **trainer/interface/deployment smoke passed; combat quality not validated**
+
+Implemented:
+
+- `envs/g1/mjlab_robostriker/stage3/hierarchy.py`
+  - batched frozen Stage2 prior/decoder controller;
+  - vectorized 10-frame prior history with reset backfill;
+  - latent-residual composition `z = normalize(z_prior + dz)`;
+  - vector opponents: `zero`, `random`, frozen `autopilot`.
+- `envs/g1/mjlab_robostriker/stage3/models.py`
+  - zero-init high-level actor `152 -> dz32`;
+  - privileged critic `339 -> value`;
+  - upstream-style actor/critic widths `[512,256,128]`.
+- `envs/g1/mjlab_robostriker/stage3/storage.py`
+  - PPO rollout storage, GAE, timeout bootstrap flags, minibatch generator.
+- `envs/g1/mjlab_robostriker/stage3/rewards.py`
+  - training-only warmup shaping: HP damage, punch proximity, glove distance, facing, approach velocity, upright balance, latent L2 hook, terminal win/loss.
+- `envs/g1/mjlab_robostriker/stage3/runner.py`
+  - vectorized PPO trainer for one ego side against a frozen/simple opponent;
+  - manual partial resets with `auto_reset=False` so terminal-state reward shaping is computed before reset;
+  - adaptive-KL PPO using upstream-like hyperparameters.
+- `envs/g1/mjlab_robostriker/stage3/deploy.py`
+  - deployable loader mapping a Stage3 checkpoint back into the endpoint `152 -> 29` hierarchical policy.
+- scripts:
+  - `scripts/validate_stage3a.py`
+  - `scripts/train_stage3a.py`
+  - `scripts/rollout_stage3a_video.py`
+
+Interface validation artifacts:
+
+- `artifacts/stage3a/validation_seed7/stage3a_validation.json` for `robot_a`
+- `artifacts/stage3a/validation_sideB_seed8/stage3a_validation.json` for `robot_b`
+
+Both validations passed:
+
+- obs dims: actor `152`, critic `339`;
+- latent action shape `(num_envs,32)`, joint actions `(num_envs,29)`, env action `(num_envs,58)`;
+- zero-init actor mean is exactly zero before learning;
+- normalized input latent norm is 1;
+- ego/opponent raw action echo error is zero;
+- first-frame history backfill and oldest-to-newest update order are correct;
+- shaped reward components are finite;
+- forced-KO manual partial reset restores HP, clears episode length, backfills history, clears `_manual_reset_pending`, and produces finite post-reset actions.
+
+Smoke training run:
+
+- run dir: `runs/stage3a/robostriker_stage3a/2026-12-03_14-52-07_smoke50_autopilot_seed21/`
+- artifact summary: `artifacts/stage3a/smoke50_autopilot_seed21/`
+- config: 64 envs, 24 steps/env, 50 iterations, 76,800 env steps, frozen autopilot opponent
+- wall time: 25.9s, roughly 3k env steps/s including PPO updates
+- checkpoints: `model_0.pt`, `model_25.pt`, `model_49.pt`
+- no NaN/inf crash; adaptive LR decreased from `1e-3` to about `2e-4`; entropy remained finite.
+
+Important smoke interpretation:
+
+- This proves the training/update/deployment chain is executable, not that the combat behavior is good.
+- `damage` stayed near zero in 50 iterations.
+- Initial broad latent exploration (`std=1`) destabilizes the weak verify1000 low-level controller: TensorBoard aggregate `face_opponent` and `balance` fall substantially during training rollouts.
+- Because AMP is not yet implemented, the upstream-style proximity/facing shaping can be partially reward-hacked by poor body posture. This is expected at this stage and is a key reason AMP/style regularization remains necessary before formal warmup training.
+
+Deployment validation:
+
+- checkpoint: `runs/stage3a/robostriker_stage3a/2026-12-03_14-52-07_smoke50_autopilot_seed21/model_49.pt`
+- rollout artifact: `artifacts/stage3a/smoke50_rollout_close_seed7/`
+- setting: ego Stage3 policy vs frozen autopilot opponent, controlled initial separation 0.65m, 300 steps / 6s
+- result: no termination, all observations finite, HP 100/100, no hits/damage
+- high-level deterministic residual `dz` L2 mean about `1.34`; low-level latent norm remains exactly about 1 after normalization
+- video/montage show both robots remain upright for the short horizon but separate rather than sustaining engagement. This is consistent with a 50-iteration smoke and is not a combat-quality result.
