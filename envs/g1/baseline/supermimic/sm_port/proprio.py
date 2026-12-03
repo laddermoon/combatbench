@@ -35,6 +35,14 @@ from src.tasks.supermimic.mdp.state import (
 
 PROPRIO_OBS_DIM = 97
 
+# A/B probe switch (SM_OBS_PROBE=zeroed): emit the spec layout but zero the
+# two channels that don't exist upstream — isolates whether divergence comes
+# from lin_vel/height content.
+_ZERO_ROOT_CHANNELS = False
+# SM_OBS_PROBE=clamped: same channels, clamped to a physical range —
+# tests the imagination-feedback-amplification hypothesis.
+_CLAMP_ROOT_CHANNELS = False
+
 
 def proprio_observation(
   state: torch.Tensor,
@@ -52,16 +60,61 @@ def proprio_observation(
     state[..., layout.q] - default_q + context[..., 1 : 1 + num_joints]
   )
   extras = [] if anchor_orientation is None else [anchor_orientation]
+  lin_vel = quat_inverse_apply(orientation, state[..., layout.v])
+  height = state[..., 2:3]
+  if _ZERO_ROOT_CHANNELS:
+    lin_vel = lin_vel * 0
+    height = height * 0
+  elif _CLAMP_ROOT_CHANNELS:
+    lin_vel = lin_vel.clamp(-3.0, 3.0)
+    height = height.clamp(0.3, 1.5)
   return torch.cat(
     (
-      quat_inverse_apply(orientation, state[..., layout.v]),
+      lin_vel,
       quat_inverse_apply(orientation, state[..., layout.w]),
       quat_inverse_apply(orientation, gravity),
       joint_pos_rel,
       state[..., layout.qd],
       previous_action,
-      state[..., 2:3],
+      height,
       *extras,
+    ),
+    dim=-1,
+  )
+
+
+def proprio_observation_upstream_order(
+  state: torch.Tensor,
+  previous_action: torch.Tensor,
+  default_q: torch.Tensor,
+  context: torch.Tensor,
+  reference_quat: torch.Tensor | None = None,
+  anchor_orientation: torch.Tensor | None = None,
+) -> torch.Tensor:
+  """A/B probe: upstream channel order + the CombatBench-only channels.
+
+  [q_rel, qd, ang_vel, gravity, anchor?, lin_vel, height, action] — actions
+  stay LAST so upstream's ``history[:, -1, -n:]`` extraction still works.
+  Not the shipped layout; exists only to isolate whether divergence comes
+  from channel content or positional layout.
+  """
+  layout = state_layout(state)
+  num_joints = layout.num_joints
+  gravity = state.new_tensor([0.0, 0.0, -1.0])
+  joint_pos_rel = (
+    state[..., layout.q] - default_q + context[..., 1 : 1 + num_joints]
+  )
+  extras = [] if anchor_orientation is None else [anchor_orientation]
+  return torch.cat(
+    (
+      joint_pos_rel,
+      state[..., layout.qd],
+      quat_inverse_apply(state[..., 3:7], state[..., layout.w]),
+      quat_inverse_apply(state[..., 3:7], gravity),
+      *extras,
+      quat_inverse_apply(state[..., 3:7], state[..., layout.v]),
+      state[..., 2:3],
+      previous_action,
     ),
     dim=-1,
   )

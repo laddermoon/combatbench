@@ -25,19 +25,28 @@ sys.path.insert(0, str(ROOT))
 
 
 def main() -> None:
+  import os
+
   from sm_port.metadata import robot_metadata
   from sm_port.patches import apply_patches
 
-  apply_patches()
+  # SM_PROPrio97=0 keeps the upstream 93-dim observation (A/B isolation).
+  # SM_ENV=upstream keeps the vendored robot/env (with its own FK metadata).
+  env_variant = os.environ.get("SM_ENV", "cb")
+  apply_patches(
+    proprio97=os.environ.get("SM_PROPrio97", "1") != "0", env=env_variant
+  )
 
   spec = importlib.util.spec_from_file_location(
     "train_supermimic", VENDOR / "scripts" / "train_supermimic.py"
   )
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
-  # FK metadata must come from the CombatBench robot (asset-zoo G1), not the
-  # vendored RoboJuDo-Plus XML the upstream script would load.
-  module.robot_metadata = robot_metadata
+  # FK metadata must match the robot actually being simulated: the
+  # asset-zoo G1 for the CombatBench env, the vendored RoboJuDo-Plus XML
+  # for the upstream env.
+  if env_variant == "cb":
+    module.robot_metadata = robot_metadata
   module.main()
 
 

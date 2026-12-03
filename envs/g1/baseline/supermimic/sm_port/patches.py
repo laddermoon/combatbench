@@ -22,27 +22,59 @@ from __future__ import annotations
 import torch
 
 
-def apply_patches() -> None:
+def apply_patches(proprio97: bool = True, env: str = "cb") -> None:
   import src.tasks.supermimic.env as sm_env
-  import src.tasks.supermimic.models.kinematics as sm_kinematics
   import src.tasks.supermimic.rl.imagination as sm_imagination
   import src.tasks.supermimic.rl.online_training as sm_training
   from src.tasks.supermimic.config.morphology import RobotLayout
+
+  if env == "cb":
+    from .env_cfg import make_g1_env_cfg
+
+    sm_env.make_env_cfg = make_g1_env_cfg
+    sm_env.FOOT_COLLISION_EXPR = r"^(left|right)_foot[1-7]_collision$"
+  elif env != "upstream":
+    raise ValueError(f"unknown env variant: {env}")
+
+  if not proprio97:
+    return
+
+  import os
+
+  import src.tasks.supermimic.models.kinematics as sm_kinematics
   from src.tasks.supermimic.models.policy import MotionActor
 
-  from .env_cfg import make_g1_env_cfg
   from .proprio import (
     PROPRIO_OBS_SCALE,
     add_proprio_noise,
     proprio_observation,
+    proprio_observation_upstream_order,
   )
 
-  sm_env.observe = proprio_observation
-  sm_kinematics.observe = proprio_observation
-  sm_env.add_sensor_noise = add_proprio_noise
-  sm_imagination.add_sensor_noise = add_proprio_noise
-  sm_env.make_env_cfg = make_g1_env_cfg
-  sm_env.FOOT_COLLISION_EXPR = r"^(left|right)_foot[1-7]_collision$"
+  probe = os.environ.get("SM_OBS_PROBE")
+  if probe == "upstream_order":
+    # A/B isolation probe: upstream order + CombatBench-only channels,
+    # actions last — keeps every upstream positional convention intact.
+    sm_env.observe = proprio_observation_upstream_order
+    sm_kinematics.observe = proprio_observation_upstream_order
+  else:
+    if probe == "zeroed":
+      from . import proprio as _proprio_mod
+
+      _proprio_mod._ZERO_ROOT_CHANNELS = True
+    elif probe == "clamped":
+      from . import proprio as _proprio_mod
+
+      _proprio_mod._CLAMP_ROOT_CHANNELS = True
+    sm_env.observe = proprio_observation
+    sm_kinematics.observe = proprio_observation
+    sm_env.add_sensor_noise = add_proprio_noise
+    sm_imagination.add_sensor_noise = add_proprio_noise
+    # Upstream assumes actions are the last 29 obs dims; the frozen
+    # CombatBench spec keeps them at [67:96]. Fix the slice sites.
+    from .imagination_fix import apply_imagination_fix
+
+    apply_imagination_fix()
 
   RobotLayout.observation_dim = property(lambda self: 97)
 
