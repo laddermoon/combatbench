@@ -364,3 +364,49 @@ CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
 - montage 目视：机器人稳定站立，连续做出 boxing guard/punch 动作，明显优于 smoke300。
 
 **Interpretation:** long3000 已具备作为 Stage2 teacher 的初步质量；但是训练聚合的 anchor x-y error 偏高，可能反映 reference root translation tracking 仍弱或指标/训练分布影响。下一步用该 teacher 做 Stage2 较长 distillation，同时保存这一问题作为后续 ablation 重点。
+
+## [2026-12-03 10:58] 启动 formal30k Stage1 续训与 Stage2 verify1000 同步训练
+
+**Why:** 用户判断 long3000 视频已有效果但 update 数不足，要求按 30000-update 总量正式续训 Stage1；同时用 Stage1-3000 checkpoint 作为 teacher 启动 Stage2 pipeline/学习能力验证，Stage2 此次不是正式训练。
+
+**Stage1 launch:** GPU6，PID `2306906`。
+
+```bash
+CUDA_VISIBLE_DEVICES=6 PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
+nohup /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
+  /data1/mono/things/combatbench/envs/g1/baseline/robostriker/scripts/train_stage1.py \
+  --num-envs 2048 --max-iterations 27000 --save-interval 500 \
+  --run-name formal30k_resume3000 \
+  --resume /data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_08-57-15_long3000/model_2999.pt \
+  > /data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage1_formal30k_launch.log 2>&1 < /dev/null &
+```
+
+- run dir: `runs/stage1/robostriker_stage1/2026-12-03_10-52-18_formal30k_resume3000/`
+- pid file: `runs/stage1_formal30k.pid`
+- 说明：`model_2999.pt` 已包含约 3000 次更新；为保持总训练量约 30000 updates，本次追加 27000 iterations。MJLab/rsl_rl resume 后 iteration label 从 2999 继续，因此日志终点显示约 29999。
+
+**Stage1 early health:** 启动后日志从 iteration 31xx/32xx 继续，mean reward 约 `24-26`，mean episode length 约 `455-470`，与 long3000 末段连续，说明 actor/critic/optimizer/iteration 都成功 resume。
+
+**Stage2 launch:** GPU2，PID `2307422`。
+
+```bash
+CUDA_VISIBLE_DEVICES=2 PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
+nohup /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
+  /data1/mono/things/combatbench/envs/g1/baseline/robostriker/scripts/train_stage2.py \
+  --teacher-checkpoint /data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_08-57-15_long3000/model_2999.pt \
+  --num-envs 1024 --max-iterations 1000 --save-interval 100 \
+  --run-name verify1000_teacher3000 --device cuda:0 \
+  > /data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2_verify1000_launch.log 2>&1 < /dev/null &
+```
+
+- run dir: `runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/`
+- pid file: `runs/stage2_verify1000.pid`
+
+**Stage2 early health:** 到 iteration 86 时：
+
+- behavior loss `0.37221 -> ~0.065`
+- rollout mean reward `0.291 -> ~23`
+- rollout mean episode length `6.49 -> ~390`
+- throughput 约 `20k env steps/s`
+
+这说明 Stage2 pipeline 在强一些的 Stage1-3000 teacher 下具有明确学习能力。注意 rollout reward/episode length 是 encoder-posterior-conditioned student 的训练 rollout 指标，不等价于最终 prior/decoder 部署质量；后续仍需用 `rollout_stage2_video.py --latent-mode prior-mean` 验收。
