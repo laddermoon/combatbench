@@ -410,3 +410,39 @@ nohup /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
 - throughput 约 `20k env steps/s`
 
 这说明 Stage2 pipeline 在强一些的 Stage1-3000 teacher 下具有明确学习能力。注意 rollout reward/episode length 是 encoder-posterior-conditioned student 的训练 rollout 指标，不等价于最终 prior/decoder 部署质量；后续仍需用 `rollout_stage2_video.py --latent-mode prior-mean` 验收。
+
+## [2026-12-03 11:20] RoboStriker motion conversion/render 数据资产落地
+
+**Why:** 用户指出 Stage1 使用的 Isaac/PhysX-order 数据到 MJLab/MJCF-order 的转换过程和转换结果都具有独立资产价值，要求落到 `envs/g1/baseline/data/robostriker`，数据资产不进 git，并且每条 clip 都渲染成视频。
+
+**Technical assets added:**
+
+- `envs/g1/baseline/data/robostriker/scripts/convert_isaac_npz_to_mjlab.py`
+- `envs/g1/baseline/data/robostriker/scripts/render_reference_clips.py`
+- `envs/g1/baseline/data/robostriker/scripts/validate_motion_assets.py`
+- `envs/g1/baseline/data/robostriker/README.md`
+- `envs/g1/baseline/data/robostriker/.gitignore`
+
+**Conversion semantics:** channel reorder only：Isaac/PhysX articulation order -> MJCF/XML order；不镜像、不重采样、不滤波、不做坐标系/quaternion 转换。输出 npz 自描述，包含 `joint_names/body_names/schema_version/ordering_convention/quaternion_convention/velocity_semantics`。
+
+**Data assets generated locally:**
+
+- `envs/g1/baseline/data/robostriker/motions_mjcf/boxing_20251226/*.npz` (86 files)
+- `envs/g1/baseline/data/robostriker/motions_mjcf/boxing_20251226_manifest.json`
+- `envs/g1/baseline/data/robostriker/videos/boxing_20251226/*.mp4` (86 files)
+- `envs/g1/baseline/data/robostriker/videos/boxing_20251226/render_manifest.json`
+- `envs/g1/baseline/data/robostriker/validation/asset_validation.json`
+- `envs/g1/baseline/data/robostriker/validation/sample_montage.png`
+
+**Validation result:** `all_checks_passed=true`
+
+- 86 clips = 43 original + 43 upstream mirror
+- total frames `88312`
+- total duration `1766.24s` (~29.44min)
+- fps `50`
+- converted npz SHA256 all match manifest
+- 86/86 videos exist，无 zero-size
+- video frame count与 source frame count一致
+- sample montage 目视正常：机器人姿态清晰，mirror clip 也能渲染
+
+**Git rule:** `.gitignore` 明确排除 `motions_mjcf/`, `videos/`, `validation/`, `cache/`；数据资产不进 git。技术资产脚本和 README 进 git。

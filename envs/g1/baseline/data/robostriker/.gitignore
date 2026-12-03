@@ -1,0 +1,6 @@
+# Data assets are intentionally local-only and must not enter git.
+motions_mjcf/
+videos/
+validation/
+cache/
+*.pid
