@@ -1005,3 +1005,66 @@ CUDA_VISIBLE_DEVICES=0 PYTHONPATH=$PWD .venv/bin/python \
 - 另一个上游设计疑点：`normalize_z=True` 时 student 使用 normalized z，但 encoder/prior KL 却在 unnormalized raw mu/logvar 空间计算。诊断中 raw encoder/prior mu norm 约 88，logvar 输出也很大；虽然方向可以接近，但这个 objective 与实际 unit-sphere decoder 输入并不完全一致，值得 ablation。
 
 **Conclusion:** 用户的观察是真实的：当前 prior-only deployable rollout 不能作为稳定 low-level primitive。它不是简单 obs/history wiring bug，而是 Stage2 prior 训练/闭合环路目标的结构性风险。当前 40k upstream-faithful run 可继续作为 baseline reference，但不应假设跑到 40k 自动解决；尤其在 iter6000 后 KL coef 已降到 0.001，prior 学习信号更弱。
+
+## [2026-12-04 00:30] Launch inverse-KL and normalized-latent-KL Stage2 ablations
+
+**Why:** 用户同意优先做 inverse-KL + normalized-latent KL 小规模对照。目标是测试 prior-only closed-loop 倒地问题是否来自 upstream KL objective/方向，而不是盲目等待 upstream-faithful 40k 训练结束。
+
+**Code changes:**
+
+- `train_stage2.py` 新增 `--kl-mode`：`forward` / `inverse` / `forward_normalized` / `inverse_normalized`。
+- `Stage2LatentDistillationRunner` 新增相同配置。
+- `forward` 保持 upstream 默认 `KL(Encoder || Prior)`。
+- `inverse` 对应 upstream 可选的 `KL(Prior || Encoder)`。
+- `_normalized` 使用一阶 projected-Gaussian surrogate：mean 归一化到 unit sphere，同时 logvar 按 `-2 log ||mu||` 缩放到切空间，避免把 unit-sphere direction 和 raw-space noise scale 混在同一个 Gaussian KL 里。
+- 新增训练诊断 scalar：
+  - `prior_encoder_mu_cos`
+  - `encoder_mu_norm`
+  - `prior_mu_norm`
+  - `prior_encoder_action_mse`（同一状态下 prior-mean deployment action vs encoder-mean deployment action）
+
+**Validation:**
+
+- 数学单测式检查：`forward` / `inverse` / normalized variants 均与手写 diagonal Gaussian KL 一致且 finite。
+- `--smoke` inverse 4 iterations 正常完成。
+- `--smoke` projected normalized KL 4 iterations 正常完成，无 NaN/crash。
+
+**GPU choice:** 当前没有真正空闲 GPU；选择相对低负载的 GPU0 和 GPU5。GPU7 继续跑 upstream-faithful 40k，不中断。
+
+**Ablation A: inverse KL**
+
+```bash
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
+nohup .venv/bin/python baseline/robostriker/scripts/train_stage2.py \
+  --teacher-checkpoint .../stage1/.../model_20000.pt \
+  --num-envs 512 --max-iterations 3000 --save-interval 250 \
+  --run-name teacher20000_abl_inversekl3k \
+  --device cuda:0 --seed 53 --kl-mode inverse \
+  > baseline/robostriker/runs/stage2_abl_inversekl3k_launch.log 2>&1 < /dev/null &
+```
+
+PID file: `runs/stage2_abl_inversekl3k.pid`
+launch PID: `639841`
+
+**Ablation B: projected normalized forward KL**
+
+```bash
+CUDA_VISIBLE_DEVICES=5 PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
+nohup .venv/bin/python baseline/robostriker/scripts/train_stage2.py \
+  --teacher-checkpoint .../stage1/.../model_20000.pt \
+  --num-envs 512 --max-iterations 3000 --save-interval 250 \
+  --run-name teacher20000_abl_normkl3k \
+  --device cuda:0 --seed 54 --kl-mode forward_normalized \
+  > baseline/robostriker/runs/stage2_abl_normkl3k_launch.log 2>&1 < /dev/null &
+```
+
+PID file: `runs/stage2_abl_normkl3k.pid`
+launch PID: `639842`
+
+**Acceptance plan:** 不只看 behavior loss。每 250-500 iterations 或至少 final checkpoint 需要比较：
+
+1. encoder-oracle rollout；
+2. prior-mean rollout；
+3. tracking terminations disabled 的 10s 物理稳定性；
+4. 多 clip/多 seed 平均；
+5. `prior_encoder_action_mse`、`prior_encoder_mu_cos` 是否真正改善。

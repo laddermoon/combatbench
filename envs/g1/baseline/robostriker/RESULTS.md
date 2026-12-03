@@ -286,6 +286,20 @@ Visual result: policy remains upright for the full episode and now follows Clip4
 
 
 
+
+## Stage2 KL objective ablations in progress
+
+Status: **running**
+
+Two 3000-iteration ablations were launched from the Stage1 `model_20000.pt` teacher:
+
+| run | GPU | mode | purpose |
+|---|---:|---|---|
+| `teacher20000_abl_inversekl3k` | 0 | `inverse` | test mode-seeking `KL(Prior || Encoder)` |
+| `teacher20000_abl_normkl3k` | 5 | `forward_normalized` | test KL in projected normalized-latent space rather than raw unnormalized latent space |
+
+Both use `512` envs and otherwise keep the upstream Stage2 hyperparameters fixed. These are deliberately small ablations, not final low-level training runs. Acceptance must be based on deployable prior-mean rollout and no-termination physical stability, not encoder-conditioned training reward.
+
 ## Stage2 prior-only closed-loop investigation
 
 Status: **real structural problem; not a simple interface wiring bug**

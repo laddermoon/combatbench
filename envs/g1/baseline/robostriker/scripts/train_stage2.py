@@ -29,6 +29,13 @@ def main() -> None:
     default=str(Path(__file__).parents[1] / "runs" / "stage2"),
   )
   parser.add_argument("--smoke", action="store_true")
+  parser.add_argument(
+    "--kl-mode",
+    type=str,
+    default="forward",
+    choices=("forward", "inverse", "forward_normalized", "inverse_normalized"),
+    help="Prior/encoder KL direction and whether Gaussian means are normalized before the KL.",
+  )
   args = parser.parse_args()
 
   env_cfg = robostriker_stage2_latent_env_cfg()
@@ -48,6 +55,7 @@ def main() -> None:
     device=args.device,
     num_steps_per_env=args.num_steps_per_env,
     save_interval=args.save_interval,
+    kl_mode=args.kl_mode,
   )
   metadata = {
     "timestamp": timestamp,
@@ -58,6 +66,7 @@ def main() -> None:
     "teacher_checkpoint": args.teacher_checkpoint,
     "max_iterations": args.max_iterations,
     "num_steps_per_env": args.num_steps_per_env,
+    "kl_mode": args.kl_mode,
     "episode_length_s": env_cfg.episode_length_s,
     "decimation": env_cfg.decimation,
     "motion_dir": env_cfg.commands["motion"].motion_file,

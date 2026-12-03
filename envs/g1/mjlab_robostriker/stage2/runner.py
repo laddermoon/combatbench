@@ -44,6 +44,7 @@ class Stage2LatentDistillationRunner:
     encoder_history_length: int = 2,
     prior_history_length: int = 10,
     save_interval: int = 250,
+    kl_mode: str = "forward",
   ) -> None:
     self.env = env
     self.device = torch.device(device)
@@ -64,6 +65,10 @@ class Stage2LatentDistillationRunner:
     self.encoder_history_length = encoder_history_length
     self.prior_history_length = prior_history_length
     self.save_interval = save_interval
+    valid_kl_modes = {"forward", "inverse", "forward_normalized", "inverse_normalized"}
+    if kl_mode not in valid_kl_modes:
+      raise ValueError(f"Unknown kl_mode {kl_mode!r}; expected one of {sorted(valid_kl_modes)}")
+    self.kl_mode = kl_mode
 
     obs, _ = self.env.reset()
     self.num_envs = self.env.num_envs
@@ -131,15 +136,35 @@ class Stage2LatentDistillationRunner:
     return self.end_kl
 
   @staticmethod
-  def _kl_encoder_prior(prior_mu, prior_logvar, encoder_mu, encoder_logvar):
-    # KL(Encoder || Prior), matching upstream's non-inverse default.
+  def _gaussian_kl(mu_q, logvar_q, mu_p, logvar_p):
+    """Elementwise KL(q || p) for diagonal Gaussian distributions."""
     return 0.5 * (
-      prior_logvar
-      - encoder_logvar
-      + torch.exp(encoder_logvar) / torch.exp(prior_logvar)
-      + (encoder_mu - prior_mu) ** 2 / torch.exp(prior_logvar)
+      logvar_p
+      - logvar_q
+      + torch.exp(logvar_q) / torch.exp(logvar_p)
+      + (mu_q - mu_p) ** 2 / torch.exp(logvar_p)
       - 1.0
     )
+
+  def _kl_encoder_prior(self, prior_mu, prior_logvar, encoder_mu, encoder_logvar):
+    normalized = self.kl_mode.endswith("_normalized")
+    if normalized:
+      # First-order projected-Gaussian surrogate on the unit latent sphere.  The
+      # decoder only consumes normalized z, so both the mean direction and the
+      # tangent covariance scale as 1 / ||mu||.  Keeping raw logvars here would
+      # otherwise compare unit-sphere directions against unscaled raw-space noise.
+      eps = 1e-8
+      prior_scale = torch.linalg.vector_norm(prior_mu, dim=-1, keepdim=True).clamp_min(eps)
+      encoder_scale = torch.linalg.vector_norm(encoder_mu, dim=-1, keepdim=True).clamp_min(eps)
+      prior_mu = prior_mu / prior_scale
+      encoder_mu = encoder_mu / encoder_scale
+      prior_logvar = prior_logvar - 2.0 * torch.log(prior_scale)
+      encoder_logvar = encoder_logvar - 2.0 * torch.log(encoder_scale)
+    if self.kl_mode.startswith("inverse"):
+      # KL(Prior || Encoder), mode-seeking with respect to the encoder posterior.
+      return self._gaussian_kl(prior_mu, prior_logvar, encoder_mu, encoder_logvar)
+    # KL(Encoder || Prior), matching upstream's non-inverse default.
+    return self._gaussian_kl(encoder_mu, encoder_logvar, prior_mu, prior_logvar)
 
   def _update(self, storage: dict[str, torch.Tensor], iteration: int) -> dict[str, float]:
     kl_coef = self._anneal_kl_coef(iteration)
@@ -147,6 +172,10 @@ class Stage2LatentDistillationRunner:
     mean_behavior = 0.0
     mean_kl = 0.0
     mean_latent_reg = 0.0
+    mean_mu_cos = 0.0
+    mean_encoder_mu_norm = 0.0
+    mean_prior_mu_norm = 0.0
+    mean_prior_action_mse = 0.0
     loss_acc: torch.Tensor | float = 0.0
 
     for _ in range(self.num_learning_epochs):
@@ -173,6 +202,17 @@ class Stage2LatentDistillationRunner:
         counts += 1
         mean_behavior += float(behavior_loss.item())
         mean_kl += float(kl_loss.item())
+        with torch.no_grad():
+          mean_mu_cos += float(F.cosine_similarity(prior_mu, encoder_mu, dim=-1).mean().item())
+          mean_encoder_mu_norm += float(torch.linalg.vector_norm(encoder_mu, dim=-1).mean().item())
+          mean_prior_mu_norm += float(torch.linalg.vector_norm(prior_mu, dim=-1).mean().item())
+          deploy_prior_z = F.normalize(prior_mu, dim=-1)
+          deploy_encoder_z = F.normalize(encoder_mu, dim=-1)
+          prior_student_input = torch.cat([storage["student_obs"][t], deploy_prior_z], dim=-1)
+          encoder_student_input = torch.cat([storage["student_obs"][t], deploy_encoder_z], dim=-1)
+          prior_actions = self.policy.act_inference(prior_student_input)
+          encoder_mean_actions = self.policy.act_inference(encoder_student_input)
+          mean_prior_action_mse += float(F.mse_loss(prior_actions, encoder_mean_actions).item())
         if counts % self.gradient_length == 0:
           self.optimizer.zero_grad()
           loss_acc.backward()
@@ -185,6 +225,10 @@ class Stage2LatentDistillationRunner:
       "kl_loss": mean_kl / counts,
       "latent_reg_loss": mean_latent_reg / counts,
       "kl_coef": kl_coef,
+      "prior_encoder_mu_cos": mean_mu_cos / counts,
+      "encoder_mu_norm": mean_encoder_mu_norm / counts,
+      "prior_mu_norm": mean_prior_mu_norm / counts,
+      "prior_encoder_action_mse": mean_prior_action_mse / counts,
     }
 
   def learn(self, num_learning_iterations: int) -> None:
