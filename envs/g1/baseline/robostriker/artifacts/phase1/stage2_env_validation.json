@@ -1,0 +1,41 @@
+{
+  "all_checks_passed": true,
+  "checks": {
+    "encoder_shape_ok": true,
+    "finite_obs_ok": true,
+    "prior_shape_ok": true,
+    "student_shape_ok": true,
+    "teacher_shape_ok": true
+  },
+  "device": "cuda:0",
+  "nonfinite": {
+    "encoder": 0,
+    "policy": 0,
+    "prior": 0,
+    "teacher": 0
+  },
+  "num_envs": 8,
+  "shapes": {
+    "encoder": [
+      8,
+      2,
+      554
+    ],
+    "policy": [
+      8,
+      90
+    ],
+    "prior": [
+      8,
+      10,
+      90
+    ],
+    "teacher": [
+      8,
+      428
+    ]
+  },
+  "steps": 20,
+  "timestamp": "2026-12-03 09:03:12",
+  "wall_time_s": 2.4561604680493474
+}

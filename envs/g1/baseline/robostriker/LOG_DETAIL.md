@@ -230,3 +230,76 @@ CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
 **Conclusion:** Stage1 smoke 训练证据链已闭环：接口测试、TensorBoard 曲线、checkpoint、video 均存在。可以进入更长 Stage1 训练或开始 Stage2 latent distillation 设计/实现。
 
 **Next step:** 提交 RESULTS/artifacts。后续建议先跑更长 Stage1（例如数千 iteration）确认 tracking error持续下降，同时并行设计 Stage2 latent distillation 数据接口。
+
+## [2026-12-03 09:05] Stage2 latent distillation 初版实现与 smoke 通过；long3000 Stage1 后台运行中
+
+**Why:** 用户批准“后台跑更长 Stage1，同时开始 Stage2”。启动 long3000 时因 shell 后台化/相对路径问题意外产生两个重复训练进程；为避免两个进程争抢 GPU6 和写混杂日志，保留较早启动的 python PID `2069473`，终止较晚重复的 python PID `2070016`，并手工将 pid 文件修正为真正的 python 进程。
+
+**Long Stage1:**
+
+- command intent: `num_envs=2048, max_iterations=3000, save_interval=250, run_name=long3000`
+- active python pid: `2069473`
+- run dir: `runs/stage1/robostriker_stage1/2026-12-03_08-57-15_long3000/`
+- duplicate discarded run dir: `runs/stage1/robostriker_stage1/2026-12-03_08-57-30_long3000/`
+- 约 8 分钟时已完成 `model_250.pt`，iteration time 约 1.26s，ETA 约 1h05m。
+
+**Stage2 implementation:** 新增 MJLab 版 Stage2 latent distillation 初版：
+
+- `mjlab_robostriker/env_cfg_stage2.py`
+  - teacher obs: Stage1 reference-command observations, dim `428`
+  - student/policy obs: deployable proprioception, dim `90`
+  - encoder obs: privileged single-frame obs with history length 2, shape `(2,554)`
+  - prior obs: deployable proprioception with history length 10, shape `(10,90)`
+- `mjlab_robostriker/stage2/models.py`
+  - continuous latent `z_dim=32`
+  - VAE-style encoder/prior, upstream default non-inverse KL
+  - student input `student_obs + z`
+  - teacher MLP loaded from Stage1 checkpoint `actor_state_dict.mlp.*`
+  - teacher observation normalizer loaded from Stage1 `obs_normalizer.*` and frozen
+- `mjlab_robostriker/stage2/runner.py`
+  - on-policy distillation rollout: encoder-posterior-conditioned student acts in env
+  - behavior cloning loss to frozen teacher deterministic actions
+  - encoder/prior KL loss with warmup/annealing
+  - latent temporal regularization
+  - TensorBoard logging and checkpoint save
+- `baseline/robostriker/scripts/train_stage2.py`
+- `baseline/robostriker/scripts/validate_stage2_env.py`
+
+**Validation command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/validate_stage2_env.py --num-envs 8 --steps 20
+```
+
+**Validation result:** all passed; artifact `artifacts/phase1/stage2_env_validation.json`:
+
+- teacher `[N,428]`
+- policy `[N,90]`
+- encoder `[N,2,554]`
+- prior `[N,10,90]`
+- finite observations, no NaN/Inf.
+
+**Smoke command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/train_stage2.py \
+  --teacher-checkpoint baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_01-07-11_smoke300_contactfix/model_299.pt \
+  --smoke --device cuda:0 --run-name smoke4
+```
+
+**Smoke result:** run dir `runs/stage2/robostriker_stage2_latent/2026-12-03_09-03-40_smoke4/`; summary artifact `artifacts/phase1/stage2_smoke4_summary.json`.
+
+4-iteration smoke metrics:
+
+| iteration | behavior loss | KL loss | mean reward | mean episode length |
+|---:|---:|---:|---:|---:|
+| 0 | 0.07668 | 0.08479 | 0.313 | 6.92 |
+| 1 | 0.06006 | 0.04826 | 0.430 | 8.75 |
+| 2 | 0.04953 | 0.04199 | 0.629 | 11.37 |
+| 3 | 0.04221 | 0.07698 | 0.766 | 13.54 |
+
+**Interpretation:** smoke 只验证 distillation optimization path。behavior loss 连续下降，说明 student/encoder/prior 参数确实在被优化；mean reward/episode length 不应当作质量结论，因为 teacher 本身只是 300-iteration smoke checkpoint，远未收敛。
+
+**Caveat:** 当前 Stage2 实现是 upstream 主路径 continuous-latent 版本，不含 FSQ/VQ/ablation variants；还没有实现 Stage2 play/video inference 脚本。下一步应等待 long3000 Stage1 产出更强 teacher 后运行较长 Stage2 distillation，并补 inference/video 验收。

@@ -1,0 +1,35 @@
+{
+  "timestamp": "2026-12-03 09:05:18",
+  "run_dir": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_09-03-40_smoke4",
+  "teacher_checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_01-07-11_smoke300_contactfix/model_299.pt",
+  "num_envs": 64,
+  "iterations": 4,
+  "behavior_loss": [
+    0.07668,
+    0.06006,
+    0.04953,
+    0.04221
+  ],
+  "kl_loss": [
+    0.08479,
+    0.04826,
+    0.04199,
+    0.07698
+  ],
+  "mean_reward": [
+    0.313,
+    0.43,
+    0.629,
+    0.766
+  ],
+  "mean_episode_length": [
+    6.92,
+    8.75,
+    11.37,
+    13.54
+  ],
+  "notes": [
+    "Four-iteration smoke only verifies the full distillation optimization path; it is not a quality result.",
+    "Teacher is the intentionally weak 300-iteration Stage1 smoke checkpoint, so behavior/tracking quality is limited."
+  ]
+}

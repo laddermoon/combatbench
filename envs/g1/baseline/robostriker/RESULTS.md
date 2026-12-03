@@ -89,8 +89,32 @@ Rollout video:
 - 300 control steps / 6 simulated seconds from `model_299.pt`.
 - The robot remains upright in the sampled visualization frames and attempts boxing-like arm motion, but the video should be treated as a smoke artifact, not converged motion quality.
 
-## Known caveats before full Stage1 training
 
-1. This is only a smoke run; no convergence claim.
+## Phase1/2 transition: Stage2 latent distillation implementation smoke
+
+Status: **implementation/interface passed; optimization smoke passed; not a quality result**
+
+Artifacts:
+
+- `artifacts/phase1/stage2_env_validation.json`
+- `artifacts/phase1/stage2_smoke4_summary.json`
+- smoke run: `runs/stage2/robostriker_stage2_latent/2026-12-03_09-03-40_smoke4/`
+
+Implemented upstream main continuous-latent Stage2 path:
+
+| component | shape/value |
+|---|---:|
+| teacher observation | 428 |
+| student observation | 90 |
+| encoder observation | 2 × 554 |
+| prior observation | 10 × 90 |
+| latent | 32 |
+| action | 29 |
+
+Smoke behavior-cloning loss decreased `0.07668 -> 0.04221` over four iterations, verifying that the student/encoder/prior training path is executable. This used the weak 300-iteration Stage1 smoke teacher, so it is only an engineering smoke test and not motion-quality evidence.
+
+## Known caveats before full Stage1/Stage2 training
+
+1. Stage1 smoke is not converged; long3000 Stage1 is currently the first longer training attempt.
 2. MJLab base tracking randomization uses foot friction + encoder bias. Upstream Isaac additionally uses broader rigid-body material/default-joint-position randomization. We intentionally did not stack both yet because encoder bias and default-joint randomization can overlap.
-3. Stage2/3 are not implemented yet.
+3. Stage2 continuous-latent training path is implemented, but FSQ/VQ ablations and Stage2 inference/video export are not implemented yet.
