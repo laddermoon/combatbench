@@ -104,6 +104,12 @@ def main() -> None:
   uprightness_sum = 0.0
   min_uprightness = float("inf")
   robot = env.scene["robot"]
+  prev_z = None
+  prev_action = None
+  z_step_l2_sum = 0.0
+  z_step_cos_sum = 0.0
+  action_step_l2_sum = 0.0
+  temporal_count = 0
 
   for _ in range(args.steps):
     with torch.no_grad():
@@ -123,6 +129,13 @@ def main() -> None:
       action = policy.act_inference(torch.cat([student, z], dim=-1))
       z_mean_abs_sum += float(z.abs().mean().item())
       z_norm_sum += float(torch.linalg.vector_norm(z, dim=-1).mean().item())
+      if prev_z is not None:
+        z_step_l2_sum += float(torch.linalg.vector_norm(z - prev_z, dim=-1).mean().item())
+        z_step_cos_sum += float(F.cosine_similarity(z, prev_z, dim=-1).mean().item())
+        action_step_l2_sum += float(torch.linalg.vector_norm(action - prev_action, dim=-1).mean().item())
+        temporal_count += 1
+      prev_z = z.clone()
+      prev_action = action.clone()
 
     obs, reward, terminated, truncated, _ = env.step(action)
     reward_sum += float(reward[0].item())
@@ -161,6 +174,11 @@ def main() -> None:
     "mean_reward_per_step": reward_sum / args.steps,
     "anchor_pos_error": {"min": min_error_pos, "max": max_error_pos, "mean": mean_error_pos_sum / args.steps},
     "latent": {"mean_abs": z_mean_abs_sum / args.steps, "mean_l2_norm": z_norm_sum / args.steps},
+    "temporal": {
+      "z_step_l2_mean": z_step_l2_sum / max(temporal_count, 1),
+      "z_step_cos_mean": z_step_cos_sum / max(temporal_count, 1),
+      "action_step_l2_mean": action_step_l2_sum / max(temporal_count, 1),
+    },
     "base_height": {"min": min_base_height, "mean": base_height_sum / args.steps},
     "root_uprightness": {"min": min_uprightness, "mean": uprightness_sum / args.steps},
     "terminated_count": terminated_count,

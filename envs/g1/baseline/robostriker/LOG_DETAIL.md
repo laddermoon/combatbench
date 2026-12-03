@@ -1181,3 +1181,30 @@ encoder oracle 都不稳定，所以这些结果只能证明 iter250 low-level �
 
 - GPU0: `teacher20000_ft12000_schedprior25_forward1k_persistent`, PID `722960`
 - GPU5: `teacher20000_ft12000_schedprior50_forward1k_persistent`, PID `722961`
+
+## [2026-12-04 01:35] Scheduled sampling iter12250: 50% prior rollout stabilizes but collapses motion diversity
+
+**Why:** 评估 persistent scheduled sampling 的第一个成熟 checkpoint，验证 closed-loop distribution shift 是否是 prior-only 倒地主因。
+
+**Result across Clip001/041/046:**
+
+| run/case | reward | anchor err | base height | uprightness | min upright | terminations |
+|---|---:|---:|---:|---:|---:|---:|
+| sched25 prior_noterm | -8.91 | 1.780 | 0.283 | 0.217 | -0.601 | 0 |
+| sched25 encoder_noterm | 41.74 | 0.127 | 0.744 | 0.994 | 0.942 | 0 |
+| sched50 prior_noterm | **21.65** | **0.620** | **0.784** | **0.994** | **0.962** | 0 |
+| sched50 prior_normalterm | 29.90 | 0.318 | 0.784 | 0.994 | 0.971 | 1.33/clip |
+| sched50 encoder_noterm | 41.73 | 0.144 | 0.741 | 0.997 | 0.984 | 0 |
+
+对比 iter12000 baseline prior_noterm：reward `-105.98`、uprightness `0.317`、min upright `-0.932`。因此 **50% prior scheduled sampling 确实显著修复物理稳定性**，强证据支持 closed-loop distribution shift 是主要失败机制；25% 不够。
+
+**Critical caveat:** 视觉上 sched50 prior 不再倒地，但基本变成保守站立/轻微摆动，并不跟踪 Clip41 的动态动作。Temporal diagnostic on Clip41:
+
+| mode | z step L2 | z step cosine | action step L2 | anchor err |
+|---|---:|---:|---:|---:|
+| prior-mean | 0.00471 | 0.99995 | 0.151 | 0.458 |
+| encoder oracle | 0.44328 | 0.89993 | 1.013 | 0.144 |
+
+也就是说，稳定性部分来自 **prior temporal collapse / over-smoothing**：latent 几乎不变，action 变化远小于 encoder oracle。它不是完整的 motion-tracking prior，但可能是一个比“倒地 prior”更好的 Stage3 零残差初始化（安全站立 attractor）。后续必须同时优化 stability 和 motion diversity/responsiveness，不能只追求不倒。
+
+**Current action:** sched25/sched50 1000-iteration fine-tune 继续跑到 13000，之后用同一验收脚本比较 final checkpoint，判断 longer training 能否在保持 upright 的同时恢复更多动态动作。

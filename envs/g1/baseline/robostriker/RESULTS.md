@@ -288,6 +288,23 @@ Visual result: policy remains upright for the full episode and now follows Clip4
 
 
 
+
+## Stage2 scheduled-sampling first result
+
+Status: **major stability improvement, but prior motion collapse**
+
+Persistent per-env scheduled sampling was tested from mature upstream `model_12000.pt`. At iteration 12250:
+
+| run/case | reward | anchor err | base height | uprightness | min upright |
+|---|---:|---:|---:|---:|---:|
+| sched25 prior_noterm | -8.91 | 1.780 | 0.283 | 0.217 | -0.601 |
+| sched50 prior_noterm | **21.65** | **0.620** | **0.784** | **0.994** | **0.962** |
+| sched50 encoder_noterm | 41.73 | 0.144 | 0.741 | 0.997 | 0.984 |
+
+Compared with the iter12000 baseline prior (`reward -105.98`, uprightness `0.317`, min upright `-0.932`), 50% prior rollout training dramatically improves closed-loop physical stability. This is strong evidence that distribution shift was a major failure mechanism.
+
+However, the stabilized prior is nearly frozen temporally: on Clip41, prior z step cosine is `0.99995` and action step L2 is `0.151`, versus encoder oracle `0.89993` and `1.013`. The robot mostly stands/leans conservatively instead of tracking dynamic motion. Thus this is not yet a good motion-tracking prior, but it may be a much safer zero-residual initialization for Stage3 than a falling prior.
+
 ## Stage2 KL-only fine-tune result
 
 Status: **negative; pivoting to scheduled sampling**

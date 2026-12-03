@@ -1,0 +1,38 @@
+{
+  "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-59-55_teacher20000_ft12000_schedprior50_forward1k_persistent/model_12250.pt",
+  "latent_mode": "encoder",
+  "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz",
+  "disable_tracking_terminations": true,
+  "video_path": "/tmp/sched50_encoder_temporal/stage2_rollout.mp4",
+  "steps": 500,
+  "sim_time_s": 10.0,
+  "frames_written": 501,
+  "fps": 50,
+  "reward_sum": 39.47399781644344,
+  "mean_reward_per_step": 0.07894799563288689,
+  "anchor_pos_error": {
+    "min": 0.0027449559420347214,
+    "max": 0.27942249178886414,
+    "mean": 0.14421671913471074
+  },
+  "latent": {
+    "mean_abs": 0.12473681819438934,
+    "mean_l2_norm": 0.999999984741211
+  },
+  "temporal": {
+    "z_step_l2_mean": 0.4432825183641457,
+    "z_step_cos_mean": 0.8999263344403499,
+    "action_step_l2_mean": 1.0129699788554636
+  },
+  "base_height": {
+    "min": 0.6374557018280029,
+    "mean": 0.740033982872963
+  },
+  "root_uprightness": {
+    "min": 0.983984649181366,
+    "mean": 0.9957765303850173
+  },
+  "terminated_count": 0,
+  "truncated_count": 0,
+  "wall_time_s": 15.645994258113205
+}
