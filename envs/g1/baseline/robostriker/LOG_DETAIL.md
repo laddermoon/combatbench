@@ -338,3 +338,29 @@ CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
 - montage 目视检查：机器人保持站立并产生连续上肢/躯干动作；由于这是 4-iteration student + 300-iteration weak teacher，动作质量不代表最终能力。
 
 **Conclusion:** Stage2 工程闭环已打通：env interface、distillation training、checkpoint save/load、prior-conditioned inference、video artifact。后续必须用 long3000 或更长 Stage1 teacher 重新跑较长 distillation，才能讨论真实 tracking/combat 质量。
+
+## [2026-12-03 09:55] long3000 Stage1 完成并生成最终 rollout 视频
+
+**Result:** long3000 已完成，最终 checkpoint `model_2999.pt`。训练约 55 分钟，3000/3000 iterations。
+
+关键 TensorBoard first->last：
+
+- mean reward `-0.4917 -> 23.52`
+- mean episode length `7.12 -> 464.8` control steps（上限 500）
+- body pos error `1.4807 initial anomaly -> 0.0651`
+- body rot error `0.6036 -> 0.2596`
+- body lin vel error `1.292 -> 0.677`
+- body ang vel error `7.849 -> 2.774`
+- joint pos error `1.932 -> 0.899`
+- ee_body_pos termination `260.1 -> 0.2917`
+- anchor pos error `0.0684 -> 0.6575`（训练指标仍存在异常/需分析； deterministic rollout 中明显更低）
+
+最终 300-step deterministic rollout：
+
+- artifacts: `artifacts/phase1/long3000_rollout/stage1_rollout.mp4`, montage, result json
+- no termination/truncation
+- reward sum `26.424`, mean reward/step `0.0881`
+- anchor pos error mean `0.1839m`, max `0.3641m`
+- montage 目视：机器人稳定站立，连续做出 boxing guard/punch 动作，明显优于 smoke300。
+
+**Interpretation:** long3000 已具备作为 Stage2 teacher 的初步质量；但是训练聚合的 anchor x-y error 偏高，可能反映 reference root translation tracking 仍弱或指标/训练分布影响。下一步用该 teacher 做 Stage2 较长 distillation，同时保存这一问题作为后续 ablation 重点。

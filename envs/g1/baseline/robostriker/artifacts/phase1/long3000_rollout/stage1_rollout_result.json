@@ -1,0 +1,18 @@
+{
+  "checkpoint": "baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_08-57-15_long3000/model_2999.pt",
+  "video_path": "baseline/robostriker/artifacts/phase1/long3000_rollout/stage1_rollout.mp4",
+  "steps": 300,
+  "sim_time_s": 6.0,
+  "frames_written": 301,
+  "fps": 50,
+  "reward_sum": 26.42401298880577,
+  "mean_reward_per_step": 0.08808004329601923,
+  "anchor_pos_error": {
+    "min": 0.003072051564231515,
+    "max": 0.3640937805175781,
+    "mean": 0.183935811194436
+  },
+  "terminated_count": 0,
+  "truncated_count": 0,
+  "wall_time_s": 6.367751294979826
+}

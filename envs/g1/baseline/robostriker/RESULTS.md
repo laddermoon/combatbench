@@ -113,6 +113,37 @@ Implemented upstream main continuous-latent Stage2 path:
 
 Smoke behavior-cloning loss decreased `0.07668 -> 0.04221` over four iterations, verifying that the student/encoder/prior training path is executable. A 60-step `prior-mean` rollout completed without termination and produced `artifacts/phase1/stage2_smoke_rollout/stage2_rollout.mp4`; the montage shows an upright robot with continuous motion. This used the weak 300-iteration Stage1 smoke teacher and a 4-iteration student, so it is only an engineering smoke test and not motion-quality evidence.
 
+
+## Phase1: 3000-iteration long Stage1 training
+
+Status: **completed; strong early teacher; not fully converged**
+
+Run directory:
+
+- `runs/stage1/robostriker_stage1/2026-12-03_08-57-15_long3000/`
+
+Artifacts:
+
+- `artifacts/phase1/long3000_tensorboard_summary.json`
+- `artifacts/phase1/long3000_rollout/stage1_rollout.mp4`
+- `artifacts/phase1/long3000_rollout/stage1_rollout_montage.png`
+- `artifacts/phase1/long3000_rollout/stage1_rollout_result.json`
+
+Key metrics first → final:
+
+| metric | first | final |
+|---|---:|---:|
+| mean reward | -0.4917 | 23.52 |
+| mean episode length | 7.12 | 464.8 / 500 |
+| body pos error | 1.4807 initial anomaly | 0.0651 m |
+| body rot error | 0.6036 | 0.2596 rad |
+| body lin vel error | 1.292 | 0.677 m/s |
+| body ang vel error | 7.849 | 2.774 rad/s |
+| joint pos error | 1.932 | 0.899 rad |
+| ee_body_pos termination | 260.1 | 0.2917 |
+
+A 300-step deterministic rollout from `model_2999.pt` had no termination, mean anchor position error `0.1839 m`, and the montage shows stable upright boxing guard/punch motion. This checkpoint is suitable as the first real Stage2 teacher, though root/anchor horizontal tracking still deserves further analysis because the aggregate training anchor-position error remains high.
+
 ## Known caveats before full Stage1/Stage2 training
 
 1. Stage1 smoke is not converged; long3000 Stage1 is currently the first longer training attempt.
