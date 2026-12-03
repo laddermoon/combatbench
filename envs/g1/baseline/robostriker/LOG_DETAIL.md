@@ -1068,3 +1068,31 @@ launch PID: `639842`
 3. tracking terminations disabled 的 10s 物理稳定性；
 4. 多 clip/多 seed 平均；
 5. `prior_encoder_action_mse`、`prior_encoder_mu_cos` 是否真正改善。
+
+## [2026-12-04 00:38] Add Stage2 ablation acceptance evaluator
+
+**Why:** KL ablation 不能只看训练 behavior loss；需要统一比较 deployable prior 与 encoder oracle 的闭环物理稳定性。新增可重复评估脚本，避免手工拼接多条 rollout 命令。
+
+**Changes:**
+
+- `rollout_stage2_video.py` 结果新增：
+  - `base_height.min/mean`
+  - `root_uprightness.min/mean`
+- 新增 `scripts/evaluate_stage2_prior_ablation.py`：
+  - 默认评估 `kangning-001`, `kangning-041`, `kangning-046`
+  - 每条 clip 跑三种 case：
+    1. `prior_noterm`: prior-mean + disable tracking terminations，检查物理稳定性
+    2. `prior_normalterm`: prior-mean + normal terminations，检查 deployable tracking/reset
+    3. `encoder_noterm`: encoder oracle + disable tracking terminations，作为 upper bound/decoder 对照
+  - 聚合 reward、anchor error、base height、uprightness、termination count 到 `stage2_prior_ablation_summary.json`
+
+**Validation:** 用现有 `model_12000.pt` 跑 20-step smoke，结果字段正常输出且 finite。
+
+**Early training confirmation:** 两个 ablation 都已实际进入训练。iteration ~140-160 时：
+
+| mode | behavior | prior/enc cosine | prior/enc action MSE | encoder mu norm | prior mu norm |
+|---|---:|---:|---:|---:|---:|
+| inverse | 0.0918 | 0.9718 | 0.00823 | 9.52 | 9.24 |
+| forward_normalized | 0.0856 | 0.9894 | 0.00572 | 29.75 | 24.63 |
+
+这些只是 encoder-conditioned training distribution 上的 early signal，不能替代闭环部署验收。

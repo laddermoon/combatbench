@@ -12,6 +12,7 @@ import torch
 import torch.nn.functional as F
 
 from mjlab.envs import ManagerBasedRlEnv
+from mjlab.utils.lab_api.math import quat_apply
 from mjlab_robostriker.env_cfg_stage2 import robostriker_stage2_latent_env_cfg
 from mjlab_robostriker.stage2.models import StudentTeacherStage2Latent, UpdatingEmpiricalNormalization
 
@@ -98,6 +99,11 @@ def main() -> None:
   cmd = env.command_manager.get_term("motion")
   z_mean_abs_sum = 0.0
   z_norm_sum = 0.0
+  base_height_sum = 0.0
+  min_base_height = float("inf")
+  uprightness_sum = 0.0
+  min_uprightness = float("inf")
+  robot = env.scene["robot"]
 
   for _ in range(args.steps):
     with torch.no_grad():
@@ -124,6 +130,14 @@ def main() -> None:
     min_error_pos = min(min_error_pos, error_pos)
     max_error_pos = max(max_error_pos, error_pos)
     mean_error_pos_sum += error_pos
+    base_height = float(robot.data.root_link_pos_w[0, 2].item())
+    base_height_sum += base_height
+    min_base_height = min(min_base_height, base_height)
+    unit_z = torch.tensor([[0.0, 0.0, 1.0]], device=robot.data.root_link_quat_w.device)
+    root_up = quat_apply(robot.data.root_link_quat_w[0:1], unit_z)[0, 2]
+    uprightness = float(root_up.item())
+    uprightness_sum += uprightness
+    min_uprightness = min(min_uprightness, uprightness)
     terminated_count += int(bool(terminated[0].item()))
     truncated_count += int(bool(truncated[0].item()))
     frame = env.render()
@@ -147,6 +161,8 @@ def main() -> None:
     "mean_reward_per_step": reward_sum / args.steps,
     "anchor_pos_error": {"min": min_error_pos, "max": max_error_pos, "mean": mean_error_pos_sum / args.steps},
     "latent": {"mean_abs": z_mean_abs_sum / args.steps, "mean_l2_norm": z_norm_sum / args.steps},
+    "base_height": {"min": min_base_height, "mean": base_height_sum / args.steps},
+    "root_uprightness": {"min": min_uprightness, "mean": uprightness_sum / args.steps},
     "terminated_count": terminated_count,
     "truncated_count": truncated_count,
     "wall_time_s": elapsed,
