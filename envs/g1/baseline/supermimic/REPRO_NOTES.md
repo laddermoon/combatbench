@@ -86,8 +86,34 @@ asset-zoo G1 关节无 damping/armature/frictionloss（vendored RoboJuDo-Plus XM
   `SM_OBS_PROBE={zeroed,clamped,upstream_order,upstream_order_zeroed}`、
   `SM_PROPrio97={0,1}`、`SM_ENV={cb,upstream}`。
 
+## 全集稳定化进展（关键：不是 WM 不熟，是优化增益）
+
+- **easy8 cb env + 97 obs 完赛**：iter 1500 eval **8/8 success、completion 1.0**——
+  用户目标配置端到端收敛，端口正确性确认。
+- **`--wm-only-iters 300`（全 86，cuda:2→cuda:0 两轮）**：WM 预热期 wml 正常收敛
+  到 0.13，但 joint 阶段仍在 ~110 iter 后发散（crit 2.3e6）——**WM 成熟度不是主因**。
+- **`--learning-rate 5e-5`（全 86，600 iter）**：全程有界（vmax ≤17 vs cap 10；
+  critic_loss 峰值 ~3600 vs 之前 1e8+）——**发散是优化增益过大，降 LR 可压住**。
+  但 `--iterations 600` 的 cosine 日程把 LR 衰减到 ~1.5e-6，eval 未及启动（6.7%）。
+  **修正**：`--iterations 3000` 下 lr5e-5 仍在 ~iter 181-241 发散（crit 1.4e5）——
+  降 LR 只推迟不根治；之前"有界"是日程提前衰减的假阳性。lr1e-4 反复 OOM 未出数。
+- **`--horizon 16`（全 86，canonical）**：iter ~300 前完全健康（vmax≤4、surv→0.77），
+  之后 critic 缓升但未爆炸（750 iter vmax~5-7、crit 3-7）——**h16 能防住灾难性爆炸
+  （想象 qd 在 t~16-20 才起爆，16 步窗口截在爆前）**。但陷入退化均衡：surv→0.84
+  （能活）而 realr→~0、eval@500 仍 0.035/0成功、wml 0.28→0.58 反升——防爆≠会学。
+- **课程 warm-start（`SM_INIT_FROM`，全 86 + easy8 ckpt 仅权重）——收敛路径打通**：
+  - iter 0 eval 即 **74/86 success、completion 91.3%**（easy8 知识大幅迁移）；
+  - iter 250 全程健康：crit~0.7、vmax~8.6、surv→0.996、wml 0.96→**0.037**（单调降、
+    史上最低）、realr 0.064 **持续爬升**（冷启动峰值~0.03 后崩溃）。
+  - 机制：已会跟踪的 actor 使动作分布保持在 WM 有效域内 → 想象链不外推 →
+    反馈回路不点燃。发散本质是冷启动下 actor-BPTT-WM 的鸡生蛋不稳定性，
+    需要一个"已在分布内"的策略来打破，调参（lr/horizon/warmup）都只是绕路。
+  - 实现：`scripts/train_tracking.py` 加 `SM_INIT_FROM=<last.pt>` 环境变量，
+    bootstrap 后仅载 world/actor/critic+optimizer 权重（--resume 的 clips
+    一致性检查不适用于跨 library 课程；lr 每 iter 日程重写故 opt state 安全）。
+
 ## 下一步候选（全集稳定化）
 
-- `--wm-only-iters` 加长 WM 预热 / `--learning-rate 1e-4` / `--horizon 16`。
-- clip 难度课程：先 easy 子集收敛后 `--resume` 扩全集。
+- warm-start run（/tmp/sm_f86_ws，cuda:0）长跑确认 eval 收敛至高位。
+- 若中途仍退化：warm-start + h16 组合，或分段扩集（8→20→86）。
 - cb env 关节阻尼对齐（偏离"用 g1 既定环境"约束，需用户确认）。
