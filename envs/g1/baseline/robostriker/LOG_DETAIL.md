@@ -1172,3 +1172,12 @@ encoder oracle 都不稳定，所以这些结果只能证明 iter250 low-level �
 
 - GPU0: `teacher20000_ft12000_schedprior25_forward1k`, seed73, prior rollout fraction 0.25
 - GPU5: `teacher20000_ft12000_schedprior50_forward1k`, seed74, prior rollout fraction 0.50
+
+## [2026-12-04 01:28] Correct scheduled sampling mask to persistent env assignment
+
+**Why:** 初版 `prior_rollout_fraction` 在每个 control step 重新采样 latent source。这样会在同一条 trajectory 内随机切换 encoder/prior latent，引入 deployment 中不存在的人造 switching distribution，不能干净模拟 prior-only closed loop。
+
+**Action:** 改为每个 rollout batch 采样一次 persistent per-env mask：一部分 env 整个 rollout batch 用 prior latent，其余用 encoder latent。停止刚启动的 per-step switching runs 并重新启动：
+
+- GPU0: `teacher20000_ft12000_schedprior25_forward1k_persistent`, PID `722960`
+- GPU5: `teacher20000_ft12000_schedprior50_forward1k_persistent`, PID `722961`

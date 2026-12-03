@@ -271,15 +271,17 @@ class Stage2LatentDistillationRunner:
         ),
         "teacher_actions": torch.zeros(self.num_steps_per_env, self.num_envs, self.num_actions, device=self.device),
       }
+      prior_rollout_mask = None
+      if self.prior_rollout_fraction > 0.0:
+        prior_rollout_mask = torch.rand(self.num_envs, device=self.device) < self.prior_rollout_fraction
       with torch.inference_mode():
         for t in range(self.num_steps_per_env):
           encoder_z, _, _ = self.policy.encode(encoder_obs[:, -1])
           rollout_z = encoder_z
-          if self.prior_rollout_fraction > 0.0:
+          if prior_rollout_mask is not None:
             prior_z, _, _ = self.policy.prior_encode(prior_obs)
             prior_z = F.normalize(prior_z, dim=-1)
-            use_prior = torch.rand(self.num_envs, device=self.device) < self.prior_rollout_fraction
-            rollout_z = torch.where(use_prior.unsqueeze(-1), prior_z, encoder_z)
+            rollout_z = torch.where(prior_rollout_mask.unsqueeze(-1), prior_z, encoder_z)
           actions = self.policy.act(torch.cat([student_obs, rollout_z], dim=-1)).detach()
           teacher_actions = self.policy.evaluate(teacher_obs).detach()
           storage["student_obs"][t].copy_(student_obs)
