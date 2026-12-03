@@ -446,3 +446,27 @@ nohup /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
 - sample montage 目视正常：机器人姿态清晰，mirror clip 也能渲染
 
 **Git rule:** `.gitignore` 明确排除 `motions_mjcf/`, `videos/`, `validation/`, `cache/`；数据资产不进 git。技术资产脚本和 README 进 git。
+
+## [2026-12-03 13:00] formal30k iter9500 中间 checkpoint rollout 视频
+
+**Why:** 用户要求用最新 Stage1 checkpoint 跑视频，检查正式续训中间态效果。当前最新 checkpoint 为 `model_9500.pt`。
+
+**Command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=4 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_stage1_video.py \
+  --checkpoint baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_10-52-18_formal30k_resume3000/model_9500.pt \
+  --steps 300 --device cuda:0 \
+  --out baseline/robostriker/artifacts/phase1/formal30k_iter9500_rollout
+```
+
+**Result:**
+
+- video: `artifacts/phase1/formal30k_iter9500_rollout/stage1_rollout.mp4`
+- montage: `artifacts/phase1/formal30k_iter9500_rollout/stage1_rollout_montage.png`
+- 300 steps / 6s / fps50
+- no termination/truncation
+- reward sum `27.176`, mean reward/step `0.0906`
+- anchor pos error mean `0.1843m`, max `0.3346m`
+- montage 目视：机器人稳定站立，保持 boxing guard 并做出连续出拳动作。
