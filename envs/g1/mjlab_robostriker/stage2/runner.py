@@ -45,6 +45,7 @@ class Stage2LatentDistillationRunner:
     prior_history_length: int = 10,
     save_interval: int = 250,
     kl_mode: str = "forward",
+    init_from: str | None = None,
   ) -> None:
     self.env = env
     self.device = torch.device(device)
@@ -112,9 +113,21 @@ class Stage2LatentDistillationRunner:
     self.teacher_obs_normalizer.load_state_dict(norm_sd)
     self.teacher_obs_normalizer.eval()
     self.teacher_checkpoint = teacher_checkpoint
+    self.init_from = init_from
+
+    self.current_learning_iteration = 0
+    if init_from is not None:
+      init_ckpt = torch.load(init_from, map_location="cpu", weights_only=False)
+      self.policy.load_state_dict(init_ckpt["model_state_dict"])
+      self.obs_normalizer.load_state_dict(init_ckpt["obs_norm_state_dict"])
+      self.encoder_obs_normalizer.load_state_dict(init_ckpt["encoder_obs_norm_state_dict"])
+      self.prior_obs_normalizer.load_state_dict(init_ckpt["prior_obs_norm_state_dict"])
+      self.current_learning_iteration = int(init_ckpt.get("iter", 0))
+      for param in self.policy.teacher.parameters():
+        param.requires_grad_(False)
+      self.policy.teacher.eval()
 
     self.writer = SummaryWriter(log_dir=str(self.log_dir), flush_secs=10)
-    self.current_learning_iteration = 0
     self.tot_timesteps = 0
     self.tot_time = 0.0
 

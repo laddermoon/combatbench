@@ -289,16 +289,26 @@ Visual result: policy remains upright for the full episode and now follows Clip4
 
 ## Stage2 KL objective ablations in progress
 
-Status: **running**
+Status: **running; pivoted to fine-tuning from mature iter12000**
 
-Two 3000-iteration ablations were launched from the Stage1 `model_20000.pt` teacher:
+Initial scratch ablations (`teacher20000_abl_inversekl3k`, `teacher20000_abl_normkl3k`) were stopped after an important control result: at iteration 250–500, even the **encoder oracle** is not physically stable in no-termination rollout. Therefore early scratch checkpoints cannot isolate prior-objective effects.
+
+Key control measurements across Clip001/041/046:
+
+| checkpoint/case | reward | anchor err | base height | uprightness | min upright |
+|---|---:|---:|---:|---:|---:|
+| upstream iter500 encoder_noterm | 15.59 | 0.772 | 0.621 | 0.758 | -0.525 |
+| upstream iter12000 encoder_noterm | **41.86** | **0.144** | **0.744** | **0.996** | **0.973** |
+| upstream iter12000 prior_noterm | -105.98 | 1.890 | 0.355 | 0.317 | -0.932 |
+
+Thus iter12000 is a suitable mature starting point: encoder/decoder is stable, while prior-only still falls. The active ablations are now 1000-iteration fine-tunes initialized from upstream `model_12000.pt`:
 
 | run | GPU | mode | purpose |
 |---|---:|---|---|
-| `teacher20000_abl_inversekl3k` | 0 | `inverse` | test mode-seeking `KL(Prior || Encoder)` |
-| `teacher20000_abl_normkl3k` | 5 | `forward_normalized` | test KL in projected normalized-latent space rather than raw unnormalized latent space |
+| `teacher20000_finetune12000_inversekl1k` | 0 | `inverse` | test mode-seeking `KL(Prior || Encoder)` |
+| `teacher20000_finetune12000_normkl1k` | 5 | `forward_normalized` | test projected normalized-latent KL |
 
-Both use `512` envs and otherwise keep the upstream Stage2 hyperparameters fixed. These are deliberately small ablations, not final low-level training runs. Acceptance must be based on deployable prior-mean rollout and no-termination physical stability, not encoder-conditioned training reward.
+Both use `512` envs and otherwise keep the upstream Stage2 hyperparameters fixed. Acceptance must be based on deployable prior-mean rollout and no-termination physical stability, not encoder-conditioned training reward.
 
 ## Stage2 prior-only closed-loop investigation
 

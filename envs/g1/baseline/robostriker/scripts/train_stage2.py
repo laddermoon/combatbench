@@ -23,6 +23,11 @@ def main() -> None:
   parser.add_argument("--run-name", type=str, default="")
   parser.add_argument("--save-interval", type=int, default=250)
   parser.add_argument("--num-steps-per-env", type=int, default=24)
+  parser.add_argument("--init-from", type=str, default="", help="Optional Stage2 checkpoint used to initialize student/encoder/prior and normalizers.")
+  parser.add_argument("--start-kl", type=float, default=0.01)
+  parser.add_argument("--end-kl", type=float, default=0.001)
+  parser.add_argument("--warmup-iters", type=int, default=3000)
+  parser.add_argument("--anneal-iters", type=int, default=6000)
   parser.add_argument(
     "--log-root",
     type=str,
@@ -56,6 +61,11 @@ def main() -> None:
     num_steps_per_env=args.num_steps_per_env,
     save_interval=args.save_interval,
     kl_mode=args.kl_mode,
+    start_kl=args.start_kl,
+    end_kl=args.end_kl,
+    warmup_iters=args.warmup_iters,
+    anneal_iters=args.anneal_iters,
+    init_from=args.init_from or None,
   )
   metadata = {
     "timestamp": timestamp,
@@ -67,6 +77,13 @@ def main() -> None:
     "max_iterations": args.max_iterations,
     "num_steps_per_env": args.num_steps_per_env,
     "kl_mode": args.kl_mode,
+    "init_from": args.init_from,
+    "kl_schedule": {
+      "start_kl": args.start_kl,
+      "end_kl": args.end_kl,
+      "warmup_iters": args.warmup_iters,
+      "anneal_iters": args.anneal_iters,
+    },
     "episode_length_s": env_cfg.episode_length_s,
     "decimation": env_cfg.decimation,
     "motion_dir": env_cfg.commands["motion"].motion_file,

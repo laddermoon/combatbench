@@ -1096,3 +1096,44 @@ launch PID: `639842`
 | forward_normalized | 0.0856 | 0.9894 | 0.00572 | 29.75 | 24.63 |
 
 这些只是 encoder-conditioned training distribution 上的 early signal，不能替代闭环部署验收。
+
+## [2026-12-04 01:05] Pivot KL ablation to fine-tuning from mature iter12000 low-level
+
+**Why:** iter250 scratch ablation evaluation revealed an important confound：encoder oracle itself still falls in no-termination rollout. 因此 iter250 的 prior-vs-encoder 对比不能隔离 prior objective。upstream formal iter500 也显示同样问题；encoder 要到更晚（至少 iter12000）才稳定。继续从 scratch 跑 3000 iter 既慢又不能快速回答核心问题，所以改用 mature `model_12000.pt` 初始化做 1000-iteration fine-tune ablation。
+
+**iter250 scratch ablation result:**
+
+| run/case | reward | anchor err | base height | uprightness | min upright |
+|---|---:|---:|---:|---:|---:|
+| inverse prior_noterm | -14.80 | 3.881 | 0.492 | 0.502 | -0.997 |
+| inverse encoder_noterm | -8.79 | 1.411 | 0.520 | 0.492 | -0.764 |
+| normkl prior_noterm | -24.40 | 1.921 | 0.225 | 0.228 | -0.620 |
+| normkl encoder_noterm | -5.13 | 0.935 | 0.557 | 0.726 | -0.425 |
+
+encoder oracle 都不稳定，所以这些结果只能证明 iter250 low-level 尚未成熟，不能证明某个 KL variant 的 prior 更差/更好。
+
+**upstream formal iter500 control:**
+
+| case | reward | anchor err | base height | uprightness | min upright |
+|---|---:|---:|---:|---:|---:|
+| prior_noterm | -3.51 | 1.273 | 0.234 | 0.114 | -0.477 |
+| encoder_noterm | 15.59 | 0.772 | 0.621 | 0.758 | -0.525 |
+
+这进一步确认 early-stage encoder oracle 也不可靠。
+
+**upstream formal iter12000 control:**
+
+| case | reward | anchor err | base height | uprightness | min upright | terminations |
+|---|---:|---:|---:|---:|---:|---:|
+| prior_noterm | -105.98 | 1.890 | 0.355 | 0.317 | -0.932 | 0 |
+| prior_normalterm | 29.72 | 0.286 | 0.773 | 0.972 | 0.641 | 3.67/clip |
+| encoder_noterm | 41.86 | 0.144 | 0.744 | 0.996 | 0.973 | 0 |
+
+这说明 iter12000 是更合适的 fine-tune 起点：encoder/decoder primitive 已稳定，但 prior-only 明显倒地。
+
+**Action:** 停止 scratch inverse/norm ablation（保留 iter250/500 checkpoints 和评估结果），新增 `--init-from` 支持后启动：
+
+- GPU0: `teacher20000_finetune12000_inversekl1k`, seed63, `kl-mode inverse`, init `model_12000.pt`
+- GPU5: `teacher20000_finetune12000_normkl1k`, seed64, `kl-mode forward_normalized`, init `model_12000.pt`
+
+两者均训练 1000 iterations（tensorboard iteration 12000→13000），num_envs512，其余超参不变。upstream formal40k 继续作为 forward/raw-KL control。
