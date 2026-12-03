@@ -895,3 +895,38 @@ CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
 - reward sum `42.220 -> 44.1295`
 - anchor pos error mean `0.1163m -> 0.0529m`
 - 目视上 policy 与 reference 的节奏更接近，转体、抬膝、重心转移和出拳时机更一致；下肢幅度仍略保守，但已经显著好于 iter9500。
+
+## [2026-12-03 16:45] 启动 Stage2 teacher20000_formal40k 长训
+
+**Why:** 用户要求在 Stage1 `model_20000.pt` 基础上找空闲 GPU 启动 Stage2，同时不中断 Stage1 formal30k。GPU7 空闲，因此用 GPU7 启动 upstream 规模的 40000-iteration Stage2 latent distillation。该 run 使用强 intermediate teacher，可作为正式低层候选；但最终 Stage1-30000 完成后，仍可决定是否再用最终 teacher 重训/续训对照。
+
+**Launch command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
+nohup /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
+  /data1/mono/things/combatbench/envs/g1/baseline/robostriker/scripts/train_stage2.py \
+  --teacher-checkpoint /data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_10-52-18_formal30k_resume3000/model_20000.pt \
+  --num-envs 1024 --max-iterations 40000 --save-interval 500 \
+  --run-name teacher20000_formal40k --device cuda:0 --seed 43 \
+  > /data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2_teacher20000_formal40k_launch.log 2>&1 < /dev/null &
+```
+
+**Process/run info:**
+
+- GPU: 7
+- Python PID: `3881144`
+- pid file: `runs/stage2_teacher20000_formal40k.pid`
+- run dir: `runs/stage2/robostriker_stage2_latent/2026-12-03_16-40-25_teacher20000_formal40k/`
+- launch log: `runs/stage2_teacher20000_formal40k_launch.log`
+
+**Early health at iter84:**
+
+- behavior loss `0.42321@iter0 -> 0.08362@iter84`
+- rollout reward `0.295@iter0 -> 25.367@iter84`
+- rollout episode length `6.45@iter0 -> 415.04@iter84`
+- throughput `~19k env steps/s`
+
+说明 teacher20000 明显强于 teacher3000，Stage2 初始 distillation 学习速度更快；但 rollout reward/length 仍是 encoder-posterior-conditioned student 指标，不等价于 prior/decoder 部署质量。
+
+**Stage1 status:** Stage1 formal30k 继续在 GPU6 跑，未受 Stage2 启动影响。
