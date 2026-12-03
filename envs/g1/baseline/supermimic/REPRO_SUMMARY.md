@@ -132,7 +132,32 @@ amp none / lr 2e-4）。
   `sm_kinematics.robot_metadata`；`load_actor` 侧也需 `CbMotionActor`
   （patches.py 已处理）使 103 维 `observation_scale` buffer 形状匹配。
 
-## 四、遗留问题
+## 四、AMASS 数据集验证（amass_core_v1，344 clips）
+
+同一管线直接复用到 AMASS 数据（`baseline/data/amass/motions_mjcf/amass_core_v1`，
+172 正 + 172 镜像，`mjlab_motion_npz_v1` schema，30→50fps 重采样）：
+
+1. `data_prep.py --source <amass_dir> --output data/motions/amass_core_v1` 生成 manifest。
+2. 冷启动 easy8 子集（512 envs）**发散**——再次印证冷启动是掷骰子。
+3. **跨数据集 warm-start**：`SM_INIT_FROM=<boxing full86 last.pt>` 直接在全量 344 clips
+   上续训。iter 0 eval 即 **163/344 (47%)**——tracking 先验跨数据集迁移成立。
+4. iter ~2000 时触发 `MuJoCo Warp collision/constraint capacity exceeded`
+   （nconmax=35 被爬/躺类动作打爆）→ `sm_port/env_cfg.py` 提为
+   `nconmax=128 / njmax=600`，从 iter-1900 ckpt 二次 warm-start 续训。
+
+**最终结果（runs/amass_full344/，共 ~5000 iter 含续训）**：
+
+| eval | success | completion |
+|---|---|---|
+| @0（纯 boxing→amass 迁移） | 163/344 | 62.7% |
+| @1500 | 331/344 | 98.3% |
+| @2750（最佳） | **334/344** | 98.9% |
+| @3000（终局） | 331/344 | 98.0% |
+
+失败 13 条集中在：spinning back kick、run+turn≥90°、run-to-jump、super fast
+advance、个别 CMU 动作——均为高度动态/接触极端的 clip，属数据难度上限而非端口缺陷。
+
+## 五、遗留问题
 
 - **kangning-046**：终局 96.6% 处 height_failure（最动态的 clip 之一，
   root_pos_err 0.265 偏高）。中期 eval 曾过线，属边界 clip；可通过

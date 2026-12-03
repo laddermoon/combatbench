@@ -65,4 +65,9 @@ def make_g1_env_cfg(config) -> ManagerBasedRlEnvCfg:
   # The push_robot interval event is a task disturbance, not part of the
   # simulation environment; the reproduction runs without it.
   cfg.events.pop("push_robot", None)
+  # Contact-heavy motions (AMASS crawl/lie/crouch, boxing clinches) exceed the
+  # tracking template's nconmax=35; upstream SuperMimic allocates 128 for the
+  # same reason. njmax gets matching headroom. Capacity only — physics unchanged.
+  cfg.sim.nconmax = 128
+  cfg.sim.njmax = 600
   return cfg
