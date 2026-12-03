@@ -1,0 +1,23 @@
+{
+  "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_09-03-40_smoke4/model_3.pt",
+  "latent_mode": "prior-mean",
+  "video_path": "baseline/robostriker/artifacts/phase1/stage2_smoke_rollout/stage2_rollout.mp4",
+  "steps": 60,
+  "sim_time_s": 1.2,
+  "frames_written": 61,
+  "fps": 50,
+  "reward_sum": 3.7500679809600115,
+  "mean_reward_per_step": 0.06250113301600019,
+  "anchor_pos_error": {
+    "min": 0.002444636542350054,
+    "max": 0.40210312604904175,
+    "mean": 0.11883922460644196
+  },
+  "latent": {
+    "mean_abs": 0.1430084469417731,
+    "mean_l2_norm": 0.9999999850988388
+  },
+  "terminated_count": 0,
+  "truncated_count": 0,
+  "wall_time_s": 1.7979460000060499
+}

@@ -111,10 +111,10 @@ Implemented upstream main continuous-latent Stage2 path:
 | latent | 32 |
 | action | 29 |
 
-Smoke behavior-cloning loss decreased `0.07668 -> 0.04221` over four iterations, verifying that the student/encoder/prior training path is executable. This used the weak 300-iteration Stage1 smoke teacher, so it is only an engineering smoke test and not motion-quality evidence.
+Smoke behavior-cloning loss decreased `0.07668 -> 0.04221` over four iterations, verifying that the student/encoder/prior training path is executable. A 60-step `prior-mean` rollout completed without termination and produced `artifacts/phase1/stage2_smoke_rollout/stage2_rollout.mp4`; the montage shows an upright robot with continuous motion. This used the weak 300-iteration Stage1 smoke teacher and a 4-iteration student, so it is only an engineering smoke test and not motion-quality evidence.
 
 ## Known caveats before full Stage1/Stage2 training
 
 1. Stage1 smoke is not converged; long3000 Stage1 is currently the first longer training attempt.
 2. MJLab base tracking randomization uses foot friction + encoder bias. Upstream Isaac additionally uses broader rigid-body material/default-joint-position randomization. We intentionally did not stack both yet because encoder bias and default-joint randomization can overlap.
-3. Stage2 continuous-latent training path is implemented, but FSQ/VQ ablations and Stage2 inference/video export are not implemented yet.
+3. Stage2 continuous-latent training and prior-conditioned inference/video export are implemented; FSQ/VQ ablations are not implemented yet.

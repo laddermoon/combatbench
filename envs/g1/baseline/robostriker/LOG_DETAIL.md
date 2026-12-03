@@ -303,3 +303,38 @@ CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
 **Interpretation:** smoke 只验证 distillation optimization path。behavior loss 连续下降，说明 student/encoder/prior 参数确实在被优化；mean reward/episode length 不应当作质量结论，因为 teacher 本身只是 300-iteration smoke checkpoint，远未收敛。
 
 **Caveat:** 当前 Stage2 实现是 upstream 主路径 continuous-latent 版本，不含 FSQ/VQ/ablation variants；还没有实现 Stage2 play/video inference 脚本。下一步应等待 long3000 Stage1 产出更强 teacher 后运行较长 Stage2 distillation，并补 inference/video 验收。
+
+## [2026-12-03 09:12] Stage2 prior-conditioned inference/video 脚本完成
+
+**Why:** Stage2 smoke 不能只证明 loss 下降，还需要证明 checkpoint 能按部署路径加载并用 prior/decoder 在仿真中 rollout。新增 `rollout_stage2_video.py`，支持三种 latent mode：
+
+- `prior-mean`：确定性 prior 均值，归一化到单位球后输入 student/decoder；默认部署式评估。
+- `prior-sample`：prior 采样后归一化。
+- `encoder`：oracle/debug upper bound，使用 privileged encoder posterior。
+
+**Why normalize prior z in rollout:** upstream `normalize_z=True` 使 encoder posterior 输入 student 时被归一化，但 upstream prior_encode 返回时未做相同归一化；play 代码中尝试对 prior z normalize 且写法可疑。为使 inference 输入分布与 student 训练输入一致，MJLab 侧显式使用 `F.normalize(z, dim=-1)`。后续若做严格 ablation，应单独评估这个 upstream 边界语义。
+
+**Validation command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=6 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_stage2_video.py \
+  --checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_09-03-40_smoke4/model_3.pt \
+  --steps 60 --device cuda:0 \
+  --out baseline/robostriker/artifacts/phase1/stage2_smoke_rollout \
+  --latent-mode prior-mean
+```
+
+**Result:**
+
+- video: `artifacts/phase1/stage2_smoke_rollout/stage2_rollout.mp4`
+- montage: `artifacts/phase1/stage2_smoke_rollout/stage2_rollout_montage.png`
+- result json: `artifacts/phase1/stage2_smoke_rollout/stage2_rollout_result.json`
+- 60 control steps / 1.2s / fps 50
+- no termination/truncation
+- mean reward/step `0.0625`
+- anchor pos error mean `0.1188m`, max `0.402m`
+- prior-mean latent L2 norm `~1.0`
+- montage 目视检查：机器人保持站立并产生连续上肢/躯干动作；由于这是 4-iteration student + 300-iteration weak teacher，动作质量不代表最终能力。
+
+**Conclusion:** Stage2 工程闭环已打通：env interface、distillation training、checkpoint save/load、prior-conditioned inference、video artifact。后续必须用 long3000 或更长 Stage1 teacher 重新跑较长 distillation，才能讨论真实 tracking/combat 质量。
