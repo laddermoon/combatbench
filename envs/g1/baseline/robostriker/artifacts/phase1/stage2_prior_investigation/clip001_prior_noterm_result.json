@@ -1,0 +1,25 @@
+{
+  "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_16-40-25_teacher20000_formal40k/model_12000.pt",
+  "latent_mode": "prior-mean",
+  "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-001.npz",
+  "disable_tracking_terminations": true,
+  "video_path": "/tmp/stage2_prior_noterm_12000_clip1/stage2_rollout.mp4",
+  "steps": 500,
+  "sim_time_s": 10.0,
+  "frames_written": 501,
+  "fps": 50,
+  "reward_sum": -101.77338277734816,
+  "mean_reward_per_step": -0.20354676555469634,
+  "anchor_pos_error": {
+    "min": 0.004595976322889328,
+    "max": 1.9393912553787231,
+    "mean": 1.1339133156817407
+  },
+  "latent": {
+    "mean_abs": 0.09150372757017612,
+    "mean_l2_norm": 0.9999999836683273
+  },
+  "terminated_count": 0,
+  "truncated_count": 0,
+  "wall_time_s": 18.072809753008187
+}

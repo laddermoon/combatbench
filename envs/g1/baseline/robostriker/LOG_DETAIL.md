@@ -966,3 +966,42 @@ CUDA_VISIBLE_DEVICES=0 PYTHONPATH=$PWD .venv/bin/python \
 - 视觉上 encoder oracle 的下肢/转体/重心变化明显比 prior-mean 更接近 reference，但 root tracking 仍不理想。
 
 **Interpretation:** 当前 Stage2 只训练到 8500/40000 iterations。encoder oracle 能避免跌倒并呈现更丰富的 reference-like 动作，说明 decoder/student 有一定能力；deployable prior-mean 多次 reset 且动作明显保守，说明当前主要短板是 prior latent 对 hard clip 的预测/覆盖，而不是终点接口或视频链路。随着 Stage2 继续训练，需要重点观察 prior-mean 是否缩小与 encoder oracle 的差距。
+
+## [2026-12-04 00:10] Stage2 prior-mean deployable rollout failure investigation
+
+**Why:** 用户指出 Clip41 prior-mean 视频中机器人几乎不做动作并向前倾倒，而 encoder oracle 基本能跟上 Clip，怀疑 prior-mean 路径存在接口/实现 bug。进行针对性诊断，而不是把现象简单归因于训练不足。
+
+**Checks performed:**
+
+1. 检查 history/normalizer/flatten 路径：训练与 rollout 都用 `obs["prior"].reshape(N,-1)`，顺序一致；reset 后 prior history 确实是 backfill（reset 时 10 帧相同），不是全零或错位。
+2. 在 encoder-oracle 驱动的 on-distribution 轨迹上，逐步比较 prior 与 encoder latent：
+   - `cos(normalize(prior_mu), normalize(encoder_z))` mean 约 `0.9866`
+   - `cos(normalize(prior_mu), normalize(encoder_mu))` mean 约 `0.9933`
+   - prior/encoder raw mu direction 接近，但 student action 对小的 latent direction error 很敏感，`||a_prior-a_enc||2` mean 约 `0.519`
+3. 测试 `prior-sample`：与 `prior-mean` 几乎一样差，500 内同样约 15 次 tracking termination，因此不是“mean vs sample”导致。
+4. 发现 Stage2 rollout 原脚本没有禁用 Stage2 observation groups 的 corruption（base play config 只处理旧 `actor` group）。已修正为 evaluation 时禁用 corruption；但 clean-observation prior rollout 仍同样失败，所以噪声不是根因。
+5. 给 `rollout_stage2_video.py` 增加 `--disable-tracking-terminations`，在不因 tracking error reset 的情况下检查物理稳定性。
+
+**Physical stability result, model_12000, Clip41, tracking terminations disabled:**
+
+- artifact: `artifacts/phase1/stage2_prior_investigation/clip41_prior_noterm.mp4`
+- montage: `artifacts/phase1/stage2_prior_investigation/clip41_prior_noterm_montage.png`
+- result json: `artifacts/phase1/stage2_prior_investigation/clip41_prior_noterm_result.json`
+- 前 1–2 秒还能站立/倾斜，随后真实倒地并在地面翻滚；
+- anchor pos error mean `1.0618m`、max `1.7488m`；
+- 这不是 tracking reset 造成的视觉错觉，prior-only closed loop 确实物理不稳定。
+
+**Clip001 control check:** 同样使用 model_12000/prior-mean/disable terminations，anchor error mean `1.1339m`、max `1.9394m`，也发散倒地；说明不是 Clip41 单 clip 偶然问题。
+
+**Important conceptual finding:** upstream `StudentTeacherStage2Latent.act_inference_play()` 中有一行显式 `self.use_prior = False`，导致 upstream play inference 实际 fallback 到 encoder latent。也就是说 upstream 自身并没有真正用该 play path 验证 prior-only deployment；prior-only 并不是已经被 upstream 证明可靠的路径。
+
+**Structural diagnosis:**
+
+- 没看到简单接口 bug：history backfill、flatten、normalizer、latent normalize、prior forward 调用都与训练/本地实现一致。
+- prior 在 encoder-oracle 状态分布上对 encoder direction 的预测其实相当准确，所以不是网络完全没学或输入错位。
+- 但 closed-loop prior rollout 仍快速倒地，说明主要问题是 closed-loop distribution shift / latent multimodality / prior objective，而不是 single-step forward 接口。
+- prior 训练只见过 encoder-conditioned student 产生的 action-history；一旦 prior action 略偏，last-action history 和 proprio distribution 就离开训练分布，误差会闭环放大。
+- `prior-mean` 对 multimodal motion futures 可能平均出无效 latent；`prior-sample` 也没有解决。
+- 另一个上游设计疑点：`normalize_z=True` 时 student 使用 normalized z，但 encoder/prior KL 却在 unnormalized raw mu/logvar 空间计算。诊断中 raw encoder/prior mu norm 约 88，logvar 输出也很大；虽然方向可以接近，但这个 objective 与实际 unit-sphere decoder 输入并不完全一致，值得 ablation。
+
+**Conclusion:** 用户的观察是真实的：当前 prior-only deployable rollout 不能作为稳定 low-level primitive。它不是简单 obs/history wiring bug，而是 Stage2 prior 训练/闭合环路目标的结构性风险。当前 40k upstream-faithful run 可继续作为 baseline reference，但不应假设跑到 40k 自动解决；尤其在 iter6000 后 KL coef 已降到 0.001，prior 学习信号更弱。

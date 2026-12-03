@@ -26,6 +26,7 @@ def main() -> None:
   parser.add_argument("--height", type=int, default=540)
   parser.add_argument("--out", type=str, required=True)
   parser.add_argument("--motion-file", type=str, default="", help="Optional single npz motion file to evaluate.")
+  parser.add_argument("--disable-tracking-terminations", action="store_true", help="Disable tracking-error terminations for physical-stability diagnostics.")
   parser.add_argument(
     "--latent-mode",
     choices=("prior-sample", "prior-mean", "encoder"),
@@ -41,9 +42,17 @@ def main() -> None:
   dims = ckpt["dims"]
 
   env_cfg = robostriker_stage2_latent_env_cfg(play=True)
+  # Stage2 replaces the original actor/critic observation groups, so the base
+  # tracking config's play-mode corruption disable does not apply to them.
+  # Deployment evaluation should use clean proprioception/history.
+  for group in env_cfg.observations.values():
+    group.enable_corruption = False
   env_cfg.commands["motion"].joint_position_range = (0.0, 0.0)
   if args.motion_file:
     env_cfg.commands["motion"].motion_file = args.motion_file
+  if args.disable_tracking_terminations:
+    for key in ("anchor_pos", "anchor_ori", "ee_body_pos"):
+      env_cfg.terminations.pop(key, None)
   env_cfg.scene.num_envs = 1
   env_cfg.seed = args.seed
   env_cfg.viewer.width = args.width
@@ -128,6 +137,7 @@ def main() -> None:
     "checkpoint": args.checkpoint,
     "latent_mode": args.latent_mode,
     "motion_file": args.motion_file,
+    "disable_tracking_terminations": args.disable_tracking_terminations,
     "video_path": str(video_path),
     "steps": args.steps,
     "sim_time_s": args.steps * env.step_dt,

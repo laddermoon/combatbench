@@ -285,6 +285,27 @@ Single hard clip: `kangning-041.npz`, 500 steps / 10s.
 Visual result: policy remains upright for the full episode and now follows Clip41 timing much more closely, including turning, knee-lift/weight-shift rhythm, and punch timing. Lower-limb amplitude is still slightly conservative relative to reference, but substantially improved versus iter9500.
 
 
+
+## Stage2 prior-only closed-loop investigation
+
+Status: **real structural problem; not a simple interface wiring bug**
+
+Artifacts:
+
+- `artifacts/phase1/stage2_prior_investigation/oracle_state_prior_diagnostic.json`
+- `artifacts/phase1/stage2_prior_investigation/clip41_prior_noterm.mp4`
+- `artifacts/phase1/stage2_prior_investigation/clip41_prior_noterm_montage.png`
+
+Findings:
+
+1. Prior history backfill/flatten/normalizer path is consistent between training and rollout; no simple observation-order bug was found.
+2. On encoder-oracle state distributions, prior direction is close to encoder direction: cosine about `0.993` against normalized encoder mean and `0.987` against normalized sampled z.
+3. Despite that, prior-only closed-loop rollout is physically unstable. With tracking terminations disabled, `model_12000` falls/rolls on the ground within a few seconds on both Clip41 and Clip001.
+4. `prior-sample` is not better than `prior-mean`; disabling observation noise also does not fix it.
+5. Upstream play code explicitly sets `self.use_prior=False`, so upstream's normal play path falls back to encoder latent and does **not** validate prior-only deployment.
+
+Interpretation: prior-only failure is primarily a closed-loop distribution/objective problem rather than a simple implementation wiring error. The prior is trained on encoder-conditioned rollout action histories, but small closed-loop action errors move its own proprioceptive/action history off that distribution. Multimodal latent futures and the upstream mismatch between normalized decoder latent and unnormalized KL space are additional suspects. This is a critical risk for Stage3 because zero-residual high-level initialization assumes the prior/decoder primitive is at least physically useful.
+
 ## Stage2 teacher20000 iter8500 Clip41 evaluation
 
 Status: **encoder oracle promising; deployable prior still weak on hard clip**
