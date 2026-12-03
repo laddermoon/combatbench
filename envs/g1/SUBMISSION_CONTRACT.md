@@ -52,7 +52,10 @@ class Policy:  # 不要求继承任何基类，duck-typing
         """
 
     def reset_seed(self, seed: int) -> None: ...
-        # 每次评测会话开始时由平台调用一次。策略的一切随机性
+        # 每次独立评测会话开始时由平台调用一次。一次单 round
+        # 评测或一次完整多 round match 都算一个独立评测会话。
+        # match 内多个 round 不重新调用本方法；round 边界只通过
+        # infer_batch 的 reset 标志清除策略记忆。策略的一切随机性
         # （采样噪声、随机 dropout 等）必须由该 seed 导出。
         # 纯确定性策略可实现为空操作。
 ```
@@ -83,6 +86,25 @@ class Policy:  # 不要求继承任何基类，duck-typing
 `config` 不承载版本声明，**版本匹配由平台按当前赛季契约强制校验**
 （校验方式：评测环境即契约本身——接口不符在受理校验阶段暴露）。
 
+
+非法输出的 round 语义：
+
+- 一方输出非法：该 round 立即结束，另一方获胜；
+- 双方同一步输出非法：该 round 判 draw；
+- 不再继续物理仿真；
+- round result 中记录 `policy_fault_a` / `policy_fault_b`。
+
+Match 语义：
+
+- 默认 6 rounds；
+- 双方 match 初始 HP 为 100；
+- HP 在 rounds 之间 carry-over；
+- 每 round 机器人位置、姿态、关节和速度完全 reset；
+- 任一方 HP 达到 0 时 match 立即结束；
+- 未发生 match KO 时，按 round wins 判定 final winner，平局 wins 不计入任一方。
+
+---
+
 ## 4. 运行环境
 
 - 平台固定一套评测 Python 环境（torch / numpy 等版本钉死，清单随
@@ -104,7 +126,8 @@ class Policy:  # 不要求继承任何基类，duck-typing
 | 假设 batch=1 / 固定 batch | 受理校验会测多种 B |
 | 文件系统越权 | 只读 zip 自带目录，禁止写其他路径 |
 | 输出 NaN/Inf | 该局该方直接判负（fail loud） |
-| 动作超范围 | 平台 clamp 到合法范围，不判负 |
+| 输出 shape/dtype 错误 | 与输出 NaN/Inf 同级，按非法输出处理 |
+| 动作幅值 | 平台**不 clip、不 squash、不定义硬上下界**；finite raw action 原样进入环境 |
 
 ## 6. 受理校验（提交即自动执行，任一失败即拒收）
 
@@ -113,10 +136,13 @@ class Policy:  # 不要求继承任何基类，duck-typing
 3. **接口校验**：`infer_batch` 签名、返回形状/dtype 正确。
 4. **数值冒烟**：随机观测批量前向，输出 finite。
 5. **确定性测试**：同 seed 两次运行相同输入序列，输出逐位一致。
-6. **状态隔离测试**：两行输入相同观测序列但交错插入 reset，
-   验证行间互不影响、reset 后无旧状态残留。
-7. **行置换测试**：将输入行做置换，输出行必须按同一置换对应一致
-   （验证行独立的反面——无跨行耦合）。
+6. **状态隔离测试**：同一目标行分别在单独 batch 和带有干扰行的
+   batch 中输入相同观测/reset 序列，目标行输出必须逐位一致；交错
+   reset 不得影响其他行，reset 后不得有旧状态残留。
+7. **行置换测试**：在同一同步点上同时置换 obs 行与 reset 行，
+   输出行必须按同一置换对应一致。该测试比较的是逻辑行，而不是
+   物理 batch index；不要求在任意时刻重排已有内部状态后仍保持
+   同一物理 index 的历史含义。
 8. **批量通用测试**：B ∈ {1, 7, 256}（暂定）均正确。
 9. **性能基准**：`infer_batch` 耗时在预算内（预算随契约冻结公布，
    参考锚点：B=1024 单步 ≤ 5 ms on 4090，含 host 边界传输）。

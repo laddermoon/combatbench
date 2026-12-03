@@ -286,9 +286,9 @@ auto_reset=False
 - HP 差值绝对值不超过 `1e-6` 判定平局；
 - 若双方同 step KO，仍按 HP 比较，通常平局。
 
-## 8.1 单局 evaluation adapter（便捷接口，不改变环境 contract）
+## 8.1 单局 evaluation adapter（内部开发便捷接口，不改变环境 contract）
 
-`mjlab_combat.evaluation.run_g1_combat_round` 是单环境评测适配器：
+`mjlab_combat.evaluation.run_g1_combat_round` 是早期内部单环境评测适配器：
 
 - policy A/B 分别接收 `(152,)` actor observation；
 - policy A/B 分别返回 `(29,)` action；
@@ -298,7 +298,7 @@ auto_reset=False
 - 可选写出 MP4 和 per-step trace；
 - adapter 不 clip、不 tanh、不 squash action；这是 v1 正式评测动作规则，而不是可配置比赛语义。
 
-该 adapter 是评测便利层，不冻结为 Humanoid21 `EnvRuntime` 兼容接口。
+该 adapter 是内部开发便利层，不是正式参赛提交接口；正式比赛 runner 使用 `SUBMISSION_CONTRACT.md` 的批量 `infer_batch(obs, reset)` 协议。G1-native RoundRunner/MatchRunner 用法见 `G1_SUBMISSION_RUNNERS.md`。本环境不对齐 Humanoid21 `EnvRuntime`。
 
 ---
 
@@ -320,8 +320,8 @@ auto_reset=False
 
 v1 环境明确不包含：
 
-- match-level 多回合 runner；
-- Humanoid21 `EnvRuntime`/`RoundRunner` 兼容 adapter；
+- env 内建 match-level 状态机；多回合 orchestration 由外层 `mjlab_combat.match_runner` 负责；
+- Humanoid21 `EnvRuntime` 兼容 adapter；
 - 犯规、倒地判负、出界判负；
 - self-play/league/training framework；
 - actor observation mirror transform；

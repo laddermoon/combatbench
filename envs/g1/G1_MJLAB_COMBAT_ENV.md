@@ -98,10 +98,10 @@ while True:
         break
 ```
 
-注意：当前 `make_g1_combat_env` 不是 CombatBench Humanoid21 `EnvRuntime` 插件接口；它是 MJLab `ManagerBasedRlEnv` 接口。单局外部策略评测可以使用下面介绍的 `run_g1_combat_round` adapter；如要复用现有 `RoundRunner`/`MatchRunner`，仍需要单独的 EnvRuntime adapter。
+注意：当前 `make_g1_combat_env` 不是 CombatBench Humanoid21 `EnvRuntime` 插件接口；它是 MJLab `ManagerBasedRlEnv` 接口。G1 正式比赛使用新的 submission-aware `scripts/run_round.py` / `scripts/run_match.py`，用法见 `G1_SUBMISSION_RUNNERS.md`；不会实现 EnvRuntime adapter。下面介绍的 `run_g1_combat_round` 只是早期内部开发 adapter。
 
 
-### 3.1 单局评测 adapter
+### 3.1 内部单局评测 adapter（非正式提交接口）
 
 `run_g1_combat_round` 封装了 external policy A/B、action concat、terminal extras 和可选视频输出。policy 可以是 callable，也可以是实现 `act(obs)` 的对象；每个 policy 接收 shape `(152,)` 的 observation，返回 shape `(29,)` 的 action。
 

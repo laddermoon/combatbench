@@ -1,0 +1,4 @@
+version: 1
+cls: "file:${DIR}/policy.py:ScriptedPunchCombatPolicy"
+config:
+  period_steps: 90
