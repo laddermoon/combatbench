@@ -1,0 +1,3 @@
+[submodule "envs/g1/baseline/supermimic/vendor/supermimic_mjlab"]
+	path = envs/g1/baseline/supermimic/vendor/supermimic_mjlab
+	url = https://github.com/Breezewrf/supermimic_mjlab

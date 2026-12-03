@@ -864,3 +864,34 @@ Result:
 **Conclusion:**
 
 AMP 训练链路和接口已经闭环，并出现恢复 upright/facing 的正面信号；但战斗 engagement/offense 仍未出现。下一步优先级：等 Stage1 formal30k 完成 -> 训练正式 Stage2 -> 用正式低层做 1000-iteration 级 Stage3a AMP warmup，而不是继续在 verify1000 低层上过度调参。
+
+## [2026-12-03 16:25] formal30k iter20000 Clip41 单轨迹 rollout 对照视频
+
+**Why:** 用户要求用当前最新 Stage1 checkpoint 在 hard clip `kangning-041.npz` 上重新出视频，与 iter9500 对比判断长训收益。当前最新已保存 checkpoint 为 `model_20000.pt`。
+
+**Command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_stage1_video.py \
+  --checkpoint baseline/robostriker/runs/stage1/robostriker_stage1/2026-12-03_10-52-18_formal30k_resume3000/model_20000.pt \
+  --steps 500 --device cuda:0 \
+  --motion-file /data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz \
+  --out baseline/robostriker/artifacts/phase1/formal30k_iter20000_clip41_rollout
+```
+
+**Result:**
+
+- policy video: `artifacts/phase1/formal30k_iter20000_clip41_rollout/stage1_rollout.mp4`
+- reference-vs-policy video: `artifacts/phase1/formal30k_iter20000_clip41_rollout/clip41_reference_vs_policy.mp4`
+- montage: `artifacts/phase1/formal30k_iter20000_clip41_rollout/clip41_reference_vs_policy_montage.png`
+- 500 steps / 10s / fps50，覆盖 Stage1 episode 长度
+- no termination/truncation
+- reward sum `44.1295`，mean reward/step `0.08826`
+- anchor pos error mean `0.0529m`，max `0.1631m`
+
+**Comparison to iter9500 Clip41:**
+
+- reward sum `42.220 -> 44.1295`
+- anchor pos error mean `0.1163m -> 0.0529m`
+- 目视上 policy 与 reference 的节奏更接近，转体、抬膝、重心转移和出拳时机更一致；下肢幅度仍略保守，但已经显著好于 iter9500。

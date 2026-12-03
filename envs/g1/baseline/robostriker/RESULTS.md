@@ -263,6 +263,27 @@ Deployment validation:
 - high-level deterministic residual `dz` L2 mean about `1.34`; low-level latent norm remains exactly about 1 after normalization
 - video/montage show both robots remain upright for the short horizon but separate rather than sustaining engagement. This is consistent with a 50-iteration smoke and is not a combat-quality result.
 
+
+## Stage1 formal30k iter20000 Clip41 evaluation
+
+Status: **strong intermediate quality; visible improvement over iter9500**
+
+Artifact:
+
+- `artifacts/phase1/formal30k_iter20000_clip41_rollout/`
+
+Single hard clip: `kangning-041.npz`, 500 steps / 10s.
+
+| metric | iter9500 | iter20000 |
+|---|---:|---:|
+| reward sum | 42.220 | **44.1295** |
+| mean reward/step | 0.0844 | **0.08826** |
+| anchor pos error mean | 0.1163m | **0.0529m** |
+| anchor pos error max | 0.2528m | **0.1631m** |
+| terminations | 0 | **0** |
+
+Visual result: policy remains upright for the full episode and now follows Clip41 timing much more closely, including turning, knee-lift/weight-shift rhythm, and punch timing. Lower-limb amplitude is still slightly conservative relative to reference, but substantially improved versus iter9500.
+
 ## Stage3a AMP motion-prior integration and smoke
 
 Status: **AMP trainer/interface passed; positive stability signal; combat quality still not validated**
