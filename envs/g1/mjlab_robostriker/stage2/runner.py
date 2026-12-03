@@ -46,6 +46,7 @@ class Stage2LatentDistillationRunner:
     save_interval: int = 250,
     kl_mode: str = "forward",
     init_from: str | None = None,
+    prior_rollout_fraction: float = 0.0,
   ) -> None:
     self.env = env
     self.device = torch.device(device)
@@ -70,6 +71,9 @@ class Stage2LatentDistillationRunner:
     if kl_mode not in valid_kl_modes:
       raise ValueError(f"Unknown kl_mode {kl_mode!r}; expected one of {sorted(valid_kl_modes)}")
     self.kl_mode = kl_mode
+    if not 0.0 <= prior_rollout_fraction <= 1.0:
+      raise ValueError(f"prior_rollout_fraction must be in [0, 1], got {prior_rollout_fraction}")
+    self.prior_rollout_fraction = prior_rollout_fraction
 
     obs, _ = self.env.reset()
     self.num_envs = self.env.num_envs
@@ -270,7 +274,13 @@ class Stage2LatentDistillationRunner:
       with torch.inference_mode():
         for t in range(self.num_steps_per_env):
           encoder_z, _, _ = self.policy.encode(encoder_obs[:, -1])
-          actions = self.policy.act(torch.cat([student_obs, encoder_z], dim=-1)).detach()
+          rollout_z = encoder_z
+          if self.prior_rollout_fraction > 0.0:
+            prior_z, _, _ = self.policy.prior_encode(prior_obs)
+            prior_z = F.normalize(prior_z, dim=-1)
+            use_prior = torch.rand(self.num_envs, device=self.device) < self.prior_rollout_fraction
+            rollout_z = torch.where(use_prior.unsqueeze(-1), prior_z, encoder_z)
+          actions = self.policy.act(torch.cat([student_obs, rollout_z], dim=-1)).detach()
           teacher_actions = self.policy.evaluate(teacher_obs).detach()
           storage["student_obs"][t].copy_(student_obs)
           storage["encoder_obs"][t].copy_(encoder_obs)

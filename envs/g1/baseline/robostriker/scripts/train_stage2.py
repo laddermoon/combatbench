@@ -29,6 +29,12 @@ def main() -> None:
   parser.add_argument("--warmup-iters", type=int, default=3000)
   parser.add_argument("--anneal-iters", type=int, default=6000)
   parser.add_argument(
+    "--prior-rollout-fraction",
+    type=float,
+    default=0.0,
+    help="Fraction of envs using deployable prior latent for rollout actions each step (DAgger-style scheduled sampling).",
+  )
+  parser.add_argument(
     "--log-root",
     type=str,
     default=str(Path(__file__).parents[1] / "runs" / "stage2"),
@@ -66,6 +72,7 @@ def main() -> None:
     warmup_iters=args.warmup_iters,
     anneal_iters=args.anneal_iters,
     init_from=args.init_from or None,
+    prior_rollout_fraction=args.prior_rollout_fraction,
   )
   metadata = {
     "timestamp": timestamp,
@@ -78,6 +85,7 @@ def main() -> None:
     "num_steps_per_env": args.num_steps_per_env,
     "kl_mode": args.kl_mode,
     "init_from": args.init_from,
+    "prior_rollout_fraction": args.prior_rollout_fraction,
     "kl_schedule": {
       "start_kl": args.start_kl,
       "end_kl": args.end_kl,

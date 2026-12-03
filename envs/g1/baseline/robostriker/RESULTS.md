@@ -287,6 +287,22 @@ Visual result: policy remains upright for the full episode and now follows Clip4
 
 
 
+
+## Stage2 KL-only fine-tune result
+
+Status: **negative; pivoting to scheduled sampling**
+
+Inverse KL and projected normalized KL were fine-tuned from mature upstream `model_12000.pt` for 250 iterations. Training-distribution diagnostics improved (`prior_encoder_action_mse` about `0.0027` versus roughly `0.009` expected at baseline), and encoder-oracle rollouts remained stable. However deployable prior-only rollouts still fell rapidly across Clip001/041/046:
+
+| run/case | reward | anchor err | base height | uprightness | min upright |
+|---|---:|---:|---:|---:|---:|
+| inverse prior_noterm | -109.95 | 1.125 | 0.241 | 0.068 | -0.910 |
+| inverse encoder_noterm | 41.34 | 0.123 | 0.741 | 0.993 | 0.963 |
+| normkl prior_noterm | -132.50 | 2.164 | 0.331 | 0.095 | -0.968 |
+| normkl encoder_noterm | 40.17 | 0.206 | 0.748 | 0.993 | 0.969 |
+
+Conclusion: changing KL direction/normalization alone does **not** solve prior-only closed-loop instability. The next ablation is DAgger-style scheduled sampling with `prior_rollout_fraction` 0.25/0.50, using forward raw KL and the same mature initialization.
+
 ## Stage2 KL objective ablations in progress
 
 Status: **running; pivoted to fine-tuning from mature iter12000**

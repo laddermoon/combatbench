@@ -1137,3 +1137,38 @@ encoder oracle 都不稳定，所以这些结果只能证明 iter250 low-level �
 - GPU5: `teacher20000_finetune12000_normkl1k`, seed64, `kl-mode forward_normalized`, init `model_12000.pt`
 
 两者均训练 1000 iterations（tensorboard iteration 12000→13000），num_envs512，其余超参不变。upstream formal40k 继续作为 forward/raw-KL control。
+
+## [2026-12-04 01:20] KL-only fine-tune deployment result: objective change alone is insufficient
+
+**Why:** 评估 iter12250 KL-only fine-tune checkpoint，判断 inverse/normalized KL 是否能修复 prior-only closed-loop 倒地。
+
+**Result across Clip001/041/046:**
+
+| run/case | reward | anchor err | base height | uprightness | min upright | terminations |
+|---|---:|---:|---:|---:|---:|---:|
+| inverse prior_noterm | -109.95 | 1.125 | 0.241 | 0.068 | -0.910 | 0 |
+| inverse encoder_noterm | 41.34 | 0.123 | 0.741 | 0.993 | 0.963 | 0 |
+| normkl prior_noterm | -132.50 | 2.164 | 0.331 | 0.095 | -0.968 | 0 |
+| normkl encoder_noterm | 40.17 | 0.206 | 0.748 | 0.993 | 0.969 | 0 |
+
+对比 iter12000 forward/raw-KL baseline：
+
+| baseline case | reward | anchor err | base height | uprightness | min upright |
+|---|---:|---:|---:|---:|---:|
+| prior_noterm | -105.98 | 1.890 | 0.355 | 0.317 | -0.932 |
+| encoder_noterm | 41.86 | 0.144 | 0.744 | 0.996 | 0.973 |
+
+**Interpretation:**
+
+- 两个 KL variant 的 encoder oracle 都仍然稳定，说明 fine-tune 没有破坏 student/decoder。
+- 但 prior-only 仍然快速倒地；视觉上前半段能做出更大幅度动作，随后失去平衡并地面翻滚。
+- inverse 的 anchor error mean 比 baseline 小（1.125 vs 1.890），但 uprightness 更差；这不是可用改善。
+- normalized KL 在训练分布上的 `prior_encoder_action_mse` 明显改善（约 0.009→0.0027 量级），但 closed-loop 仍失败。
+- 结论：仅修改 KL direction/normalization 不足以解决 deployment failure；核心瓶颈更像是 closed-loop distribution shift / prior rollout 状态分布缺失。
+
+**Action:** 停止 KL-only fine-tune，保留 iter12250 checkpoint/评估结果。新增 `--prior-rollout-fraction` 实现 DAgger-style scheduled sampling：rollout 时一部分 env 用 deployable prior latent 驱动 student，update 仍在这些状态上学习 encoder posterior/teacher action，从而让训练分布覆盖 prior 自己造成的偏差。
+
+启动两个 1000-iteration fine-tune（均 init upstream `model_12000.pt`、forward raw KL、其余超参不变）：
+
+- GPU0: `teacher20000_ft12000_schedprior25_forward1k`, seed73, prior rollout fraction 0.25
+- GPU5: `teacher20000_ft12000_schedprior50_forward1k`, seed74, prior rollout fraction 0.50

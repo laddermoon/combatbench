@@ -1,0 +1,377 @@
+{
+  "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+  "out_root": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250",
+  "steps": 500,
+  "seed": 42,
+  "motions": [
+    "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-001.npz",
+    "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz",
+    "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-046.npz"
+  ],
+  "num_records": 9,
+  "failures": [],
+  "cases": {
+    "prior_noterm": {
+      "mean_reward_sum": -132.5036755040443,
+      "mean_anchor_pos_error": 2.16377788809066,
+      "max_anchor_pos_error": 4.234307289123535,
+      "mean_base_height": 0.33141164379318555,
+      "min_base_height": 0.059757888317108154,
+      "mean_root_uprightness": 0.09521730820337931,
+      "min_root_uprightness": -0.9680787324905396,
+      "mean_terminated_count": 0.0,
+      "videos": [
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-001/prior_noterm/stage2_rollout.mp4",
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-041/prior_noterm/stage2_rollout.mp4",
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-046/prior_noterm/stage2_rollout.mp4"
+      ]
+    },
+    "prior_normalterm": {
+      "mean_reward_sum": 30.657520747122664,
+      "mean_anchor_pos_error": 0.13954710386764602,
+      "max_anchor_pos_error": 0.8137223720550537,
+      "mean_base_height": 0.7702181647221247,
+      "min_base_height": 0.599713146686554,
+      "mean_root_uprightness": 0.9501481083234151,
+      "min_root_uprightness": 0.7692807912826538,
+      "mean_terminated_count": 8.0,
+      "videos": [
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-001/prior_normalterm/stage2_rollout.mp4",
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-041/prior_normalterm/stage2_rollout.mp4",
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-046/prior_normalterm/stage2_rollout.mp4"
+      ]
+    },
+    "encoder_noterm": {
+      "mean_reward_sum": 40.16739487275481,
+      "mean_anchor_pos_error": 0.20613858871906995,
+      "max_anchor_pos_error": 0.5342966914176941,
+      "mean_base_height": 0.7479064920743306,
+      "min_base_height": 0.6245070099830627,
+      "mean_root_uprightness": 0.9932994545300802,
+      "min_root_uprightness": 0.9690069556236267,
+      "mean_terminated_count": 0.0,
+      "videos": [
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-001/encoder_noterm/stage2_rollout.mp4",
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-041/encoder_noterm/stage2_rollout.mp4",
+        "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-046/encoder_noterm/stage2_rollout.mp4"
+      ]
+    }
+  },
+  "records": [
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-001.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-001/prior_noterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": -173.09732732456177,
+      "mean_reward_per_step": -0.3461946546491235,
+      "anchor_pos_error": {
+        "min": 0.004755307454615831,
+        "max": 2.3278191089630127,
+        "mean": 1.4034745407206937
+      },
+      "latent": {
+        "mean_abs": 0.09145439353585243,
+        "mean_l2_norm": 0.9999999796152115
+      },
+      "base_height": {
+        "min": 0.059757888317108154,
+        "mean": 0.29411080324649813
+      },
+      "root_uprightness": {
+        "min": -0.9680787324905396,
+        "mean": 0.1595156464576721
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 13.786378514021635,
+      "case": "prior_noterm",
+      "motion_name": "kangning-001"
+    },
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-001.npz",
+      "disable_tracking_terminations": false,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-001/prior_normalterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": 26.454631380736828,
+      "mean_reward_per_step": 0.052909262761473654,
+      "anchor_pos_error": {
+        "min": 7.450580596923828e-09,
+        "max": 0.3443160951137543,
+        "mean": 0.09721662768535316
+      },
+      "latent": {
+        "mean_abs": 0.08278213684260845,
+        "mean_l2_norm": 0.9999999843835831
+      },
+      "base_height": {
+        "min": 0.7418844699859619,
+        "mean": 0.7711096795797348
+      },
+      "root_uprightness": {
+        "min": 0.7692807912826538,
+        "mean": 0.9428596169948578
+      },
+      "terminated_count": 11,
+      "truncated_count": 0,
+      "wall_time_s": 15.619735355023295,
+      "case": "prior_normalterm",
+      "motion_name": "kangning-001"
+    },
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "encoder",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-001.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-001/encoder_noterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": 41.88026722893119,
+      "mean_reward_per_step": 0.08376053445786237,
+      "anchor_pos_error": {
+        "min": 0.0045209359377622604,
+        "max": 0.4166044294834137,
+        "mean": 0.24122636784240603
+      },
+      "latent": {
+        "mean_abs": 0.09536703070998191,
+        "mean_l2_norm": 0.9999999833106995
+      },
+      "base_height": {
+        "min": 0.7491064667701721,
+        "mean": 0.7688376884460449
+      },
+      "root_uprightness": {
+        "min": 0.9872667193412781,
+        "mean": 0.9978515700101852
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 13.903636961942539,
+      "case": "encoder_noterm",
+      "motion_name": "kangning-001"
+    },
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-041/prior_noterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": -48.42832141579129,
+      "mean_reward_per_step": -0.09685664283158257,
+      "anchor_pos_error": {
+        "min": 0.0028005545027554035,
+        "max": 3.2619681358337402,
+        "mean": 2.317254574793391
+      },
+      "latent": {
+        "mean_abs": 0.08755280493944884,
+        "mean_l2_norm": 0.9999999848604202
+      },
+      "base_height": {
+        "min": 0.06820555776357651,
+        "mean": 0.3439492138624191
+      },
+      "root_uprightness": {
+        "min": -0.9116998910903931,
+        "mean": 0.04719760406017304
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 13.601123648928478,
+      "case": "prior_noterm",
+      "motion_name": "kangning-041"
+    },
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz",
+      "disable_tracking_terminations": false,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-041/prior_normalterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": 35.38567239791155,
+      "mean_reward_per_step": 0.0707713447958231,
+      "anchor_pos_error": {
+        "min": 6.664001972467304e-08,
+        "max": 0.4195537269115448,
+        "mean": 0.1177370815760147
+      },
+      "latent": {
+        "mean_abs": 0.07962622301280499,
+        "mean_l2_norm": 0.9999999855756759
+      },
+      "base_height": {
+        "min": 0.7391350865364075,
+        "mean": 0.7781186974048615
+      },
+      "root_uprightness": {
+        "min": 0.8768953084945679,
+        "mean": 0.9516792101860047
+      },
+      "terminated_count": 8,
+      "truncated_count": 0,
+      "wall_time_s": 14.378539595985785,
+      "case": "prior_normalterm",
+      "motion_name": "kangning-041"
+    },
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "encoder",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-041/encoder_noterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": 38.70312010124326,
+      "mean_reward_per_step": 0.07740624020248651,
+      "anchor_pos_error": {
+        "min": 0.002646530279889703,
+        "max": 0.5134605765342712,
+        "mean": 0.18001944934064523
+      },
+      "latent": {
+        "mean_abs": 0.09698236268758774,
+        "mean_l2_norm": 0.999999984741211
+      },
+      "base_height": {
+        "min": 0.638248085975647,
+        "mean": 0.7429854382276535
+      },
+      "root_uprightness": {
+        "min": 0.9750877618789673,
+        "mean": 0.9922479108572007
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 13.90723842708394,
+      "case": "encoder_noterm",
+      "motion_name": "kangning-041"
+    },
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-046.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-046/prior_noterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": -175.9853777717799,
+      "mean_reward_per_step": -0.3519707555435598,
+      "anchor_pos_error": {
+        "min": 0.002526070922613144,
+        "max": 4.234307289123535,
+        "mean": 2.7706045487578956
+      },
+      "latent": {
+        "mean_abs": 0.0900487396940589,
+        "mean_l2_norm": 0.9999999825954438
+      },
+      "base_height": {
+        "min": 0.09138312935829163,
+        "mean": 0.3561749142706394
+      },
+      "root_uprightness": {
+        "min": -0.928587794303894,
+        "mean": 0.07893867409229278
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 13.791795993223786,
+      "case": "prior_noterm",
+      "motion_name": "kangning-046"
+    },
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-046.npz",
+      "disable_tracking_terminations": false,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-046/prior_normalterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": 30.13225846271962,
+      "mean_reward_per_step": 0.060264516925439236,
+      "anchor_pos_error": {
+        "min": 1.365714012990793e-07,
+        "max": 0.8137223720550537,
+        "mean": 0.20368760234157018
+      },
+      "latent": {
+        "mean_abs": 0.07998168447613715,
+        "mean_l2_norm": 0.9999999828338623
+      },
+      "base_height": {
+        "min": 0.599713146686554,
+        "mean": 0.761426117181778
+      },
+      "root_uprightness": {
+        "min": 0.8601467609405518,
+        "mean": 0.9559054977893829
+      },
+      "terminated_count": 5,
+      "truncated_count": 0,
+      "wall_time_s": 14.988509397022426,
+      "case": "prior_normalterm",
+      "motion_name": "kangning-046"
+    },
+    {
+      "checkpoint": "baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-44-06_teacher20000_finetune12000_normkl1k/model_12250.pt",
+      "latent_mode": "encoder",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-046.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_ablation/normkl_finetune_iter12250/kangning-046/encoder_noterm/stage2_rollout.mp4",
+      "steps": 500,
+      "sim_time_s": 10.0,
+      "frames_written": 501,
+      "fps": 50,
+      "reward_sum": 39.91879728808999,
+      "mean_reward_per_step": 0.07983759457617998,
+      "anchor_pos_error": {
+        "min": 0.0025445397477597,
+        "max": 0.5342966914176941,
+        "mean": 0.19716994897415863
+      },
+      "latent": {
+        "mean_abs": 0.09678980235755444,
+        "mean_l2_norm": 0.999999984741211
+      },
+      "base_height": {
+        "min": 0.6245070099830627,
+        "mean": 0.7318963495492935
+      },
+      "root_uprightness": {
+        "min": 0.9690069556236267,
+        "mean": 0.9897988827228547
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 13.766895189881325,
+      "case": "encoder_noterm",
+      "motion_name": "kangning-046"
+    }
+  ]
+}
