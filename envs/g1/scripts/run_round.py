@@ -21,7 +21,8 @@ def parse_args() -> argparse.Namespace:
   parser.add_argument("--seed", type=int, default=None)
   parser.add_argument("--device", default="cuda:0")
   parser.add_argument("--out", type=Path, default=Path("runs/g1_round"))
-  parser.add_argument("--video", action="store_true")
+  parser.add_argument("--video", action="store_true", help="write neutral fixed-camera debug video")
+  parser.add_argument("--replay", action="store_true", help="write versioned kinematic replay npz")
   parser.add_argument("--max-steps", type=int, default=1500)
   parser.add_argument("--width", type=int, default=960)
   parser.add_argument("--height", type=int, default=540)
@@ -49,6 +50,7 @@ def main() -> None:
       initial_hp_b=args.initial_hp_b,
       max_steps=args.max_steps,
       video_path=args.out / "round.mp4" if args.video else None,
+      replay_path=args.out / "round_replay.npz" if args.replay else None,
       record_trace=True,
       seed_policies=True,
     )

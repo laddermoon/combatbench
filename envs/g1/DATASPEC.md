@@ -302,6 +302,25 @@ auto_reset=False
 
 ---
 
+## 8.2 Kinematic replay 数据边界
+
+正式 round/match runner 可写 `g1-combat-replay-v1` `.npz`，用于把数据生成与视频渲染分离。该文件是比赛数据/调试数据，不是环境 `step()` 返回值的一部分。
+
+核心数组：
+
+| array | shape | 含义 |
+|---|---|---|
+| `root_pose_a/b` | `(T+1,7)` | `x,y,z,qw,qx,qy,qz`，含 reset 初始帧 |
+| `joint_pos_a/b` | `(T+1,29)` | control-step 边界关节位置 |
+| `action_a/b` | `(T,29)` | 原样 policy action，未 clip |
+| `hp_a/b` | `(T+1,)` | HP trace；match round 中包含 carry-over initial HP |
+| `damage_taken_a/b` | `(T+1,)` | 当前 round 内累计伤害 |
+| `terminated/time_out` | `(T,)` | 每步 terminal flags |
+
+`meta_json` 记录 format version、control/physics dt、seed、joint names、finish/winner 等。该格式刻意不存裸 MJLab `qpos` 索引布局，也不存渲染像素；离线 renderer 可通过 root pose + joint positions 重建视觉状态。固定相机 debug replay renderer 见 `scripts/render_replay_fixed.py`。平台 broadcast camera、品牌墙面、overlay/scorebug 不属于仿真核心 contract。
+
+---
+
 ## 9. Reset 语义
 
 `env.reset()` 后：
@@ -327,7 +346,7 @@ v1 环境明确不包含：
 - actor observation mirror transform；
 - combat-specific actuator/collision redesign；
 - foot contact force actor observation；
-- 高保真视觉材质。
+- 高保真视觉材质、平台官方转播包装或动态转播相机。
 
 这些限制是设计决策，不是实现遗漏。
 

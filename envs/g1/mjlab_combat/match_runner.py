@@ -81,6 +81,7 @@ class G1MatchRunner:
     *,
     seed: int | None = None,
     video_dir: str | Path | None = None,
+    replay_dir: str | Path | None = None,
     max_steps_per_round: int = 1500,
   ) -> G1MatchResult:
     base_seed = resolve_seed(seed)
@@ -114,6 +115,12 @@ class G1MatchRunner:
         video_dir.mkdir(parents=True, exist_ok=True)
         video_path = video_dir / f"round_{round_num}.mp4"
 
+      replay_path = None
+      if replay_dir is not None:
+        replay_dir = Path(replay_dir)
+        replay_dir.mkdir(parents=True, exist_ok=True)
+        replay_path = replay_dir / f"round_{round_num}.npz"
+
       result = self.round_runner.run(
         policy_a,
         policy_b,
@@ -122,8 +129,11 @@ class G1MatchRunner:
         initial_hp_b=hp_b,
         max_steps=max_steps_per_round,
         video_path=video_path,
+        replay_path=replay_path,
         record_trace=False,
         seed_policies=False,
+        meta_policy_seed_a=policy_seed_a,
+        meta_policy_seed_b=policy_seed_b,
       )
       hp_a = result.hp_a
       hp_b = result.hp_b

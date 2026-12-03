@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from mjlab_combat.env import make_g1_combat_env
+from mjlab_combat.replay import G1CombatReplayWriter
 from mjlab_combat.seeding import derive_round_seeds, resolve_seed
 from mjlab_combat.submission import infer_validated
 from mjlab_combat.terminations import FINISH_KO, FINISH_TIMEOUT, WINNER_DRAW, WINNER_ROBOT_A, WINNER_ROBOT_B
@@ -49,6 +50,7 @@ class G1RoundResult:
   policy_fault_b: str | None
   all_obs_finite: bool
   video_path: str | None
+  replay_path: str | None
   frames_written: int
   wall_time_s: float
   env_steps_per_s: float
@@ -117,9 +119,12 @@ class G1RoundRunner:
     initial_hp_b: float = 100.0,
     max_steps: int = 1500,
     video_path: str | Path | None = None,
+    replay_path: str | Path | None = None,
     frame_skip: int = 1,
     record_trace: bool = True,
     seed_policies: bool = True,
+    meta_policy_seed_a: int | None = None,
+    meta_policy_seed_b: int | None = None,
   ) -> G1RoundResult:
     base_seed = resolve_seed(seed)
     child_seeds = derive_round_seeds(base_seed)
@@ -132,7 +137,7 @@ class G1RoundRunner:
       policy_a.reset_seed(child_seeds["policy_a"])
       policy_b.reset_seed(child_seeds["policy_b"])
 
-    writer = None
+    video_writer = None
     frames_written = 0
     if video_path is not None:
       import imageio.v2 as imageio
@@ -140,11 +145,25 @@ class G1RoundRunner:
       video_path = Path(video_path)
       video_path.parent.mkdir(parents=True, exist_ok=True)
       fps = int(round((1.0 / self.env.step_dt) / frame_skip))
-      writer = imageio.get_writer(video_path, fps=fps, codec="libx264", quality=8)
+      video_writer = imageio.get_writer(video_path, fps=fps, codec="libx264", quality=8)
       frame = self.env.render()
       if frame is not None:
-        writer.append_data(frame)
+        video_writer.append_data(frame)
         frames_written += 1
+
+    replay_writer = None
+    if replay_path is not None:
+      replay_path = Path(replay_path)
+      replay_writer = G1CombatReplayWriter(self.env, meta={
+        "seed": base_seed,
+        "env_seed": child_seeds["env"],
+        "policy_seed_a": meta_policy_seed_a if meta_policy_seed_a is not None else (child_seeds["policy_a"] if seed_policies else None),
+        "policy_seed_b": meta_policy_seed_b if meta_policy_seed_b is not None else (child_seeds["policy_b"] if seed_policies else None),
+        "initial_hp_a": float(initial_hp_a),
+        "initial_hp_b": float(initial_hp_b),
+        "max_steps": int(max_steps),
+      })
+      replay_writer.capture_state()
 
     trace = {
       "time_s": [],
@@ -212,10 +231,17 @@ class G1RoundRunner:
           trace["damage_taken_b_step"].append(float(damage.damage_taken_b_step[0].item()))
           trace["reward_a_centric"].append(float(reward[0].item()))
 
-        if writer is not None and (step + 1) % frame_skip == 0:
+        if replay_writer is not None:
+          replay_writer.append_step(
+            action_np,
+            bool(terminated[0].item()),
+            bool(time_out[0].item()),
+          )
+
+        if video_writer is not None and (step + 1) % frame_skip == 0:
           frame = self.env.render()
           if frame is not None:
-            writer.append_data(frame)
+            video_writer.append_data(frame)
             frames_written += 1
 
         terminal = bool(terminated[0].item())
@@ -223,8 +249,8 @@ class G1RoundRunner:
         if terminal or truncated:
           break
     finally:
-      if writer is not None:
-        writer.close()
+      if video_writer is not None:
+        video_writer.close()
 
     elapsed = time.time() - start
     damage = self.env.scene["combat_damage"]
@@ -245,7 +271,7 @@ class G1RoundRunner:
     else:
       finish_reason = FINISH_LABELS.get(finish_code, str(finish_code))
 
-    return G1RoundResult(
+    result = G1RoundResult(
       seed=base_seed,
       env_seed=child_seeds["env"],
       steps=steps,
@@ -267,6 +293,7 @@ class G1RoundRunner:
       policy_fault_b=fault_b,
       all_obs_finite=all_obs_finite,
       video_path=str(video_path) if video_path is not None else None,
+      replay_path=str(replay_path) if replay_path is not None else None,
       frames_written=frames_written,
       wall_time_s=elapsed,
       env_steps_per_s=steps / elapsed if elapsed > 0 else 0.0,
@@ -274,3 +301,14 @@ class G1RoundRunner:
       infer_time_ms_b=infer_time_b * 1000.0,
       trace=trace,
     )
+    if replay_writer is not None:
+      replay_writer.save(replay_path, extra_meta={
+        "steps": result.steps,
+        "finish_reason": result.finish_reason,
+        "finish_reason_code": result.finish_reason_code,
+        "winner": result.winner,
+        "winner_code": result.winner_code,
+        "final_hp_a": result.hp_a,
+        "final_hp_b": result.hp_b,
+      })
+    return result

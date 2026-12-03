@@ -35,6 +35,17 @@ action_batch = policy.infer_batch(obs_batch, reset_batch)
 - Humanoid21 `Policy.act()` 协议；
 - Humanoid21 RoundRunner/MatchRunner 实现代码。
 
+### 可视化与转播边界
+
+开源环境中的视频能力只定位为 **neutral fixed-camera debug video**：
+
+- arena 使用无公司品牌文字的中性贴图；
+- 不包含 `powered by D-Robotics` 等平台转播包装；
+- robot A/B 只有 torso shell 的暖红/冷蓝视觉 tint，用于区分双方；
+- 官方动态转播相机、品牌墙面、HP overlay/scorebug 等应在平台侧离线视频管线中实现，不属于仿真核心。
+
+为支持“数据生成与转播渲染分离”，round/match runner 可以额外写出版本化 replay 文件。replay 记录 root pose、joint positions、HP/damage/action 与元数据，不记录渲染像素；同一份 replay 后续可被固定相机 debug renderer 或平台 broadcast renderer 重复消费。
+
 ---
 
 ## 2. 提交物格式
@@ -156,6 +167,7 @@ PYTHONPATH=$PWD .venv/bin/python scripts/run_round.py \
   --seed 43 \
   --device cuda:4 \
   --video \
+  --replay \
   --out runs/g1_round_zero_zero
 ```
 
@@ -166,7 +178,8 @@ PYTHONPATH=$PWD .venv/bin/python scripts/run_round.py \
 ```text
 round_result.json   # round summary
 round_trace.json    # per-step HP/damage/reward trace
-round.mp4           # --video 时输出
+round.mp4           # --video 时输出：中性固定相机 debug video
+round_replay.npz    # --replay 时输出：g1-combat-replay-v1
 ```
 
 round runner 行为：
@@ -203,6 +216,7 @@ PYTHONPATH=$PWD .venv/bin/python scripts/run_match.py \
   --total-rounds 6 \
   --initial-health 100 \
   --video \
+  --replay \
   --out runs/g1_match
 ```
 
@@ -210,9 +224,12 @@ PYTHONPATH=$PWD .venv/bin/python scripts/run_match.py \
 
 ```text
 match_result.json
-videos/round_1.mp4
+videos/round_1.mp4      # --video 时输出：中性固定相机 debug videos
 ...
 videos/round_6.mp4
+replays/round_1.npz     # --replay 时输出：每 round 一个 replay
+...
+replays/round_6.npz
 ```
 
 match 语义：
@@ -233,7 +250,36 @@ HP carry-over 实现方式：round reset 后、第一次 policy inference 前，
 
 ---
 
-## 8. 结果字段
+## 8. Replay 格式与离线固定相机渲染
+
+`--replay` 会写出 `g1-combat-replay-v1` `.npz`：
+
+| array | shape | 含义 |
+|---|---|---|
+| `root_pose_a/b` | `(T+1,7)` | `x,y,z,qw,qx,qy,qz`，包含 reset 初始帧 |
+| `joint_pos_a/b` | `(T+1,29)` | 每个 control-step 边界关节位置 |
+| `action_a/b` | `(T,29)` | 原样 policy action，未 clip |
+| `hp_a/b` | `(T+1,)` | HP trace，match 中包含 carry-over initial HP |
+| `damage_taken_a/b` | `(T+1,)` | round 内累计伤害 |
+| `terminated/time_out` | `(T,)` | 每步 terminal flags |
+| `meta_json` | scalar | format version、dt、seed、joint names、winner 等元数据 |
+
+该格式不存裸 MJLab `qpos` 索引布局，也不存像素，因此后续 renderer 不需要复算物理即可重建视觉状态。
+
+离线固定相机 debug renderer：
+
+```bash
+PYTHONPATH=$PWD .venv/bin/python scripts/render_replay_fixed.py \
+  --replay runs/g1_round_zero_zero/round_replay.npz \
+  --out runs/g1_round_zero_zero/replay_fixed.mp4 \
+  --device cuda:4
+```
+
+这个脚本只用于验证 replay 和基础可视化；它不是平台转播渲染器，也不实现动态转播相机或品牌包装。
+
+---
+
+## 9. 结果字段
 
 `round_result.json` 关键字段：
 
@@ -248,6 +294,7 @@ HP carry-over 实现方式：round reset 后、第一次 policy inference 前，
 | `hit_count_taken_*` | 当前 round 内有效 contact-substep 计数 |
 | `policy_fault_a/b` | policy 异常或非法输出；无故障为 null |
 | `all_obs_finite` | observation finite 检查 |
+| `replay_path` | replay 文件路径；未开启为 null |
 | `frames_written` | 视频帧数 |
 | `infer_time_ms_a/b` | 本场 round policy host-side inference 总耗时 |
 
@@ -262,7 +309,7 @@ HP carry-over 实现方式：round reset 后、第一次 policy inference 前，
 
 ---
 
-## 9. 当前验证证据
+## 10. 当前验证证据
 
 以下证据文件由当前实现生成：
 
@@ -278,12 +325,17 @@ HP carry-over 实现方式：round reset 后、第一次 policy inference 前，
 | invalid NaN / HP carryover smoke | `runs/g1_runner_semantics_test.log` |
 | 2-round match smoke | `runs/g1_match_smoke/match_result.json` |
 | 6-round short match smoke | `runs/g1_match_zero_zero_smoke/match_result.json` |
+| neutral visual reset frame | `runs/neutral_visual/reset_frame.png` |
+| post-texture env contract validation | `runs/neutral_visual/env_contract_validation.json` |
+| round replay smoke | `runs/replay_smoke/round_replay.npz` |
+| replay offline fixed-camera comparison | `runs/replay_smoke/replay_fixed.mp4`（51/51 frames pixel-identical） |
+| match replay integration smoke | `runs/replay_match_smoke/replays/` |
 
 注意：`runs/` 默认不进 git，仅作为本地验证证据。
 
 ---
 
-## 10. 当前限制
+## 11. 当前限制
 
 1. 正式 `run_round.py/run_match.py` 当前串行执行单场 round/match；批量并行评测接口已经体现在 policy contract 中，但 parallel evaluation runner 尚未实现。
 2. runner 的 HP/damage 调试粒度是 control step，不是 physics substep。

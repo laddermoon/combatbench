@@ -136,6 +136,18 @@ adapter 内部强制 `num_envs=1` 和 `auto_reset=False`，并返回 `RoundResul
 
 ---
 
+## 3.1 开源可视化边界与 replay
+
+当前开源环境只提供 **中性固定相机 debug video**。arena 已接入 floor/ceiling/wall 贴图以改善空间可读性，但墙面不包含 `powered by D-Robotics` 或平台官方转播包装。robot A/B 只有 torso shell 的暖红/冷蓝 tint，用于区分双方；这些改动均为 visual material，不改变 collision、mass、actuator 或 observation/action contract。
+
+正式比赛数据与视频生产分层：
+
+1. round/match runner 可写 `g1-combat-replay-v1` kinematic replay；
+2. `scripts/render_replay_fixed.py` 可离线重放并用固定相机渲染；
+3. 平台 broadcast camera、品牌贴图、HP overlay/scorebug 不属于仿真核心，应消费 replay 后在平台侧渲染。
+
+---
+
 ## 4. 视频 rollout
 
 零策略：
@@ -263,7 +275,10 @@ cd /data1/mono/things/combatbench/envs/g1
 | `mjlab_combat/terminations.py` | KO/timeout 和 combat extras |
 | `mjlab_combat/evaluation.py` | 单局 external-policy evaluation adapter |
 | `mjlab_combat/policies.py` | zero/random/scripted-punch demo policies |
-| `arena_circular.xml` | 从 Humanoid21 circular arena 拆出的固定场地 |
+| `arena_circular.xml` | Humanoid21 circular arena 几何 + 中性无品牌贴图 |
+| `textures/` | 开源环境使用的中性 floor/ceiling/wall 视觉资产 |
+| `mjlab_combat/replay.py` | `g1-combat-replay-v1` replay 写入/读取 |
+| `scripts/render_replay_fixed.py` | replay 离线固定相机 debug renderer |
 | `scripts/rollout_video.py` | 单局 rollout + MP4 录制 |
 | `scripts/evaluate_round.py` | external-policy adapter CLI |
 | `scripts/validate_strike.py` | 近距离脚本化打击 validation |

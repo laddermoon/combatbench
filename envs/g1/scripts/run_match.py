@@ -23,7 +23,8 @@ def parse_args() -> argparse.Namespace:
   parser.add_argument("--total-rounds", type=int, default=6)
   parser.add_argument("--initial-health", type=float, default=100.0)
   parser.add_argument("--max-steps-per-round", type=int, default=1500)
-  parser.add_argument("--video", action="store_true")
+  parser.add_argument("--video", action="store_true", help="write neutral fixed-camera debug videos")
+  parser.add_argument("--replay", action="store_true", help="write one versioned kinematic replay npz per round")
   parser.add_argument("--width", type=int, default=960)
   parser.add_argument("--height", type=int, default=540)
   return parser.parse_args()
@@ -48,6 +49,7 @@ def main() -> None:
       loaded_b.policy,
       seed=args.seed,
       video_dir=args.out / "videos" if args.video else None,
+      replay_dir=args.out / "replays" if args.replay else None,
       max_steps_per_round=args.max_steps_per_round,
     )
   output = args.out / "match_result.json"
