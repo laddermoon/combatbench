@@ -92,3 +92,9 @@ def apply_patches(proprio97: bool = True, env: str = "cb") -> None:
       )
 
   sm_training.MotionActor = CbMotionActor
+  # The eval/play path builds actors via rl.inference.load_actor, which binds
+  # MotionActor from models.policy directly — rebind it too so the loaded
+  # observation_scale buffer has the 97-dim shape the checkpoints carry.
+  import src.tasks.supermimic.rl.inference as sm_inference
+
+  sm_inference.MotionActor = CbMotionActor
