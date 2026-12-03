@@ -37,6 +37,37 @@ def main() -> None:
     proprio97=os.environ.get("SM_PROPrio97", "1") != "0", env=env_variant
   )
 
+  # SM_INIT_FROM=<last.pt>: warm-start world/actor/critic (+optimizers) from a
+  # checkpoint whose motion library differs (e.g. a converged subset run), so
+  # the strict --resume clips/config equality check does not apply. Per-step LR
+  # is rewritten by the schedule, so optimizer state is safe to carry over.
+  init_from = os.environ.get("SM_INIT_FROM")
+  if init_from:
+    import torch
+
+    from src.tasks.supermimic.rl.online_training import OnlineTrainer
+
+    original_bootstrap = OnlineTrainer.bootstrap
+
+    def bootstrap_then_init(self):
+      original_bootstrap(self)
+      saved = torch.load(init_from, map_location="cpu", weights_only=True)
+      for name in (
+        "world",
+        "actor",
+        "critic",
+        "world_optimizer",
+        "actor_optimizer",
+        "critic_optimizer",
+      ):
+        getattr(self, name).load_state_dict(saved[name])
+      print(
+        f"[sm_port] warm-started world/actor/critic from {init_from} "
+        f"(iter {saved.get('iteration')})"
+      )
+
+    OnlineTrainer.bootstrap = bootstrap_then_init
+
   spec = importlib.util.spec_from_file_location(
     "train_supermimic", VENDOR / "scripts" / "train_supermimic.py"
   )
