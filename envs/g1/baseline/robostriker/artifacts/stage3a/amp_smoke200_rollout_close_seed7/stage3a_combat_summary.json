@@ -1,0 +1,69 @@
+{
+  "stage3_checkpoint": "baseline/robostriker/runs/stage3a/robostriker_stage3a/2026-12-03_15-45-54_amp_smoke200_sched50_seed33/model_199.pt",
+  "stage2_checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt",
+  "self_side": "robot_a",
+  "opponent": "autopilot",
+  "initial_separation": 0.65,
+  "seed": 7,
+  "video_path": "baseline/robostriker/artifacts/stage3a/amp_smoke200_rollout_close_seed7/stage3a_combat.mp4",
+  "montage_path": "baseline/robostriker/artifacts/stage3a/amp_smoke200_rollout_close_seed7/stage3a_combat_montage.png",
+  "round_result_path": "baseline/robostriker/artifacts/stage3a/amp_smoke200_rollout_close_seed7/round_result.json",
+  "policy_trace_path": "baseline/robostriker/artifacts/stage3a/amp_smoke200_rollout_close_seed7/stage3a_policy_trace.json",
+  "round": {
+    "steps": 300,
+    "sim_time_s": 6.0,
+    "finish_reason": "none",
+    "winner": "ongoing",
+    "hp_a": 100.0,
+    "hp_b": 100.0,
+    "damage_taken_a": 0.0,
+    "damage_taken_b": 0.0,
+    "hit_count_taken_a": 0.0,
+    "hit_count_taken_b": 0.0,
+    "all_obs_finite": true
+  },
+  "highlevel_trace": {
+    "dz_l2": {
+      "min": 1.093163251876831,
+      "max": 8.119739532470703,
+      "mean": 3.097576856613159
+    },
+    "dz_mean_abs": {
+      "min": 0.16088370978832245,
+      "max": 0.9332233667373657,
+      "mean": 0.40495771169662476
+    },
+    "dz_max_abs": {
+      "min": 0.429867684841156,
+      "max": 6.24929666519165,
+      "mean": 1.784729242324829
+    }
+  },
+  "lowlevel_trace": {
+    "z_norm": {
+      "min": 0.9999998807907104,
+      "max": 1.0000001192092896,
+      "mean": 1.0
+    },
+    "z_mean_abs": {
+      "min": 0.08910296857357025,
+      "max": 0.10574779659509659,
+      "mean": 0.09490382671356201
+    },
+    "action_min": {
+      "min": -4.3382368087768555,
+      "max": -0.8874216079711914,
+      "mean": -3.5400586128234863
+    },
+    "action_max": {
+      "min": 0.9049375653266907,
+      "max": 4.67659330368042,
+      "mean": 2.6185989379882812
+    },
+    "action_l2": {
+      "min": 2.807504892349243,
+      "max": 11.071526527404785,
+      "mean": 8.278502464294434
+    }
+  }
+}

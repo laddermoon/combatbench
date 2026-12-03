@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+
+import numpy as np
 import sys
 from pathlib import Path
 
@@ -11,7 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import torch
 
+from mjlab.utils.lab_api.math import quat_apply_inverse
+
 from mjlab_combat import make_g1_combat_env
+from mjlab_robostriker.stage3.amp import AMPCfg, extract_amp_frame_batch
 from mjlab_robostriker.stage3.hierarchy import extract_decoder_observation_batch
 from mjlab_robostriker.stage3.runner import Stage3aCombatRunner
 
@@ -28,6 +33,13 @@ def main() -> None:
   parser.add_argument("--num-envs", type=int, default=4)
   parser.add_argument("--train-side", choices=("robot_a", "robot_b"), default="robot_a")
   parser.add_argument("--opponent", choices=("zero", "random", "autopilot"), default="autopilot")
+  parser.add_argument("--enable-amp", action="store_true")
+  parser.add_argument(
+    "--amp-motion-dir",
+    type=str,
+    default=str(Path(__file__).resolve().parents[3] / "baseline" / "data" / "robostriker" / "motions_mjcf" / "boxing_20251226"),
+  )
+  parser.add_argument("--amp-max-clips", type=int, default=4)
   parser.add_argument("--out", type=Path, required=True)
   args = parser.parse_args()
 
@@ -40,6 +52,8 @@ def main() -> None:
     train_side=args.train_side,
     opponent_mode=args.opponent,
     seed=args.seed,
+    amp_cfg=AMPCfg(motion_max_clips=args.amp_max_clips, reward_schedule_epoch=0) if args.enable_amp else None,
+    amp_motion_dir=args.amp_motion_dir if args.enable_amp else None,
   )
 
   checks: dict[str, object] = {}
@@ -127,6 +141,52 @@ def main() -> None:
     post_reset_step = runner._rollout_action(obs_reset)
   checks["post_reset_action_finite"] = _finite(post_reset_step["ego_joint_action"])
   checks["manual_reset_pending_cleared"] = not bool(env._manual_reset_pending[0].item())
+
+  if runner.amp_system is not None:
+    amp = runner.amp_system
+    checks["amp_demo_meta"] = amp.demo_meta
+    checks["amp_demo_buffer_size"] = len(amp.demo_buffer)
+    checks["amp_demo_expected_clip_count"] = min(args.amp_max_clips, amp.demo_meta["clip_count"])
+    demo_sample = amp.demo_buffer.sample(16)
+    checks["amp_demo_sample_shape"] = list(demo_sample.shape)
+    checks["amp_demo_sample_finite"] = _finite(demo_sample)
+    first_motion = sorted(Path(args.amp_motion_dir).glob("*.npz"))[0]
+    motion_joint_names = [str(x) for x in np.load(first_motion)["joint_names"].tolist()]
+    env_joint_names = [str(x) for x in env.scene[runner.train_side].joint_names]
+    checks["amp_joint_names_match_env_order"] = motion_joint_names == env_joint_names
+    ego_entity = env.scene[runner.train_side]
+    pelvis_idx = ego_entity.body_names.index("pelvis")
+    pelvis_quat = ego_entity.data.body_link_pose_w[:, pelvis_idx, 3:7]
+    pelvis_ang_w = ego_entity.data.body_link_vel_w[:, pelvis_idx, 3:6]
+    pelvis_ang_b = quat_apply_inverse(pelvis_quat, pelvis_ang_w)
+    imu_ang = env.scene[f"{runner.train_side}/imu_ang_vel"].data
+    checks["amp_pelvis_gyro_body_frame_max_abs_error"] = float((pelvis_ang_b - imu_ang).abs().max().item())
+    checks["amp_base_ang_vel_frame_correct"] = checks["amp_pelvis_gyro_body_frame_max_abs_error"] < 1e-5
+
+    # Verify chronological agent history: after reset at the initial frame and
+    # one env step, the pair must be [initial_frame,post_step_frame].
+    amp.reset_history(obs[runner.actor_key].to(args.device))
+    initial_amp_frame = extract_amp_frame_batch(obs[runner.actor_key].to(args.device))
+    post_amp_frame = extract_amp_frame_batch(obs2[runner.actor_key].to(args.device))
+    amp_hist = amp.append_history(obs2[runner.actor_key].to(args.device))
+    checks["amp_history_shape"] = list(amp_hist.shape)
+    checks["amp_history_finite"] = _finite(amp_hist)
+    checks["amp_history_previous_correct"] = bool(torch.allclose(amp_hist[:, :61], initial_amp_frame, atol=1e-6))
+    checks["amp_history_current_correct"] = bool(torch.allclose(amp_hist[:, 61:], post_amp_frame, atol=1e-6))
+    amp_norm = amp.normalize_history(amp_hist)
+    checks["amp_normalized_shape"] = list(amp_norm.shape)
+    checks["amp_normalized_finite"] = _finite(amp_norm)
+    amp_reward = amp.compute_reward(amp_norm)
+    checks["amp_reward_shape"] = list(amp_reward.shape)
+    checks["amp_reward_finite"] = _finite(amp_reward)
+    amp_metrics = amp.train_discriminator(amp_hist.reshape(-1, 122), num_updates=2)
+    checks["amp_train_metrics"] = {k: float(v) for k, v in amp_metrics.items()}
+    checks["amp_train_metrics_finite"] = all(np.isfinite(list(amp_metrics.values())).tolist())
+    # Restore the post-reset AMP state before checking the manual-reset invariant;
+    # the chronological-history check above intentionally advanced the buffer.
+    amp.reset_history(obs_reset[runner.actor_key].to(args.device))
+    reset_amp_frame0 = extract_amp_frame_batch(obs_reset[runner.actor_key].to(args.device))[0]
+    checks["amp_manual_reset_env0_history_backfilled"] = bool(torch.allclose(amp.history.previous[0], reset_amp_frame0, atol=1e-6))
 
   bool_checks = []
   def collect(x):

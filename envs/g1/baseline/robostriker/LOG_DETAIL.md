@@ -735,3 +735,132 @@ Artifacts:
 **Conclusion:**
 
 Stage3a trainer skeleton、latent residual pipeline、manual reset、PPO update、checkpoint deployment loop 已打通。下一步不应直接长训 self-play；应先补 AMP/style regularization，并用正式 Stage1/Stage2 低层模型替换 verify1000 checkpoint，再做 1000-iteration 级 warmup 学习能力和行为质量评估。
+
+## [2026-12-03 16:05] Stage3a AMP integration + smoke validation
+
+**Why:** 第二阶段 smoke 显示，缺少 style constraint 时 latent exploration 会破坏 facing/upright balance，且纯 task shaping 可能奖励坏姿态。第三步实现 AMP，用 reference boxing motion 给高层 latent residual policy 提供 motion-prior regularization。
+
+**Implemented:**
+
+- `envs/g1/mjlab_robostriker/stage3/amp.py`
+  - `extract_amp_frame_batch`: 从 frozen obs152 提取 `base_ang_vel(3)+joint_pos_rel(29)+joint_vel(29)`，单帧 61 维
+  - `AMPHistory`: per-env chronological `[previous,current]` 2-step history，输出 122 维
+  - `CircularBuffer`: agent replay/demo buffer
+  - `AMPDiscriminator`: `[1024,1024,512]` MLP
+  - `AMPSystem`: normalizer、reward schedule、BCE+replay+gradient penalty discriminator training
+- `scripts/validate_amp_distribution.py`
+- `train_stage3a.py` 增加 AMP CLI 配置，默认启用 AMP，`--no-amp` 可关闭
+- `validate_stage3a.py` 增加 AMP 接口验证
+
+**Intentional corrections vs upstream:**
+
+1. upstream demo 使用 raw `joint_pos`，env AMP 使用 `joint_pos_rel`；本实现统一为 `joint_pos_rel`。
+2. upstream demo 直接使用 `body_ang_vel_w`，但 env/IMU gyro 实际是 pelvis/body-frame angular velocity；本实现用 pelvis quaternion 将 world angular velocity 转到 body frame。
+3. upstream agent/demo 2-step history 顺序看起来不一致；本实现统一为 chronological `[previous,current]`。
+4. normalizer 不在每个 discriminator inner update 中反复在线漂移，而是每个 outer iteration 用 current/replay/demo 汇总更新一次，然后固定用于该轮训练。
+
+**Validation command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/validate_stage3a.py \
+  --stage2-checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt \
+  --device cuda:0 --num-envs 4 --seed 9 --opponent autopilot \
+  --enable-amp --amp-max-clips 4 \
+  --out baseline/robostriker/artifacts/stage3a/validation_amp_seed9
+```
+
+**Validation result:** `all_passed=true`
+
+关键结果：
+
+- 4 clips 加载出 3,584 个 122 维 AMP demo samples
+- motion joint names 与 env joint order 完全一致
+- pelvis-body angular velocity 与 `imu_ang_vel` max abs error `2.98e-8`
+- agent history first/second slot 分别正确等于 initial/post-step frame
+- AMP normalize/reward/discriminator update finite
+- forced-KO manual reset 后 AMP previous-frame buffer 也正确重置
+
+Artifact:
+
+- `artifacts/stage3a/validation_amp_seed9/stage3a_validation.json`
+
+**50-iteration smoke:**
+
+```bash
+--max-iterations 50 --amp-reward-schedule-epoch 20
+```
+
+目的只是验证 schedule switch 和混合 reward。全部完成，无 NaN；artifact 在 `artifacts/stage3a/amp_smoke50_sched20_seed32/`。
+
+**200-iteration smoke command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/train_stage3a.py \
+  --stage2-checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt \
+  --device cuda:0 --seed 33 --num-envs 64 --max-iterations 200 \
+  --num-steps-per-env 24 --save-interval 100 --opponent autopilot \
+  --amp-reward-schedule-epoch 50 \
+  --run-name amp_smoke200_sched50_seed33
+```
+
+**200-iteration result:**
+
+- run dir: `runs/stage3a/robostriker_stage3a/2026-12-03_15-45-54_amp_smoke200_sched50_seed33/`
+- 200/200 iterations，307,200 env steps，112.9s，约 2.7k env steps/s
+- full 86 clips / 88,226 demo samples
+- 前 50 iter pure AMP，之后 `0.8 task + 0.2 disc`
+- 无 NaN/crash，checkpoint `model_199.pt` 可被 deployment loader 使用
+
+关键曲线：
+
+- `face_opponent`: `0.9996 -> 0.1831@49 -> 0.5741@100 -> 0.9582@199`
+- `balance`: `0.9818 -> 0.1694@49 -> 0.8345@100 -> 0.9624@199`
+- `disc_loss`: `496.99 -> 13.89@49 -> 4.40@100 -> 2.13@199`
+- `disc_demo_acc`: `0.533 -> ~1.0`
+- `disc_agent_acc`: 最终约 `0.9955`
+
+解释：前 50 iter 中探索仍破坏平衡，但继续混合训练后 facing/upright 恢复，说明 AMP/style signal 至少对稳定性有正面作用。不过这不是 controlled ablation，不能宣称 AMP 已经解决 combat quality。
+
+**Deployment rollout command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_stage3a_video.py \
+  --checkpoint baseline/robostriker/runs/stage3a/robostriker_stage3a/2026-12-03_15-45-54_amp_smoke200_sched50_seed33/model_199.pt \
+  --out baseline/robostriker/artifacts/stage3a/amp_smoke200_rollout_close_seed7 \
+  --device cuda:0 --policy-device cpu --seed 7 --max-steps 300 \
+  --self-side robot_a --opponent autopilot --initial-separation 0.65
+```
+
+Result:
+
+- 300 steps / 6s，无 termination，obs finite，HP 100/100
+- high-level deterministic dz L2 mean 约 `3.10`
+- montage 中双方保持站立，但仍逐渐分开，没有持续 engagement 或有效打击
+
+**Distribution diagnostic command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=7 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/validate_amp_distribution.py \
+  --stage2-checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_10-52-35_verify1000_teacher3000/model_999.pt \
+  --stage3-checkpoint baseline/robostriker/runs/stage3a/robostriker_stage3a/2026-12-03_15-45-54_amp_smoke200_sched50_seed33/model_199.pt \
+  --amp-motion-dir baseline/data/robostriker/motions_mjcf/boxing_20251226 \
+  --device cuda:0 --seed 13 --num-envs 8 --steps 120 \
+  --out baseline/robostriker/artifacts/stage3a/amp_distribution_seed13
+```
+
+Result:
+
+- zero-residual autopilot 仍有约 `99.2%` samples 被判为 fake
+- autopilot AMP reward mean `0.0124` vs demo `0.2137`
+- joint velocity mean abs：agent `1.237` vs demo `0.785`
+- joint_pos_rel std mean：agent `0.180` vs demo `0.272`
+
+解释：即使 dz=0，verify1000 low-level/combat rollout 分布仍明显不像 reference。这可能是低层 checkpoint 太弱、combat perturbation、或残余 motion statistics mismatch 共同导致。正式解释 AMP 对 combat 的帮助前，应换成正式 Stage1/Stage2 低层模型。
+
+**Conclusion:**
+
+AMP 训练链路和接口已经闭环，并出现恢复 upright/facing 的正面信号；但战斗 engagement/offense 仍未出现。下一步优先级：等 Stage1 formal30k 完成 -> 训练正式 Stage2 -> 用正式低层做 1000-iteration 级 Stage3a AMP warmup，而不是继续在 verify1000 低层上过度调参。

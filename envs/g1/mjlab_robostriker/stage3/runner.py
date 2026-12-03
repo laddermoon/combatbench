@@ -18,6 +18,7 @@ import torch
 from torch.utils.tensorboard import SummaryWriter
 
 from mjlab_robostriker.stage2.models import UpdatingEmpiricalNormalization
+from mjlab_robostriker.stage3.amp import AMP_OBS_DIM, AMPCfg, AMPSystem
 from mjlab_robostriker.stage3.hierarchy import (
   FrozenStage2LowLevel,
   extract_decoder_observation_batch,
@@ -63,6 +64,8 @@ class Stage3aCombatRunner:
     normalize_z: bool = True,
     ppo_cfg: Stage3PPOCfg | None = None,
     reward_cfg: Stage3RewardCfg | None = None,
+    amp_cfg: AMPCfg | None = None,
+    amp_motion_dir: str | None = None,
     save_interval: int = 100,
   ) -> None:
     if train_side not in {"robot_a", "robot_b"}:
@@ -82,6 +85,8 @@ class Stage3aCombatRunner:
     self.normalize_z = normalize_z
     self.ppo_cfg = ppo_cfg or Stage3PPOCfg()
     self.reward_cfg = reward_cfg or Stage3RewardCfg()
+    self.amp_cfg = amp_cfg
+    self.amp_motion_dir = amp_motion_dir
     self.save_interval = int(save_interval)
 
     torch.manual_seed(seed)
@@ -122,6 +127,21 @@ class Stage3aCombatRunner:
 
     self.optimizer = torch.optim.Adam(self.model.parameters(), lr=self.ppo_cfg.learning_rate)
     self.reward_shaper = Stage3RewardShaper(self.env, train_side, self.reward_cfg)
+    self.amp_system: AMPSystem | None = None
+    if self.amp_cfg is not None and self.amp_cfg.enable_amp:
+      if not self.amp_motion_dir:
+        raise ValueError("amp_motion_dir is required when AMP is enabled")
+      ego_entity = self.env.scene[self.train_side]
+      default_joint_pos = ego_entity.data.default_joint_pos
+      if default_joint_pos.ndim == 2:
+        default_joint_pos = default_joint_pos[0]
+      self.amp_system = AMPSystem(
+        self.amp_cfg,
+        motion_dir=self.amp_motion_dir,
+        default_joint_pos=default_joint_pos.detach().cpu().numpy(),
+        num_envs=self.num_envs,
+        device=device,
+      )
     self.storage = Stage3RolloutStorage(
       self.ppo_cfg.num_steps_per_env,
       self.num_envs,
@@ -141,6 +161,8 @@ class Stage3aCombatRunner:
     opp_frame = extract_decoder_observation_batch(obs[self.opponent_actor_key].to(self.device))
     self.lowlevel.reset_history(ego_frame, env_ids)
     self.opponent.reset(opp_frame, env_ids)
+    if self.amp_system is not None:
+      self.amp_system.reset_history(obs[self.actor_key].to(self.device), env_ids)
 
   def _reset_done_envs(self, obs: dict[str, torch.Tensor], done_ids: torch.Tensor) -> dict[str, torch.Tensor]:
     """Reset completed envs when needed and re-backfill their low-level histories."""
@@ -284,10 +306,19 @@ class Stage3aCombatRunner:
         "joint_action_l2": torch.zeros((), device=self.device),
         "env_reward_a_centric": torch.zeros((), device=self.device),
         "shaped_reward": torch.zeros((), device=self.device),
+        "disc_reward": torch.zeros((), device=self.device),
+        "training_reward": torch.zeros((), device=self.device),
       }
+      amp_rollout = (
+        torch.zeros(self.ppo_cfg.num_steps_per_env, self.num_envs, AMP_OBS_DIM, device=self.device)
+        if self.amp_system is not None
+        else None
+      )
+      if self.amp_system is not None:
+        self.amp_system.update_reward_schedule(it)
 
       with torch.inference_mode():
-        for _ in range(self.ppo_cfg.num_steps_per_env):
+        for step_i in range(self.ppo_cfg.num_steps_per_env):
           step_data = self._rollout_action(obs)
           obs, env_reward, terminated, time_out, extras = self.env.step(step_data["env_action"])
           terminated = terminated.to(self.device)
@@ -302,8 +333,16 @@ class Stage3aCombatRunner:
             step_data["latent_action"],
           )
           dones = terminated | time_out
+          disc_reward = torch.zeros_like(shaped_reward)
+          training_reward = shaped_reward
+          if self.amp_system is not None and amp_rollout is not None:
+            amp_obs = self.amp_system.append_history(obs[self.actor_key].to(self.device))
+            amp_rollout[step_i].copy_(amp_obs)
+            amp_obs_norm = self.amp_system.normalize_history(amp_obs)
+            disc_reward = self.amp_system.compute_reward(amp_obs_norm)
+            training_reward = self.amp_system.mix_reward(shaped_reward, disc_reward)
           # Timeout bootstrap: timeout is a truncation boundary, not a true terminal state.
-          stored_reward = shaped_reward + self.ppo_cfg.gamma * step_data["value"] * time_out.to(torch.float32)
+          stored_reward = training_reward + self.ppo_cfg.gamma * step_data["value"] * time_out.to(torch.float32)
           self.storage.add(
             actor_obs=step_data["actor_obs"],
             critic_obs=step_data["critic_obs"],
@@ -328,8 +367,10 @@ class Stage3aCombatRunner:
           diag_sums["joint_action_l2"] += torch.linalg.norm(step_data["ego_joint_action"], dim=-1).mean()
           diag_sums["env_reward_a_centric"] += env_reward.mean()
           diag_sums["shaped_reward"] += shaped_reward.mean()
+          diag_sums["disc_reward"] += disc_reward.mean()
+          diag_sums["training_reward"] += training_reward.mean()
 
-          cur_reward_sum += shaped_reward
+          cur_reward_sum += training_reward
           cur_episode_length += 1
           done_ids = dones.nonzero(as_tuple=True)[0]
           if done_ids.numel() > 0:
@@ -354,6 +395,12 @@ class Stage3aCombatRunner:
         normalize_advantage=self.ppo_cfg.normalize_advantage,
       )
       loss_dict = self._update()
+      amp_metrics: dict[str, float] = {}
+      if self.amp_system is not None and amp_rollout is not None:
+        amp_metrics = self.amp_system.train_discriminator(
+          amp_rollout.reshape(-1, AMP_OBS_DIM),
+          num_updates=self.ppo_cfg.num_learning_epochs * self.ppo_cfg.num_mini_batches,
+        )
       learn_time = time.time() - learn_start
 
       iteration_time = collection_time + learn_time
@@ -364,6 +411,12 @@ class Stage3aCombatRunner:
 
       for key, value in loss_dict.items():
         self.writer.add_scalar(f"Loss/{key}", value, it)
+      for key, value in amp_metrics.items():
+        self.writer.add_scalar(f"AMP/{key}", value, it)
+      if self.amp_system is not None:
+        self.writer.add_scalar("AMP/task_reward_w", self.amp_system.task_reward_w, it)
+        self.writer.add_scalar("AMP/disc_reward_w", self.amp_system.disc_reward_w, it)
+        self.writer.add_scalar("AMP/replay_size", len(self.amp_system.replay_buffer), it)
       self.writer.add_scalar("Policy/mean_latent_std", float(self.model.action_std.mean().item()), it)
       self.writer.add_scalar("Perf/total_fps", int(collection_size / max(iteration_time, 1e-8)), it)
       self.writer.add_scalar("Perf/collection_time", collection_time, it)
@@ -391,7 +444,9 @@ class Stage3aCombatRunner:
         f"value={loss_dict['value_loss']:.4f} surrogate={loss_dict['surrogate_loss']:.4f} "
         f"kl={loss_dict['approx_kl']:.5f} entropy={loss_dict['entropy']:.3f} "
         f"fps={int(collection_size / max(iteration_time, 1e-8))} "
-        f"reward_step={float((diag_sums['shaped_reward'] / self.ppo_cfg.num_steps_per_env).item()):.4f} "
+        f"reward_step={float((diag_sums['training_reward'] / self.ppo_cfg.num_steps_per_env).item()):.4f} "
+        f"task_step={float((diag_sums['shaped_reward'] / self.ppo_cfg.num_steps_per_env).item()):.4f} "
+        f"disc_step={float((diag_sums['disc_reward'] / self.ppo_cfg.num_steps_per_env).item()):.4f} "
         f"damage_step={float((diag_sums['env_reward_a_centric'] / self.ppo_cfg.num_steps_per_env).item()):.5f}"
       )
       if it % self.save_interval == 0:
@@ -413,6 +468,8 @@ class Stage3aCombatRunner:
       "normalize_z": self.normalize_z,
       "ppo_cfg": asdict(self.ppo_cfg),
       "reward_cfg": asdict(self.reward_cfg),
+      "amp_cfg": asdict(self.amp_cfg) if self.amp_cfg is not None else None,
+      "amp_state": self.amp_system.state_dict() if self.amp_system is not None else None,
       "dims": {
         "actor_obs": self.num_actor_obs,
         "critic_obs": self.num_critic_obs,
@@ -432,6 +489,8 @@ class Stage3aCombatRunner:
       "num_envs": self.num_envs,
       "ppo_cfg": asdict(self.ppo_cfg),
       "reward_cfg": asdict(self.reward_cfg),
+      "amp_cfg": asdict(self.amp_cfg) if self.amp_cfg is not None else None,
+      "amp_motion_dir": self.amp_motion_dir,
       "dims": {
         "actor_obs": self.num_actor_obs,
         "critic_obs": self.num_critic_obs,

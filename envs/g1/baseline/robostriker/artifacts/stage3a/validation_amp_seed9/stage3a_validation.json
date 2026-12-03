@@ -1,0 +1,189 @@
+{
+  "obs_shapes": {
+    "actor_a": [
+      4,
+      152
+    ],
+    "actor_b": [
+      4,
+      152
+    ],
+    "critic": [
+      4,
+      339
+    ]
+  },
+  "actor_dim_correct": true,
+  "critic_dim_correct": true,
+  "reset_obs_finite": true,
+  "latent_action_shape": [
+    4,
+    32
+  ],
+  "latent_action_finite": true,
+  "zero_init_actor_mean": true,
+  "ego_joint_action_shape": [
+    4,
+    29
+  ],
+  "opponent_joint_action_shape": [
+    4,
+    29
+  ],
+  "joint_actions_finite": true,
+  "env_action_shape": [
+    4,
+    58
+  ],
+  "env_action_finite": true,
+  "z_prior_finite": true,
+  "z_input_finite": true,
+  "z_input_norm_mean": 1.0,
+  "env_action_side_slices_finite": true,
+  "ego_action_echo_max_abs_error": 0.0,
+  "opponent_action_echo_max_abs_error": 0.0,
+  "ego_action_echo_correct": true,
+  "opponent_action_echo_correct": true,
+  "first_history_backfilled": true,
+  "history_shape": [
+    4,
+    10,
+    90
+  ],
+  "history_newest_is_latest_frame": true,
+  "history_oldest_remains_reset_frame_after_second_step": true,
+  "shaped_reward_shape": [
+    4
+  ],
+  "shaped_reward_finite": true,
+  "reward_components": {
+    "damage": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.0
+    },
+    "punch_proximity": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 1.0295566359867813e-16
+    },
+    "glove_distance": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.05000704526901245
+    },
+    "face_opponent": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.9999857544898987
+    },
+    "velocity_towards": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.04545460641384125
+    },
+    "balance": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.9999756217002869
+    },
+    "latent_l2": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 26.84367561340332
+    },
+    "terminal": {
+      "shape": [
+        4
+      ],
+      "finite": true,
+      "mean": 0.0
+    }
+  },
+  "step2_latent_action_shape": [
+    4,
+    32
+  ],
+  "step2_joint_action_finite": true,
+  "forced_ko_registered_env0": true,
+  "forced_done_ids": [
+    0
+  ],
+  "manual_reset_env0_hp_a": 100.0,
+  "manual_reset_env0_hp_b": 100.0,
+  "manual_reset_env0_episode_length_zero": true,
+  "manual_reset_env0_history_backfilled": true,
+  "post_reset_action_finite": true,
+  "manual_reset_pending_cleared": true,
+  "amp_demo_meta": {
+    "motion_dir": "/data1/mono/things/combatbench/envs/g1/baseline/data/robostriker/motions_mjcf/boxing_20251226",
+    "clip_count": 4,
+    "sample_count": 3584,
+    "per_clip_samples": {
+      "kangning-001.npz": 1134,
+      "kangning-001_mirror.npz": 1134,
+      "kangning-002.npz": 658,
+      "kangning-002_mirror.npz": 658
+    },
+    "history_len": 2,
+    "single_obs_dim": 61,
+    "obs_dim": 122,
+    "joint_pos_definition": "joint_pos_rel",
+    "base_ang_vel_definition": "pelvis/body-frame angular velocity",
+    "history_order": "chronological [previous,current]"
+  },
+  "amp_demo_buffer_size": 3584,
+  "amp_demo_expected_clip_count": 4,
+  "amp_demo_sample_shape": [
+    16,
+    122
+  ],
+  "amp_demo_sample_finite": true,
+  "amp_joint_names_match_env_order": true,
+  "amp_pelvis_gyro_body_frame_max_abs_error": 2.9802322387695312e-08,
+  "amp_base_ang_vel_frame_correct": true,
+  "amp_history_shape": [
+    4,
+    122
+  ],
+  "amp_history_finite": true,
+  "amp_history_previous_correct": true,
+  "amp_history_current_correct": true,
+  "amp_normalized_shape": [
+    4,
+    122
+  ],
+  "amp_normalized_finite": true,
+  "amp_reward_shape": [
+    4
+  ],
+  "amp_reward_finite": true,
+  "amp_train_metrics": {
+    "disc_loss": 889.2376403808594,
+    "disc_agent_acc": 0.0,
+    "disc_agent_replay_acc": 0.0,
+    "disc_demo_acc": 0.9755859375,
+    "disc_agent_logit": 30.484819412231445,
+    "disc_agent_replay_logit": 30.484819412231445,
+    "disc_demo_logit": 14.70028305053711,
+    "disc_grad_penalty": 171.37071990966797,
+    "disc_logit_loss": 181.6792449951172
+  },
+  "amp_train_metrics_finite": true,
+  "amp_manual_reset_env0_history_backfilled": true,
+  "all_passed": true
+}

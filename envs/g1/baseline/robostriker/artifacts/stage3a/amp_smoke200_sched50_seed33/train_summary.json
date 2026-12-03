@@ -1,0 +1,7 @@
+{
+  "run_dir": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage3a/robostriker_stage3a/2026-12-03_15-45-54_amp_smoke200_sched50_seed33",
+  "final_checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage3a/robostriker_stage3a/2026-12-03_15-45-54_amp_smoke200_sched50_seed33/model_199.pt",
+  "iterations_completed": 200,
+  "tot_timesteps": 307200,
+  "tot_time_s": 112.94903111457825
+}

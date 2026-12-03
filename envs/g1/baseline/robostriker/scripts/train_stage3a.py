@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from mjlab_combat import make_g1_combat_env
+from mjlab_robostriker.stage3.amp import AMPCfg
 from mjlab_robostriker.stage3.rewards import Stage3RewardCfg
 from mjlab_robostriker.stage3.runner import Stage3PPOCfg, Stage3aCombatRunner
 
@@ -28,6 +29,20 @@ def main() -> None:
   parser.add_argument("--terminal-win-bonus", type=float, default=5.0)
   parser.add_argument("--terminal-loss-penalty", type=float, default=5.0)
   parser.add_argument("--latent-l2-weight", type=float, default=0.0)
+  parser.add_argument("--no-amp", action="store_true", help="Disable AMP discriminator reward/style regularization")
+  parser.add_argument(
+    "--amp-motion-dir",
+    type=str,
+    default=str(Path(__file__).resolve().parents[3] / "baseline" / "data" / "robostriker" / "motions_mjcf" / "boxing_20251226"),
+  )
+  parser.add_argument("--amp-max-clips", type=int, default=0, help="Debug only; 0 loads all converted clips")
+  parser.add_argument("--amp-reward-schedule-epoch", type=int, default=400)
+  parser.add_argument("--amp-task-reward-w-initial", type=float, default=0.0)
+  parser.add_argument("--amp-disc-reward-w-initial", type=float, default=1.0)
+  parser.add_argument("--amp-task-reward-w-final", type=float, default=0.8)
+  parser.add_argument("--amp-disc-reward-w-final", type=float, default=0.2)
+  parser.add_argument("--amp-batch-size", type=int, default=512)
+  parser.add_argument("--amp-disc-reward-scale", type=float, default=0.1)
   parser.add_argument(
     "--log-root",
     type=str,
@@ -61,6 +76,20 @@ def main() -> None:
     terminal_loss_penalty=args.terminal_loss_penalty,
     latent_l2_weight=args.latent_l2_weight,
   )
+  amp_cfg = None
+  amp_motion_dir = None
+  if not args.no_amp:
+    amp_cfg = AMPCfg(
+      reward_schedule_epoch=args.amp_reward_schedule_epoch,
+      task_reward_w_initial=args.amp_task_reward_w_initial,
+      disc_reward_w_initial=args.amp_disc_reward_w_initial,
+      task_reward_w_final=args.amp_task_reward_w_final,
+      disc_reward_w_final=args.amp_disc_reward_w_final,
+      amp_batch_size=args.amp_batch_size,
+      disc_reward_scale=args.amp_disc_reward_scale,
+      motion_max_clips=args.amp_max_clips if args.amp_max_clips > 0 else None,
+    )
+    amp_motion_dir = args.amp_motion_dir
   runner = Stage3aCombatRunner(
     env=env,
     stage2_checkpoint=args.stage2_checkpoint,
@@ -71,6 +100,8 @@ def main() -> None:
     seed=args.seed,
     ppo_cfg=ppo_cfg,
     reward_cfg=reward_cfg,
+    amp_cfg=amp_cfg,
+    amp_motion_dir=amp_motion_dir,
     save_interval=save_interval,
   )
   runner.write_metadata(

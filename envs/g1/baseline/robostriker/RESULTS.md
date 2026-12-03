@@ -262,3 +262,83 @@ Deployment validation:
 - result: no termination, all observations finite, HP 100/100, no hits/damage
 - high-level deterministic residual `dz` L2 mean about `1.34`; low-level latent norm remains exactly about 1 after normalization
 - video/montage show both robots remain upright for the short horizon but separate rather than sustaining engagement. This is consistent with a 50-iteration smoke and is not a combat-quality result.
+
+## Stage3a AMP motion-prior integration and smoke
+
+Status: **AMP trainer/interface passed; positive stability signal; combat quality still not validated**
+
+Implemented:
+
+- `envs/g1/mjlab_robostriker/stage3/amp.py`
+  - chronological 2-step AMP observation history, `2 × 61 = 122` dims;
+  - demo buffer loading converted MJCF-order RoboStriker clips;
+  - agent replay buffer;
+  - AMP discriminator `[1024,1024,512]`;
+  - BCE discriminator training with current/replay/demo batches, logit regularization, and gradient penalty;
+  - AMP reward and task/AMP reward scheduling.
+- `scripts/validate_amp_distribution.py`
+  - compares zero-residual autopilot AMP feature/logit distribution against reference motion.
+
+Two upstream inconsistencies were intentionally corrected rather than copied:
+
+1. Demo joint positions are converted to `joint_pos_rel`, matching the env observation.
+2. Demo pelvis world angular velocity is transformed into pelvis/body frame, matching the pelvis IMU gyro. This was verified numerically against the simulator sensor with max error about `3e-8`.
+3. Additionally, both demo and agent history use consistent chronological `[previous,current]` order; upstream appears internally inconsistent here.
+
+Validation artifact:
+
+- `artifacts/stage3a/validation_amp_seed9/stage3a_validation.json`
+
+Passed checks include:
+
+- full Stage3a contract checks from the previous step;
+- 4-clip debug demo loading: 3,584 AMP samples;
+- AMP sample shape `(16,122)` and finite values;
+- motion joint names exactly match env joint order;
+- pelvis-body angular velocity matches the IMU gyro;
+- agent AMP history is chronological and reset correctly;
+- AMP normalization/reward/discriminator update are finite.
+
+AMP smoke runs:
+
+- 50-iteration schedule-switch smoke: `artifacts/stage3a/amp_smoke50_sched20_seed32/`
+- 200-iteration main smoke: `artifacts/stage3a/amp_smoke200_sched50_seed33/`
+  - 64 envs, 24 steps/env, 307,200 env steps;
+  - 113s wall time, about 2.7k env steps/s including PPO + AMP discriminator updates;
+  - full 86-clip reference set, 88,226 demo samples;
+  - first 50 iterations pure AMP warmup, then mixed `0.8 task + 0.2 disc`.
+
+Key 200-iteration signals:
+
+| metric | first | iter49 pure-AMP | iter100 mixed | final iter199 |
+|---|---:|---:|---:|---:|
+| task shaped reward | 0.1188 | 0.0469 | 0.0876 | 0.1061 |
+| training reward | 0.1319 | 0.0085 | 0.0729 | 0.0873 |
+| face opponent | 0.9996 | 0.1831 | 0.5741 | **0.9582** |
+| balance | 0.9818 | 0.1694 | 0.8345 | **0.9624** |
+| discriminator demo acc | 0.533 | 0.9999 | 1.0 | 1.0 |
+| discriminator agent acc | 0.748 | 0.9996 | 0.966 | 0.9955 |
+| disc loss | 497.0 | 13.9 | 4.40 | 2.13 |
+
+Interpretation:
+
+- AMP/discriminator training itself works: demo accuracy rises to 1.0, agent/replay fake detection stays high, loss and gradient penalty decrease smoothly.
+- The initial latent exploration still strongly destabilizes the weak verify1000 low-level controller during the first 50 iterations.
+- After mixed training continues, facing and upright balance recover strongly by iteration 200. This is a positive AMP/style-learning signal, but not yet a controlled ablation and not final combat quality.
+- Final glove distance becomes very small and damage remains zero: the policy is still not learning useful engagement/offense. This is expected for a 200-iteration smoke with a weak low-level checkpoint.
+
+Deployment rollout artifact:
+
+- `artifacts/stage3a/amp_smoke200_rollout_close_seed7/`
+- close 0.65m vs frozen autopilot, 300 steps / 6s;
+- no termination, all observations finite, HP 100/100, no damage;
+- both robots remain upright in the montage, but separate rather than sustaining combat engagement.
+
+AMP distribution diagnostic:
+
+- `artifacts/stage3a/amp_distribution_seed13/amp_distribution_validation.json`
+- zero-residual autopilot is still classified as fake for about 99.2% of samples by the trained discriminator;
+- autopilot mean AMP reward about `0.012` vs demo mean reward about `0.214`;
+- feature means are broadly comparable, but autopilot joint-velocity magnitude is higher (`mean_abs 1.24` vs demo `0.79`) and joint-position spread is narrower than reference.
+
+This diagnostic is important: even zero-residual autopilot is far from the reference distribution under the discriminator. Possible causes are the weak verify1000 Stage2 checkpoint, combat-distribution perturbations, and residual simulator/motion statistics differences. Therefore formal warmup training should wait for the stronger formal Stage1/Stage2 low-level model before interpreting AMP combat quality.
