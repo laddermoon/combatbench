@@ -284,6 +284,30 @@ Single hard clip: `kangning-041.npz`, 500 steps / 10s.
 
 Visual result: policy remains upright for the full episode and now follows Clip41 timing much more closely, including turning, knee-lift/weight-shift rhythm, and punch timing. Lower-limb amplitude is still slightly conservative relative to reference, but substantially improved versus iter9500.
 
+
+## Stage2 teacher20000 iter8500 Clip41 evaluation
+
+Status: **encoder oracle promising; deployable prior still weak on hard clip**
+
+Artifacts:
+
+- deployable prior: `artifacts/phase1/stage2_teacher20000_iter8500_clip41_rollout/`
+- encoder oracle diagnostic: `artifacts/phase1/stage2_teacher20000_iter8500_clip41_rollout_encoder/`
+
+Checkpoint: `teacher20000_formal40k/model_8500.pt`; Clip41, 500 steps / 10s.
+
+| metric | prior-mean deployable | encoder oracle |
+|---|---:|---:|
+| reward sum | 31.517 | **32.853** |
+| mean reward/step | 0.0630 | **0.0657** |
+| anchor pos error mean | 0.1108m* | 0.3042m |
+| anchor pos error max | 0.3961m* | 0.6046m |
+| terminations | **15** | **0** |
+
+\* prior-mean error is lowered by repeated termination/auto-reset and is not comparable as a full-episode tracking metric.
+
+Visual interpretation: prior-mean remains upright in sampled frames but is overly conservative and repeatedly resets on this hard clip. Encoder oracle shows visibly richer reference-like lower-body/turning motion and no termination, suggesting the current bottleneck is primarily prior latent prediction/coverage rather than the deployment interface. The checkpoint is only 8500/40000 iterations, so this is an intermediate diagnostic rather than a final Stage2 quality judgment.
+
 ## Stage3a AMP motion-prior integration and smoke
 
 Status: **AMP trainer/interface passed; positive stability signal; combat quality still not validated**

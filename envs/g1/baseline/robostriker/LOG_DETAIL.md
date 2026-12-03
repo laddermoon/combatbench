@@ -930,3 +930,39 @@ nohup /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
 说明 teacher20000 明显强于 teacher3000，Stage2 初始 distillation 学习速度更快；但 rollout reward/length 仍是 encoder-posterior-conditioned student 指标，不等价于 prior/decoder 部署质量。
 
 **Stage1 status:** Stage1 formal30k 继续在 GPU6 跑，未受 Stage2 启动影响。
+
+## [2026-12-03 22:30] Stage2 teacher20000 iter8500 Clip41 prior/encoder rollout
+
+**Why:** 用户判断不需要用 Stage1 final30000 重训 Stage2，要求用当前最新 Stage2 checkpoint 在 Clip41 上出视频。启动评估时最新 checkpoint 为 `model_8500.pt`。为支持单 clip 评估，`rollout_stage2_video.py` 增加 `--motion-file` 参数。
+
+**Deployable prior-mean command:**
+
+```bash
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH=$PWD .venv/bin/python \
+  baseline/robostriker/scripts/rollout_stage2_video.py \
+  --checkpoint baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-03_16-40-25_teacher20000_formal40k/model_8500.pt \
+  --steps 500 --device cuda:0 \
+  --motion-file /data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz \
+  --latent-mode prior-mean \
+  --out baseline/robostriker/artifacts/phase1/stage2_teacher20000_iter8500_clip41_rollout
+```
+
+**Prior-mean result:**
+
+- video: `artifacts/phase1/stage2_teacher20000_iter8500_clip41_rollout/stage2_rollout.mp4`
+- reference comparison: `artifacts/phase1/stage2_teacher20000_iter8500_clip41_rollout/clip41_reference_vs_stage2_prior.mp4`
+- reward sum `31.517`，mean reward/step `0.0630`
+- anchor pos error mean `0.1108m`，max `0.3961m`
+- `terminated_count=15`：说明 deployable prior rollout 在 10s 内多次触发 termination/auto-reset
+- latent norm 恒约 1，部署路径本身正常
+
+**Encoder oracle diagnostic command:** 同上，但 `--latent-mode encoder`，输出到 `stage2_teacher20000_iter8500_clip41_rollout_encoder/`。
+
+**Encoder oracle result:**
+
+- reward sum `32.853`，mean reward/step `0.0657`
+- anchor pos error mean `0.3042m`，max `0.6046m`
+- `terminated_count=0`
+- 视觉上 encoder oracle 的下肢/转体/重心变化明显比 prior-mean 更接近 reference，但 root tracking 仍不理想。
+
+**Interpretation:** 当前 Stage2 只训练到 8500/40000 iterations。encoder oracle 能避免跌倒并呈现更丰富的 reference-like 动作，说明 decoder/student 有一定能力；deployable prior-mean 多次 reset 且动作明显保守，说明当前主要短板是 prior latent 对 hard clip 的预测/覆盖，而不是终点接口或视频链路。随着 Stage2 继续训练，需要重点观察 prior-mean 是否缩小与 encoder oracle 的差距。

@@ -25,6 +25,7 @@ def main() -> None:
   parser.add_argument("--width", type=int, default=960)
   parser.add_argument("--height", type=int, default=540)
   parser.add_argument("--out", type=str, required=True)
+  parser.add_argument("--motion-file", type=str, default="", help="Optional single npz motion file to evaluate.")
   parser.add_argument(
     "--latent-mode",
     choices=("prior-sample", "prior-mean", "encoder"),
@@ -41,6 +42,8 @@ def main() -> None:
 
   env_cfg = robostriker_stage2_latent_env_cfg(play=True)
   env_cfg.commands["motion"].joint_position_range = (0.0, 0.0)
+  if args.motion_file:
+    env_cfg.commands["motion"].motion_file = args.motion_file
   env_cfg.scene.num_envs = 1
   env_cfg.seed = args.seed
   env_cfg.viewer.width = args.width
@@ -124,6 +127,7 @@ def main() -> None:
   result = {
     "checkpoint": args.checkpoint,
     "latent_mode": args.latent_mode,
+    "motion_file": args.motion_file,
     "video_path": str(video_path),
     "steps": args.steps,
     "sim_time_s": args.steps * env.step_dt,
