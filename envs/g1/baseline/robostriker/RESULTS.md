@@ -590,3 +590,29 @@ Interpretation:
 - Caveat: once the robot is falling/fallen, encoder and teacher are themselves outside their training distribution, so off-distribution numbers should be read as a relative steerability diagnostic rather than exact control requirements.
 
 Decision: use sched50 iter12250 for a Stage3a smoke warmup before any formal Stage3 run. Do not use upstream iter37000 as the initial Stage3 base.
+
+### Stage3a smoke warmup using sched50 iter12250
+
+A corrective Stage3a smoke run was launched after the reachability diagnostic. Note that the older run named `amp_smoke200_sched50_seed33` was misleading: its metadata shows it actually used the weak `verify1000` Stage2 checkpoint, not sched50. The new run is:
+
+`runs/stage3a/robostriker_stage3a/2026-12-04_12-06-12_amp_smoke200_sched50iter12250_seed81/`
+
+Configuration: correct sched50 `model_12250.pt` low-level base, 64 envs, 200 iterations, AMP enabled, zero-initialized residual mean, initial residual std 1.
+
+Result: completed 200 iterations / 307200 environment steps in 207s without numerical failure. Key scalar changes:
+
+| metric | iter0 | final iter199 |
+|---|---:|---:|
+| mean latent std | 1.000 | 1.032 |
+| latent residual squared L2 | 32.1 | 47.0 |
+| raw z_prior norm | 38.2 | 37.6 |
+| balance reward component | 0.994 | 0.095 |
+| face-opponent component | 0.980 | 0.289 |
+| AMP agent accuracy | 0.802 | 0.952 |
+| AMP demo accuracy | 0.487 | 1.000 |
+
+Interpretation: the run is technically healthy, but behaviorally not yet good. Random/learned residuals are large enough to perturb the prior base, yet they initially destroy balance/style; the AMP discriminator easily separates agent motions from demos. This is not a pass/fail validation because 200 iterations are far too short for warmup learning. It does confirm that residual exploration has control authority and that the pipeline can train with the sched50 base. Based on this, a 1000-iteration formal Stage3a warmup experiment was launched:
+
+`runs/stage3a/robostriker_stage3a/2026-12-04_12-11-55_amp_warmup1k_sched50iter12250_seed82/`
+
+This formal warmup is a learnability experiment, not yet a validated Stage3 solution. It should be judged by whether balance/style recover as the residual mean learns, not by the earliest iterations.

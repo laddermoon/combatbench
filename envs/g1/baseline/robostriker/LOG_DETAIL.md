@@ -1297,3 +1297,15 @@ sched50 在 post250 中 magnitude10/20 corrective residual 将 action-to-encmu �
 - sched50 iter12250 是目前最合理的 Stage3 base candidate：zero-residual 相对稳定，且 residual steerability 明显更好。
 
 **Action:** 启动一个 Stage3a smoke warmup（不是 formal）：`amp_smoke200_sched50iter12250_seed81`，num_envs64，max_iterations200，低层 checkpoint 为 sched50 `model_12250.pt`。根据 smoke 中 upright/balance/AMP/residual scale 再决定是否起 formal Stage3a。
+
+## [2026-12-04 12:12] Stage3a smoke completed and formal warmup launched
+
+**Why:** residual reachability 结果表明 sched50 iter12250 是当前最合理的 prior base candidate。需要用真实 Stage3 PPO 验证 residual exploration 是否能扰动/调制该 base，而不是只停留在静态 decoder 诊断。
+
+**Action:** 用正确的 sched50 `model_12250.pt` 启动 Stage3a smoke：64 envs、200 iterations、AMP enabled、zero-init residual mean、初始 residual std1。注意旧的 `amp_smoke200_sched50_seed33` 实际使用 verify1000 checkpoint，不是 sched50。
+
+**Result:** smoke 完成 200 iter / 307200 env steps，用时 207s，无 NaN/crash。`mean_latent_std` 仅从 `1.000` 增至 `1.032`；latent residual squared L2 从 `32.1` 增至 `47.0`（对应 L2 约 `5.7→6.9`）；raw prior norm 稳定在约 `38`。但 balance 分量从 `0.994` 降到 `0.095`，face-opponent 从 `0.980` 降到 `0.289`，AMP discriminator 对 agent accuracy 达 `0.952`、demo accuracy 约 `1.0`。
+
+**Interpretation:** residual 有足够控制权限，会显著扰动 base；但早期探索破坏平衡和风格，尚未看到恢复。200 iter 太短，不能判定失败。它证明管线可训、base 可被 residual 影响，也说明 stage3 学习的主要难点确实是“在不摔倒的前提下用 residual 控制”。
+
+**Next action:** 已启动 1000-iteration formal warmup experiment `amp_warmup1k_sched50iter12250_seed82`（256 envs），PID 2160956。该 run 是 learnability experiment，不是已验证方案；需要观察 balance/style 是否随 residual mean 学习恢复，以及 `mean_latent_std` 是否异常膨胀。
