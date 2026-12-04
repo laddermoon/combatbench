@@ -1,0 +1,60 @@
+# CONTEXT.md — ppoframework
+
+## Purpose
+
+GPU-native multi-agent multi-critic PPO framework MVP for G1 CombatBench. 目标是盘活旧 `baseline/framework/ppo` 的 experiment-centric / multi-critic / curriculum / self-play / debug 资产，同时把执行形态对齐到 RSL-RL 风格 fixed-step vectorized rollout，并让训练热路径 GPU-resident。
+
+## Mental model
+
+三层架构：
+
+1. **Experiment Control Plane**：`ExperimentController` 每次 update 提供 curriculum params 和 `policy_assignments[B,A]`。
+2. **Tensor Transition Plane**：训练热路径。env/reward 用 `[B,A,...]`，storage/learner flatten 成 `N=B*A` 后的 `[T,N,...]`；reward channel 是 `[C,T,N]`。
+3. **Semantic Debug Plane**：`semantic.py` 低频导出 chunk-local episode segments。这里允许 Python/D2H；热路径不允许。
+
+关键语义：`terminated` 不 bootstrap，`truncated` 用 pre-reset `final_obs` bootstrap；row reset 会切断所有 agent 的 GAE recurrence。Episode 是导出的语义视图，不是训练数据原子。
+
+## Entry points
+
+- `README.md` — 用法、验证命令、旧资产映射、当前限制。
+- `DESIGN.md` — 详细 contract 和迁移路线；改架构前先读。
+- `types.py` / `storage.py` — tensor schema 和 mask 语义。
+- `gae.py` / `ppo.py` — multi-channel GAE、confidence、advantage combination、PPO update。
+- `runner.py` — fixed-step collect/update loop、population routing、checkpoint。
+- `adapters/mjlab_combat.py` — G1 MJLab adapter；使用底层 `auto_reset=False` 并手动 row reset。
+- `examples/toy_selfplay_env.py` — 最小 multi-agent correctness/smoke env。
+
+## Verified commands
+
+```bash
+cd /data1/mono/things/combatbench/envs/g1
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench \
+  python3 -m pytest -q ppoframework/tests --import-mode=importlib
+# verified: 8 passed
+```
+
+```bash
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
+  python3 ppoframework/examples/train_toy.py \
+  --device cuda:0 --num-envs 32 --num-steps 64 --num-updates 10
+# verified: mean_reward 约 -0.591 -> -0.256（机制 smoke，不是 benchmark）
+```
+
+```bash
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
+  .venv/bin/python ppoframework/examples/train_g1_combat.py \
+  --device cuda:0 --num-envs 16 --num-steps 128 --num-updates 10
+```
+
+## Gotchas
+
+- 不要把 per-frame/per-episode Python object materialization 加回 rollout hot path。
+- 不要把 reward scalarize 到 env 内；env 应输出 evidence，composer 输出 multi-channel tensors。
+- 当前 MVP 只支持 homogeneous fixed roster 和 exactly one trainable policy；frozen opponents 可以存在。
+- 当前每步为 correctness 额外做一次 post-transition critic evaluation；这是已知 performance debt，不是疏忽。
+- `semantic.py` 是慢路径；不要从 PPO update 或 rollout collect 自动调用。
+- pytest 需要上面的双 PYTHONPATH 和 `--import-mode=importlib`，否则 monorepo 根 package 会触发错误导入。
+
+## Next work
+
+优先级最高：选择一个旧实验，把 `build_trajectories()` 的 2-3 个 reward channel 迁移成 tensor composer，并做旧 Python vs 新 tensor golden parity。之后再补 sampling context/exploration parity、dumpkit semantic parity、bootstrap performance optimization。
