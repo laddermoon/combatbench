@@ -141,13 +141,13 @@ class ToyRewardComposer(RewardComposer):
     actions: torch.Tensor,
     state: ExperimentState,
   ) -> MultiChannelRewardBatch:
-    del state
     track = -step.evidence["tracking_error"]
     smooth = -0.01 * step.evidence["action_sq"]
     rewards = torch.stack((track, smooth), dim=0)
     active, bootstrap, base_weight = standard_channel_masks(step, len(self.channels))
+    smooth_actor_weight = float(state.params.get("smooth_actor_weight", self.smooth_weight))
     weights = torch.stack(
-      (base_weight[0], base_weight[1] * self.smooth_weight),
+      (base_weight[0], base_weight[1] * smooth_actor_weight),
       dim=0,
     )
     context = {"target": step.evidence["target"].unsqueeze(-1)}

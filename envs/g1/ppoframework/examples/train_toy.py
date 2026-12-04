@@ -9,6 +9,7 @@ import torch
 
 from ppoframework.examples.toy_selfplay_env import ToyPointMassEnv, ToyRewardComposer
 from ppoframework.models import CriticMLP, GaussianActor
+from ppoframework.experiment import Experiment
 from ppoframework.ppo import PPOConfig
 from ppoframework.runner import OnPolicyRunner, RunnerConfig
 
@@ -29,11 +30,12 @@ def main() -> None:
     channel.name: CriticMLP(env.agent_spec.critic_obs_dim).to(args.device)
     for channel in composer.channels
   }
+  experiment = Experiment(reward_composer=composer)
   runner = OnPolicyRunner(
     env=env,
     actor=actor,
     critics=critics,
-    reward_composer=composer,
+    experiment=experiment,
     runner_cfg=RunnerConfig(
       num_steps_per_update=args.num_steps,
       num_updates=args.num_updates,

@@ -165,26 +165,96 @@ stream_continues = (~agent_boundary) & (~env_done)
 
 这些是对旧框架核心资产的 tensorized MVP 迁移，而不是 RSL-RL 原生能力。
 
-## 5. Experiment control plane
+## 5. Experiment semantic plane
 
-`ExperimentController` 每次 update 提供：
+`Experiment` 是刻意的非主流研究语义层，但它不是训练流程的替代实现。边界是：
 
-```python
-params_for_update(update_index) -> Mapping[str, Any]
-policy_assignments(update_index, B, A, device) -> [B,A] int
-after_update(update_index, stats)
+```text
+Experiment 定义研究意图
+Runner    执行主流 fixed-step rollout/update
+Composer  把 reward/curriculum 语义编译成 tensor
 ```
 
-这些 params 同时进入：
+### 5.1 组合根
 
-- `RewardComposer.compose(..., ExperimentState)`，用于 curriculum reward weight/mask；
-- PPO override，如果 key 与 `PPOConfig` 字段同名，例如：
-  - `uncertainty_floor`
-  - `uncertainty_floor_coef`
-  - `entropy_coef`
-  - `target_kl`
+```python
+Experiment(
+  reward_composer=...,
+  curriculum=...,
+  population_controller=...,
+  evaluators=[...],
+  instrumentation=...,
+)
+```
 
-这样 experiment-centric 语义仍然保留，但它只在 update 边界运行，不污染 per-step hot path。
+五类职责分开：
+
+1. **RewardComposer**：稳定定义 reward channels、evidence compilation、active/bootstrap semantics；
+2. **CurriculumController**：每次 update 输出 `UpdateControl`；
+3. **PopulationController**：每次 update 输出 `[B,A]` policy assignments，并可维护 opponent mixture/snapshot 状态；
+4. **Evaluator**：低频评估实验指标；
+5. **InstrumentationPlan**：低频 dump/debug/export 调度。
+
+这比单一 `ExperimentPPO` god object 更接近主流 dependency-injection/composition 形态，同时保留复杂实验所需的一等语义。
+
+### 5.2 结构化 UpdateControl
+
+```python
+@dataclass(frozen=True)
+class UpdateControl:
+  reward_params: Mapping[str, Any]
+  ppo_overrides: Mapping[str, Any]
+  exploration: ExplorationSpec
+```
+
+含义：
+
+- `reward_params` 传给 tensor reward composer；
+- `ppo_overrides` 只 patch `PPOConfig` 字段；
+- `ExplorationSpec` 显式表达 uncertainty floor / entropy / target KL 等探索控制，减少 magic keys。
+
+runner 每次 update 调用一次：
+
+```python
+control = experiment.control_for_update(update_index)
+```
+
+然后把结果固化成普通 dict/tensor，热路径不再调用实验 Python 逻辑。
+
+### 5.3 哪些语义属于 Experiment？
+
+属于：
+
+- reward channel activation / actor weight curriculum；
+- per-channel terminal/bootstrap semantics；
+- self-play opponent current/frozen/mixture；
+- 实验特有 eval metrics；
+- dump 内容和频率的声明；
+- structured exploration schedule。
+
+不属于：
+
+- per-step rollout loop；
+- PPO minibatch/update mechanics；
+- checkpoint 的基础实现；
+- per-frame Python object processing；
+- env physics/control细节。
+
+### 5.4 reward phase semantics 的约束
+
+允许并鼓励：
+
+```text
+同一 channel 定义不变，但 active_mask / actor_weight 随 phase 改变
+```
+
+不推荐：
+
+```text
+同一个 channel name 在不同 phase 偷偷改变数学定义
+```
+
+后者会让 critic target 非平稳、dump 难以解释、实验复现混乱。若确实需要不同语义，优先拆成多个 channel，或把 phase 显式编码进 critic input/reward machine。
 
 ## 6. G1 MJLab adapter
 

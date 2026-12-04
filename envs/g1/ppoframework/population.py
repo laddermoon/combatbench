@@ -58,3 +58,25 @@ def select_by_assignment(
     1, values.shape[1], *values.shape[2:]
   )
   return torch.gather(values, 0, idx).squeeze(0)
+
+
+class PopulationController:
+  """Update-level self-play/population semantics.
+
+  The controller decides which population policy controls each [B,A] slot for the
+  next rollout chunk.  It may later snapshot policies or update opponent mixtures
+  in ``after_update`` without entering the per-step hot path.
+  """
+
+  def policy_assignments(
+    self,
+    update_index: int,
+    num_envs: int,
+    num_agents: int,
+    device: torch.device | str,
+  ) -> torch.Tensor:
+    del update_index
+    return torch.zeros(num_envs, num_agents, dtype=torch.int64, device=device)
+
+  def after_update(self, update_index: int, stats: dict[str, float]) -> None:
+    del update_index, stats

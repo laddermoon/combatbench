@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, replace
+import inspect
 from typing import Any, Mapping
 
 import torch
@@ -48,6 +49,8 @@ class OnPolicyRunner:
     policy_population: PolicyPopulation | None = None,
     experiment: ExperimentController | None = None,
   ) -> None:
+    if reward_composer is None and experiment is not None and hasattr(experiment, "reward_composer"):
+      reward_composer = experiment.reward_composer
     if critics is None or reward_composer is None or runner_cfg is None or ppo_cfg is None:
       raise ValueError("critics, reward_composer, runner_cfg and ppo_cfg are required")
     if actor is not None and policy_population is not None:
@@ -77,6 +80,7 @@ class OnPolicyRunner:
     )
     self._current_obs: tuple[torch.Tensor, torch.Tensor] | None = None
     self._rollout_params: dict[str, Any] = {}
+    self._rollout_ppo_overrides: dict[str, Any] = {}
 
   def _values(self, critic_obs_ba: torch.Tensor) -> torch.Tensor:
     """Evaluate all critics for [B,A,Z] and return [C,B,A]."""
@@ -125,9 +129,18 @@ class OnPolicyRunner:
       action_dim=spec.action_dim,
     )
     storage = TensorRolloutStorage(schema, self.device)
-    dynamic_params = dict(self.experiment.params_for_update(update_index))
-    params = {**dict(self.runner_cfg.experiment_params), **dynamic_params}
+    control = self.experiment.control_for_update(update_index)
+    static_params = dict(self.runner_cfg.experiment_params)
+    # Static runner params are retained for backward compatibility and act as
+    # both reward params and potential PPO override keys.  Structured dynamic
+    # control takes precedence without entering the per-step hot path.
+    params = {**static_params, **dict(control.reward_params)}
     self._rollout_params = params
+    self._rollout_ppo_overrides = {
+      **static_params,
+      **dict(control.ppo_overrides),
+      **control.exploration.as_ppo_overrides(),
+    }
     state = ExperimentState(update_index=update_index, params=params)
     assignment_ba = self.experiment.policy_assignments(
       update_index, self.env.num_envs, spec.num_agents, self.device
@@ -217,7 +230,7 @@ class OnPolicyRunner:
     self._current_obs = self.env.reset()
     for update_index in range(self.runner_cfg.num_updates):
       storage = self.collect(update_index)
-      params = dict(self._rollout_params)
+      params = dict(self._rollout_ppo_overrides)
       update_cfg = self._ppo_cfg_for_params(params)
       # Persistent optimizers retain Adam state; per-update LR overrides only patch
       # their param-group learning rates rather than recreating the optimizer.
@@ -235,6 +248,10 @@ class OnPolicyRunner:
         critic_optimizer=self.critic_optimizer,
       )
       stats["update"] = float(update_index)
-      self.experiment.after_update(update_index, stats)
+      after_update = self.experiment.after_update
+      if "runner" in inspect.signature(after_update).parameters:
+        after_update(update_index, stats, runner=self)
+      else:
+        after_update(update_index, stats)
       self.history.append(stats)
     return self.history

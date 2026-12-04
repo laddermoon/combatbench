@@ -19,7 +19,7 @@ GPU-native, fixed-step, multi-agent, multi-critic PPO framework prototype for G1
 - truncation / termination 区分：timeout 使用 pre-reset final observation bootstrap，terminal 不 bootstrap；
 - row-level auto-reset 后仍可跨 episode boundary 连续采样，不泄漏 value recurrence；
 - fixed-roster self-play / frozen-opponent policy population routing；
-- experiment controller 的 per-update curriculum / exploration 参数入口；
+- experiment composition root：`Experiment = RewardComposer + CurriculumController + PopulationController + Evaluator + InstrumentationPlan`；
 - 低频 semantic episode segment export，用于 debug/viewer/dumpkit 方向；
 - checkpoint save/load；
 - toy multi-agent env 训练闭环；
@@ -39,7 +39,7 @@ ppoframework/
 ├── ppo.py            # multi-critic PPO update
 ├── models.py         # MVP Gaussian actor / critic MLP
 ├── population.py     # PolicyPopulation + assignment-based routing
-├── experiment.py     # ExperimentController control-plane hooks
+├── experiment.py     # Experiment 组合根 / UpdateControl / Evaluator / Instrumentation
 ├── runner.py         # OnPolicyRunner：collect fixed steps + update + checkpoint
 ├── semantic.py       # 低频 semantic episode segment export
 ├── adapters/
@@ -87,12 +87,12 @@ PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench
   python3 -m pytest -q ppoframework/tests --import-mode=importlib
 ```
 
-当前验证结果：`8 passed`。
+当前验证结果：`9 passed`。
 
 ## 核心使用方式
 
 ```python
-from ppoframework import GaussianActor, CriticMLP
+from ppoframework import Experiment, GaussianActor, CriticMLP
 from ppoframework.ppo import PPOConfig
 from ppoframework.runner import OnPolicyRunner, RunnerConfig
 from ppoframework.adapters.mjlab_combat import G1CombatVecEnv, G1CombatRewardComposer
@@ -104,11 +104,12 @@ critics = {
   ch.name: CriticMLP(env.agent_spec.critic_obs_dim).to("cuda:0")
   for ch in composer.channels
 }
+experiment = Experiment(reward_composer=composer)
 runner = OnPolicyRunner(
   env=env,
   actor=actor,
   critics=critics,
-  reward_composer=composer,
+  experiment=experiment,
   runner_cfg=RunnerConfig(num_steps_per_update=128, num_updates=100),
   ppo_cfg=PPOConfig(num_epochs=4, num_minibatches=4),
 )
@@ -130,9 +131,21 @@ runner.save_checkpoint("checkpoint.pt")
 | dual clip | `PPOConfig.dual_clip_c` |
 | sample weights | `MultiChannelRewardBatch.sample_weight` |
 | uncertainty floor | `PPOConfig.uncertainty_floor*` + per-update experiment override |
-| experiment/curriculum hooks | `ExperimentController` |
+| experiment/curriculum hooks | `Experiment` + `CurriculumController` + structured `UpdateControl` |
 | `policy_a_bp/policy_b_bp` | `PolicyPopulation` + `policy_assignments[B,A]` |
 | `Episode` | `semantic.export_episode_segments()` 低频调试导出 |
+
+## Experiment 抽象的边界
+
+`Experiment` 是非主流但有意的研究语义层。它不负责 rollout loop、storage layout 或 PPO update；这些仍由 runner/learner 主流组件执行。它只组合五类实验语义：
+
+1. `RewardComposer`：稳定定义 reward channels、active/bootstrap masks 和 evidence compilation；
+2. `CurriculumController`：每个 update 输出结构化 `UpdateControl`，控制 reward params、PPO overrides 和 exploration；
+3. `PopulationController`：控制 self-play/frozen/mixture opponent 的 `[B,A]` policy assignment；
+4. `Evaluator`：低频实验指标评估；
+5. `InstrumentationPlan`：低频 dump/debug/export 调度。
+
+不建议让同名 reward channel 在不同 phase 偷偷改变数学定义；优先拆成多个 channel，再用 active mask / actor weight 做 phase curriculum。
 
 ## 当前 MVP 限制
 

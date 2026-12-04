@@ -8,7 +8,7 @@ GPU-native multi-agent multi-critic PPO framework MVP for G1 CombatBench. 目标
 
 三层架构：
 
-1. **Experiment Control Plane**：`ExperimentController` 每次 update 提供 curriculum params 和 `policy_assignments[B,A]`。
+1. **Experiment Semantic Plane**：`Experiment` 组合 `RewardComposer`、`CurriculumController`、`PopulationController`、`Evaluator`、`InstrumentationPlan`；每个 update 输出结构化 `UpdateControl` 和 `policy_assignments[B,A]`。
 2. **Tensor Transition Plane**：训练热路径。env/reward 用 `[B,A,...]`，storage/learner flatten 成 `N=B*A` 后的 `[T,N,...]`；reward channel 是 `[C,T,N]`。
 3. **Semantic Debug Plane**：`semantic.py` 低频导出 chunk-local episode segments。这里允许 Python/D2H；热路径不允许。
 
@@ -21,6 +21,7 @@ GPU-native multi-agent multi-critic PPO framework MVP for G1 CombatBench. 目标
 - `types.py` / `storage.py` — tensor schema 和 mask 语义。
 - `gae.py` / `ppo.py` — multi-channel GAE、confidence、advantage combination、PPO update。
 - `runner.py` — fixed-step collect/update loop、population routing、checkpoint。
+- `experiment.py` — Experiment 组合根；实验语义层，不拥有 rollout/PPO 执行细节。
 - `adapters/mjlab_combat.py` — G1 MJLab adapter；使用底层 `auto_reset=False` 并手动 row reset。
 - `examples/toy_selfplay_env.py` — 最小 multi-agent correctness/smoke env。
 
@@ -30,7 +31,7 @@ GPU-native multi-agent multi-critic PPO framework MVP for G1 CombatBench. 目标
 cd /data1/mono/things/combatbench/envs/g1
 PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench \
   python3 -m pytest -q ppoframework/tests --import-mode=importlib
-# verified: 8 passed
+# verified: 9 passed
 ```
 
 ```bash
@@ -51,6 +52,7 @@ PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
 - 不要把 per-frame/per-episode Python object materialization 加回 rollout hot path。
 - 不要把 reward scalarize 到 env 内；env 应输出 evidence，composer 输出 multi-channel tensors。
 - 当前 MVP 只支持 homogeneous fixed roster 和 exactly one trainable policy；frozen opponents 可以存在。
+- 不要让同名 reward channel 在不同 phase 偷偷改变数学定义；优先拆 channel，再用 active_mask/actor_weight 做 curriculum。
 - 当前每步为 correctness 额外做一次 post-transition critic evaluation；这是已知 performance debt，不是疏忽。
 - `semantic.py` 是慢路径；不要从 PPO update 或 rollout collect 自动调用。
 - pytest 需要上面的双 PYTHONPATH 和 `--import-mode=importlib`，否则 monorepo 根 package 会触发错误导入。

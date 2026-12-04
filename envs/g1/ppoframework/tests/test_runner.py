@@ -1,9 +1,16 @@
 import torch
 
 from ppoframework.examples.toy_selfplay_env import ToyPointMassEnv, ToyRewardComposer
-from ppoframework.experiment import ExperimentController
+from ppoframework.experiment import (
+  CallbackEvaluator,
+  CallbackInstrumentation,
+  Experiment,
+  ExplorationSpec,
+  StaticCurriculum,
+  UpdateControl,
+)
 from ppoframework.models import CriticMLP, GaussianActor
-from ppoframework.population import PolicyPopulation
+from ppoframework.population import PolicyPopulation, PopulationController
 from ppoframework.ppo import PPOConfig
 from ppoframework.runner import OnPolicyRunner, RunnerConfig
 
@@ -33,7 +40,7 @@ def test_toy_runner_smoke_produces_finite_stats():
     assert torch.isfinite(torch.tensor(stats[key]))
 
 
-class FrozenOpponentExperiment(ExperimentController):
+class FrozenOpponentPopulation(PopulationController):
   def policy_assignments(self, update_index, num_envs, num_agents, device):
     del update_index
     assert num_agents == 2
@@ -54,11 +61,13 @@ def test_frozen_opponent_rows_are_masked_out_of_actor_loss():
   runner = OnPolicyRunner(
     env=env,
     critics=critics,
-    reward_composer=composer,
     runner_cfg=RunnerConfig(num_steps_per_update=4, num_updates=1, seed=0),
     ppo_cfg=PPOConfig(num_epochs=1, num_minibatches=1, use_confidence_weighting=False),
     policy_population=population,
-    experiment=FrozenOpponentExperiment(),
+    experiment=Experiment(
+      reward_composer=composer,
+      population_controller=FrozenOpponentPopulation(),
+    ),
   )
   runner._current_obs = runner.env.reset()
   storage = runner.collect(0)
@@ -104,3 +113,44 @@ def test_runner_checkpoint_roundtrip(tmp_path):
   for p1, p2 in zip(runner.actor.parameters(), runner2.actor.parameters()):
     assert torch.equal(p1, p2)
   assert len(runner2.history) == 1
+
+
+def test_experiment_composition_structured_control_eval_and_instrumentation():
+  env = ToyPointMassEnv(num_envs=2, horizon=8, device="cpu", seed=0)
+  composer = ToyRewardComposer()
+  actor = GaussianActor(env.agent_spec.actor_obs_dim, env.agent_spec.action_dim)
+  critics = {ch.name: CriticMLP(env.agent_spec.critic_obs_dim) for ch in composer.channels}
+  instrumentation_calls = []
+
+  experiment = Experiment(
+    reward_composer=composer,
+    curriculum=StaticCurriculum(UpdateControl(
+      reward_params={"smooth_actor_weight": 0.0},
+      ppo_overrides={"entropy_coef": 0.0},
+      exploration=ExplorationSpec(entropy_coef=0.001, target_kl=0.5),
+    )),
+    evaluators=[CallbackEvaluator(lambda runner: {"constant": 2.0}, interval=1)],
+    instrumentation=CallbackInstrumentation(
+      lambda update, stats, runner: instrumentation_calls.append((update, dict(stats)))
+    ),
+  )
+  runner = OnPolicyRunner(
+    env=env,
+    actor=actor,
+    critics=critics,
+    experiment=experiment,
+    runner_cfg=RunnerConfig(num_steps_per_update=4, num_updates=1, seed=0),
+    ppo_cfg=PPOConfig(num_epochs=1, num_minibatches=1, use_confidence_weighting=False),
+  )
+  runner._current_obs = runner.env.reset()
+  storage = runner.collect(0)
+  assert runner._rollout_params["smooth_actor_weight"] == 0.0
+  assert runner._rollout_ppo_overrides["entropy_coef"] == 0.001
+  assert runner._rollout_ppo_overrides["target_kl"] == 0.5
+  assert bool((storage.actor_weight[1] == 0.0).all())
+
+  stats = runner.learn()[0]
+  assert stats["eval/constant"] == 2.0
+  assert len(instrumentation_calls) == 1
+  assert instrumentation_calls[0][0] == 0
+  assert "eval/constant" in instrumentation_calls[0][1]
