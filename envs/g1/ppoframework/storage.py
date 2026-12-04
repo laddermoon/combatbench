@@ -47,6 +47,7 @@ class TensorRolloutStorage:
     self.active_mask = torch.zeros(c, t, n, **boolean)
     self.bootstrap_mask = torch.zeros(c, t, n, **f32)
     self.actor_weight = torch.zeros(c, t, n, **f32)
+    self.channel_continue_mask = torch.zeros(c, t, n, **f32)
 
     self.transition_valid = torch.zeros(t, n, **boolean)
     self.trainable_mask = torch.zeros(t, n, **boolean)
@@ -104,10 +105,18 @@ class TensorRolloutStorage:
     self.truncated[t].copy_(flatten_ba(step.truncated))
     self.policy_id[t].copy_(flatten_ba(policy_ids))
     # Even when only one agent is marked terminal, a row-level env reset cuts the
-    # stream for every agent in that physical row.  Per-agent terminal/truncation
-    # semantics still control bootstrap_mask; continue_mask controls recurrence.
+    # stream for every agent in that physical row.  A composer may additionally cut
+    # recurrence independently for each channel (for example when a command or skill
+    # logically completes while the physical episode continues).  Physical episode
+    # boundaries always win over composer continuation.
     stream_continues = (~step.boundary) & (~step.env_done.unsqueeze(1))
     self.continue_mask[t].copy_(flatten_ba(stream_continues))
+    if rewards.continue_mask is None:
+      composer_continues = torch.ones_like(rewards.rewards, dtype=torch.float32)
+    else:
+      composer_continues = rewards.continue_mask.to(torch.float32)
+    physical = stream_continues.to(torch.float32).unsqueeze(0).expand_as(composer_continues)
+    self.channel_continue_mask[:, t].copy_((composer_continues * physical).reshape(c, b * a))
     self.episode_id[t].copy_(flatten_ba(step.episode_id))
     if rewards.floor_weight is not None:
       self.floor_weight[t].copy_(flatten_ba(rewards.floor_weight))

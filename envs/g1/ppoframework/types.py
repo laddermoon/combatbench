@@ -140,6 +140,11 @@ class MultiChannelRewardBatch:
   active_mask: torch.Tensor    # bool [C, B, A]
   bootstrap_mask: torch.Tensor # float/bool [C, B, A]
   actor_weight: torch.Tensor   # [C, B, A]
+  # Optional per-channel recurrence boundary.  False at transition t means no
+  # future advantage leaks backward into t for that channel, even when the
+  # physical episode continues.  This is the fixed-step analogue of legacy
+  # trajectory cutting/trim_clip semantics.
+  continue_mask: torch.Tensor | None = None   # optional bool/float [C, B, A]
   floor_weight: torch.Tensor | None = None    # optional [B, A], uncertainty-floor weight
   sample_weight: torch.Tensor | None = None   # optional [B, A], actor-loss importance
   context: dict[str, torch.Tensor] = field(default_factory=dict)
@@ -152,8 +157,9 @@ class MultiChannelRewardBatch:
       ("active_mask", self.active_mask),
       ("bootstrap_mask", self.bootstrap_mask),
       ("actor_weight", self.actor_weight),
+      ("continue_mask", self.continue_mask),
     ):
-      if tuple(tensor.shape) != shape:
+      if tensor is not None and tuple(tensor.shape) != shape:
         raise ValueError(f"{name} shape {tuple(tensor.shape)} != rewards shape {shape}")
     for name, tensor in (("floor_weight", self.floor_weight), ("sample_weight", self.sample_weight)):
       if tensor is not None and tuple(tensor.shape) != (num_envs, num_agents):

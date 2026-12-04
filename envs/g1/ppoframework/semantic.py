@@ -37,6 +37,10 @@ class EpisodeSegment:
   truncated: torch.Tensor
   trainable_mask: torch.Tensor
   policy_id: torch.Tensor
+  # Effective recurrence boundary actually consumed by GAE.  This already
+  # combines physical episode continuation with per-channel logical completion.
+  continue_mask: dict[str, torch.Tensor] = field(default_factory=dict)
+  stream_continue: torch.Tensor | None = None
   sampling_context: dict[str, torch.Tensor] = field(default_factory=dict)
 
 
@@ -84,6 +88,10 @@ def export_episode_segments(
           name: storage.actor_weight[ch, start:end, row].cpu().clone()
           for ch, name in enumerate(channel_names)
         }
+        continues = {
+          name: storage.channel_continue_mask[ch, start:end, row].cpu().clone()
+          for ch, name in enumerate(channel_names)
+        }
         ctx = {
           name: value[start:end, row].cpu().clone()
           for name, value in storage.sampling_context.items()
@@ -106,6 +114,8 @@ def export_episode_segments(
           truncated=storage.truncated[start:end, row].cpu().clone(),
           trainable_mask=storage.trainable_mask[start:end, row].cpu().clone(),
           policy_id=storage.policy_id[start:end, row].cpu().clone(),
+          continue_mask=continues,
+          stream_continue=storage.continue_mask[start:end, row].cpu().clone(),
           sampling_context=ctx,
         ))
   return segments

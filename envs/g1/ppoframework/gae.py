@@ -20,8 +20,11 @@ def compute_multichannel_gae(
   """Compute independent GAE for every reward channel.
 
   Args:
-    values/next_values/rewards/bootstrap_mask: [C,T,N]
-    continue_mask: bool/float [T,N], false when the stream crosses an episode boundary
+    values/next_values/rewards/bootstrap_mask/continue_mask: [C,T,N]
+    continue_mask is false when the logical stream for that channel crosses an
+    episode/task boundary after the transition.  It can be stricter than the
+    physical environment boundary because individual reward channels may define
+    their own terminal/recurrence semantics.
     gammas/gae_lambdas: [C]
 
   Returns:
@@ -31,14 +34,14 @@ def compute_multichannel_gae(
   if values.shape != next_values.shape or values.shape != rewards.shape:
     raise ValueError("values, next_values and rewards must all be [C,T,N]")
   c, t_steps, n = values.shape
-  if tuple(continue_mask.shape) != (t_steps, n):
-    raise ValueError(f"continue_mask must be [T,N]={(t_steps, n)}, got {tuple(continue_mask.shape)}")
+  if tuple(continue_mask.shape) != (c, t_steps, n):
+    raise ValueError(f"continue_mask must be [C,T,N]={(c, t_steps, n)}, got {tuple(continue_mask.shape)}")
   if tuple(gammas.shape) != (c,) or tuple(gae_lambdas.shape) != (c,):
     raise ValueError("gammas and gae_lambdas must be [C]")
 
   gamma_cn = gammas.view(c, 1)
   lam_cn = gae_lambdas.view(c, 1)
-  cont = continue_mask.unsqueeze(0).to(values.dtype)
+  cont = continue_mask.to(values.dtype)
   boot = bootstrap_mask.to(values.dtype)
 
   advantages = torch.zeros_like(values)

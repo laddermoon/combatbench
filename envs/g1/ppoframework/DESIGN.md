@@ -82,6 +82,7 @@ rewards         [C,B,A] -> [C,T,N]
 active_mask     [C,B,A] -> [C,T,N]
 bootstrap_mask  [C,B,A] -> [C,T,N]
 actor_weight    [C,B,A] -> [C,T,N]
+continue_mask   [C,B,A] -> [C,T,N]   # optional composer logical recurrence boundary
 values          [C,T,N]
 next_values     [C,T,N]
 ```
@@ -137,15 +138,39 @@ GAE 使用两套独立 mask：
 - truncated：通常 1
 - 可由 composer 按 channel 覆盖
 
-### continue_mask `[T,N]`
+### continuation mask：physical stream × logical channel
 
-控制 advantage recurrence 是否跨步传播。只要物理 row reset，整行所有 agent 都不能跨 boundary 传播：
+Advantage recurrence 使用 effective per-channel continuation：
 
 ```python
-stream_continues = (~agent_boundary) & (~env_done)
+delta_t = r_t + gamma * V(s_{t+1}) * bootstrap_t - V(s_t)
+A_t     = delta_t + gamma * lambda * continuation_t * A_{t+1}
 ```
 
-这保证 timeout 既可以正确 bootstrap final state，又不会把下一个 episode 的 advantage 泄漏回来。
+必须区分两个概念：
+
+- `bootstrap_t=0`：当前 transition 后不用 `V(s')`；通常表示 true terminal/logical terminal。
+- `continuation_t=0`：未来 reward/advantage 不允许向前泄漏过这个点；timeout/truncation 或 logical task completion 都可能需要。
+
+物理 episode stream 先计算：
+
+```python
+stream_continues[B,A] = (~agent_boundary) & (~env_done)
+```
+
+reward composer 可额外给出 `continue_mask[C,B,A]`。例如命令/技能在 t 时刻逻辑完成，但物理 episode 继续：
+
+- logical completion：`bootstrap=0, continuation=0`
+- logical timeout/truncation：通常 `bootstrap=1, continuation=0`
+- ordinary dense servo channel：通常不额外切，仍跟随物理 stream
+
+storage 恰好合成一次：
+
+```python
+effective_continue[C,T,N] = composer_continue * physical_stream_continue
+```
+
+这保证 timeout 既可以正确 bootstrap final state，又不会把下一个 episode 的 advantage 泄漏回来；同时也能表达 legacy `trim_clip` 的“物理 episode 继续、channel 逻辑任务结束”。
 
 ## 4. PPO 更新语义
 

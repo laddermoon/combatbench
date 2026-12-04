@@ -28,6 +28,9 @@ class PolicyPopulation:
     trainable_tuple = tuple(True for _ in policies_tuple) if trainable is None else tuple(trainable)
     if len(trainable_tuple) != len(policies_tuple):
       raise ValueError("trainable length must match policies length")
+    for policy, is_trainable in zip(policies_tuple, trainable_tuple):
+      for parameter in policy.parameters():
+        parameter.requires_grad_(is_trainable)
     object.__setattr__(self, "policies", policies_tuple)
     object.__setattr__(self, "trainable", trainable_tuple)
 

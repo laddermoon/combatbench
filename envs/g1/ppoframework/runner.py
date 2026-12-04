@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, replace
 import inspect
+import time
 from typing import Any, Mapping
 
 import torch
@@ -24,6 +25,7 @@ class RunnerConfig:
   num_updates: int = 10
   seed: int = 0
   experiment_params: Mapping[str, Any] = field(default_factory=dict)
+  keep_last_storage: bool = False
 
 
 class OnPolicyRunner:
@@ -81,13 +83,22 @@ class OnPolicyRunner:
     self._current_obs: tuple[torch.Tensor, torch.Tensor] | None = None
     self._rollout_params: dict[str, Any] = {}
     self._rollout_ppo_overrides: dict[str, Any] = {}
+    self.last_storage: TensorRolloutStorage | None = None
+
+  def _sync_device(self) -> None:
+    if self.device.type == "cuda":
+      torch.cuda.synchronize(self.device)
+
+  def _values_flat(self, critic_obs_flat: torch.Tensor) -> torch.Tensor:
+    """Evaluate all critics for [N,Z] and return [C,N]."""
+    vals = [self.critics[ch.name](critic_obs_flat) for ch in self.reward_composer.channels]
+    return torch.stack(vals, dim=0)
 
   def _values(self, critic_obs_ba: torch.Tensor) -> torch.Tensor:
     """Evaluate all critics for [B,A,Z] and return [C,B,A]."""
     flat = flatten_ba(critic_obs_ba)
-    vals = [self.critics[ch.name](flat) for ch in self.reward_composer.channels]
-    c_tensor = torch.stack(vals, dim=0)  # [C,N]
-    return c_tensor.reshape(len(vals), self.env.num_envs, self.env.agent_spec.num_agents)
+    c_tensor = self._values_flat(flat)
+    return c_tensor.reshape(len(self.reward_composer.channels), self.env.num_envs, self.env.agent_spec.num_agents)
 
   def _policy_actions(
     self,
@@ -154,11 +165,12 @@ class OnPolicyRunner:
     trainable_ba = assignment_ba == self.trainable_policy_id
 
     obs, critic_obs = self._current_obs
+    with torch.no_grad():
+      values = self._values(critic_obs)
     for t in range(self.runner_cfg.num_steps_per_update):
       flat_obs = flatten_ba(obs)
       with torch.no_grad():
         flat_actions, flat_log_probs = self._policy_actions(flat_obs, flat_assignment)
-        values = self._values(critic_obs)
       actions = unflatten_ba(flat_actions, self.env.num_envs, spec.num_agents)
       log_probs = unflatten_ba(flat_log_probs, self.env.num_envs, spec.num_agents)
 
@@ -170,10 +182,22 @@ class OnPolicyRunner:
       # Truncations bootstrap from the pre-reset final state.  Continuing rows use
       # the ordinary next observation.  This is the crucial stream semantics that
       # lets fixed-step rollout cross episode boundaries without value leakage.
-      boundary = step.boundary.unsqueeze(-1)
-      bootstrap_critic_obs = torch.where(boundary, step.final_critic_obs, step.next_critic_obs)
+      boundary_flat = flatten_ba(step.boundary)
+      # Evaluate final and next critic observations in one widened batch.  The
+      # final branch is needed only at boundaries, while the next branch becomes
+      # the carried pre-step value at t+1.  This preserves exact truncation
+      # semantics without doubling the number of critic kernel launches per step.
+      final_flat = flatten_ba(step.final_critic_obs)
+      next_flat = flatten_ba(step.next_critic_obs)
       with torch.no_grad():
-        next_values = self._values(bootstrap_critic_obs)
+        both_values = self._values_flat(torch.cat((final_flat, next_flat), dim=0))
+      n_rows = final_flat.shape[0]
+      final_values = both_values[:, :n_rows]
+      next_stream_values = both_values[:, n_rows:]
+      next_values_flat = torch.where(boundary_flat.unsqueeze(0), final_values, next_stream_values)
+      next_values = next_values_flat.reshape(
+        len(self.reward_composer.channels), self.env.num_envs, spec.num_agents
+      )
 
       storage.write(
         t=t,
@@ -189,6 +213,9 @@ class OnPolicyRunner:
         policy_ids=assignment_ba,
       )
       obs, critic_obs = step.next_obs, step.next_critic_obs
+      values = next_stream_values.reshape(
+        len(self.reward_composer.channels), self.env.num_envs, spec.num_agents
+      )
 
     self._current_obs = (obs, critic_obs)
     storage.check_complete()
@@ -226,10 +253,21 @@ class OnPolicyRunner:
     self.load_state_dict(state)
 
   def learn(self) -> list[dict[str, float]]:
-    """Run the full training loop."""
+    """Run the full training loop.
+
+    Timing fields are intentionally part of stats because legacy experiment review
+    relied heavily on seconds/update.  CUDA synchronization is only performed at
+    update boundaries, never inside the per-step hot loop.
+    """
     self._current_obs = self.env.reset()
     for update_index in range(self.runner_cfg.num_updates):
+      wall_start = time.perf_counter()
+      self._sync_device()
+      rollout_start = time.perf_counter()
       storage = self.collect(update_index)
+      self._sync_device()
+      rollout_end = time.perf_counter()
+
       params = dict(self._rollout_ppo_overrides)
       update_cfg = self._ppo_cfg_for_params(params)
       # Persistent optimizers retain Adam state; per-update LR overrides only patch
@@ -247,11 +285,28 @@ class OnPolicyRunner:
         actor_optimizer=self.actor_optimizer,
         critic_optimizer=self.critic_optimizer,
       )
+      self._sync_device()
+      update_end = time.perf_counter()
+      self.last_storage = storage if self.runner_cfg.keep_last_storage else None
+
       stats["update"] = float(update_index)
+      rollout_s = max(rollout_end - rollout_start, 1e-12)
+      update_s = max(update_end - rollout_end, 1e-12)
+      learner_frames = float(storage.schema.num_steps * storage.schema.num_rows)
+      env_steps = float(storage.schema.num_steps * storage.schema.num_envs)
+      stats["time/rollout_s"] = rollout_s
+      stats["time/ppo_s"] = update_s
+      stats["time/rollout_frames_per_s"] = learner_frames / rollout_s
+      stats["time/ppo_frames_per_s"] = learner_frames / update_s
+      stats["time/rollout_env_steps_per_s"] = env_steps / rollout_s
+
       after_update = self.experiment.after_update
       if "runner" in inspect.signature(after_update).parameters:
         after_update(update_index, stats, runner=self)
       else:
         after_update(update_index, stats)
+      wall_s = max(time.perf_counter() - wall_start, 1e-12)
+      stats["time/update_wall_s"] = wall_s
+      stats["time/e2e_frames_per_s"] = learner_frames / wall_s
       self.history.append(stats)
     return self.history

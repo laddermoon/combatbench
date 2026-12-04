@@ -18,6 +18,7 @@ GPU-native, fixed-step, multi-agent, multi-critic PPO framework prototype for G1
 - per-frame actor weight L1 normalization、confidence weighting、winsorization、dual-clip、sample weight、uncertainty floor 的核心机制；
 - truncation / termination 区分：timeout 使用 pre-reset final observation bootstrap，terminal 不 bootstrap；
 - row-level auto-reset 后仍可跨 episode boundary 连续采样，不泄漏 value recurrence；
+- per-channel logical continuation masks：物理 episode 继续时，单个 reward channel 的命令/技能逻辑任务仍可正确切 credit（legacy `trim_clip` 的 fixed-step 表达）；
 - fixed-roster self-play / frozen-opponent policy population routing；
 - experiment composition root：`Experiment = RewardComposer + CurriculumController + PopulationController + Evaluator + InstrumentationPlan`；
 - 低频 semantic episode segment export，用于 debug/viewer/dumpkit 方向；
@@ -44,9 +45,11 @@ ppoframework/
 ├── semantic.py       # 低频 semantic episode segment export
 ├── adapters/
 │   └── mjlab_combat.py   # G1 MJLab combat adapter + reward composer
+├── legacy_cases/   # 旧实验语义启发的框架验证用例（非逐行复现）
 ├── examples/
 │   ├── toy_selfplay_env.py
 │   ├── train_toy.py
+│   ├── train_legacy_case.py
 │   └── train_g1_combat.py
 └── tests/
 ```
@@ -77,7 +80,26 @@ PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
 
 注意：当前 G1 adapter 的 reward composer 只接了 zero-sum HP damage channel。它能验证训练链路，但不是完整 combat reward 设计。
 
-### 3. Tests
+### 3. Legacy-inspired validation cases
+
+这三个用例不是旧实验的逐行复现，而是把旧实验中最有框架验证价值的语义抽成小尺寸 GPU tensor 任务：
+
+- `outcome_reach`：稀疏终局 outcome channel + dense guidance/constraint；检验 true terminal vs timeout、终局质量分、curriculum actor weight。
+- `step_budget`：方向+时间预算命令流；检验 closed-loop residual command observation、多 dense channel、per-command outcome channel，以及物理 episode 不结束时 outcome channel 的 logical continuation cut。
+- `frozen_tag`：zero-sum pursuit/evasion；检验 policy population routing、frozen opponent、trainable mask 和 adversarial reward。
+
+```bash
+cd /data1/mono/things/combatbench/envs/g1
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1 \
+  python3 ppoframework/examples/train_legacy_case.py \
+  --case step_budget --device cuda:0 --num-envs 64 \
+  --num-steps 96 --num-updates 40 \
+  --checkpoint /tmp/step_budget.pt --json-out /tmp/step_budget.json
+```
+
+`--case` 可选 `outcome_reach|step_budget|frozen_tag`。输出 JSON 含完整 history、eval metrics 和 rollout/PPO timing。`--no-confidence` 可做 legacy confidence weighting ablation。
+
+### 4. Tests
 
 由于 monorepo 根目录本身也是 package，测试建议使用 `--import-mode=importlib` 并同时加入两个 PYTHONPATH：
 
@@ -87,7 +109,7 @@ PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench
   python3 -m pytest -q ppoframework/tests --import-mode=importlib
 ```
 
-当前验证结果：`9 passed`。
+当前验证结果：`15 passed`。
 
 ## 核心使用方式
 
@@ -133,6 +155,7 @@ runner.save_checkpoint("checkpoint.pt")
 | uncertainty floor | `PPOConfig.uncertainty_floor*` + per-update experiment override |
 | experiment/curriculum hooks | `Experiment` + `CurriculumController` + structured `UpdateControl` |
 | `policy_a_bp/policy_b_bp` | `PolicyPopulation` + `policy_assignments[B,A]` |
+| `trim_clip` / trajectory cut | per-channel `continue_mask[C,B,A]` + storage 合成 effective recurrence mask |
 | `Episode` | `semantic.export_episode_segments()` 低频调试导出 |
 
 ## Experiment 抽象的边界
@@ -155,10 +178,10 @@ runner.save_checkpoint("checkpoint.pt")
 2. **单 trainable learner**：支持 frozen opponent / reference policy routing，但尚不支持多个独立 trainable learners。
 3. **同步单进程 runner**：还没有 distributed learner / asynchronous rollout。
 4. **MLP diagonal Gaussian actor**：recurrent policy、CNN/policy images、复杂 action distribution 还没接入。
-5. **critic bootstrap correctness-first**：当前为了精确 truncation semantics，每步会额外评估一次 post-transition critic。后续可以优化成复用下一步 pre-step value + boundary correction。
+5. **critic bootstrap 已做 carry 优化但仍未 fuse env/reward**：post-transition final/next critic batch 会合并评估并复用下一步 pre-step value；剩余主要开销是小批量场景下的 Python/kernel launch，而不是价值重复计算。
 6. **semantic export 不是完整 dumpkit parity**：已经能导出 chunk-local per-agent segments，但还没有 frame recorder、causal chain viewer、scheduled dump、gradsig 全套资产。
 7. **G1 reward 还很薄**：adapter 只把 zero-sum HP damage 包装成 channel；真正有价值的 posture/contact/curriculum reward composer 还没迁移。
 
 ## 设计文档
 
-更详细的架构契约和迁移路线见 `DESIGN.md`。
+更详细的架构契约和迁移路线见 `DESIGN.md`；legacy-inspired 验证用例结果见 `LEGACY_VALIDATION.md`。

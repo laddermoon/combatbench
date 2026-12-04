@@ -154,3 +154,28 @@ def test_experiment_composition_structured_control_eval_and_instrumentation():
   assert len(instrumentation_calls) == 1
   assert instrumentation_calls[0][0] == 0
   assert "eval/constant" in instrumentation_calls[0][1]
+
+
+def test_carried_critic_values_match_storage_observations_and_stream_continuation():
+  torch.manual_seed(0)
+  env = ToyPointMassEnv(num_envs=4, horizon=8, device="cpu", seed=0)
+  composer = ToyRewardComposer()
+  actor = GaussianActor(env.agent_spec.actor_obs_dim, env.agent_spec.action_dim)
+  runner = _make_runner(env, composer, actor)
+  runner._current_obs = runner.env.reset()
+  storage = runner.collect(0)
+
+  for ch_idx, ch in enumerate(composer.channels):
+    critic = runner.critics[ch.name]
+    # The carried value at each frame must be the value of that frame's stored
+    # critic observation, even though the hot path no longer recomputes it.
+    for t in range(storage.schema.num_steps):
+      expected = critic(storage.critic_obs[t])
+      assert torch.allclose(storage.values[ch_idx, t], expected, atol=1e-6)
+
+    # For physically continuing transitions, next_values[t] is exactly the next
+    # frame's value.  Boundary frames are excluded because they must instead use
+    # the pre-reset final observation for correct truncation semantics.
+    continuing = storage.continue_mask[:-1]
+    diff = (storage.next_values[ch_idx, :-1] - storage.values[ch_idx, 1:]).abs()
+    assert torch.all(diff[continuing] < 1e-6)

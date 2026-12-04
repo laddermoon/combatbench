@@ -61,7 +61,7 @@ def compute_training_targets(
     next_values=storage.next_values,
     rewards=storage.rewards,
     bootstrap_mask=storage.bootstrap_mask,
-    continue_mask=storage.continue_mask,
+    continue_mask=storage.channel_continue_mask,
     gammas=gammas,
     gae_lambdas=lambdas,
   )
