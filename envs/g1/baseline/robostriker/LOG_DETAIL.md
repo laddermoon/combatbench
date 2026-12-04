@@ -1339,3 +1339,22 @@ sched50 在 post250 中 magnitude10/20 corrective residual 将 action-to-encmu �
 **Upstream note:** upstream `OnPolicyRunnerSelfPlay` 注释/打印描述了 alternating train/switch，但实际 active code 中交替切换分支被注释，真正保留的是每 interval 执行 `_sync_ego_to_opponent()`。因此当前 MJLab 版本先复现这个实际行为，而不是注释中的完整 alternating trainer。
 
 **Smoke:** 使用 Stage3a `model_999.pt` 跑通 `--smoke`：从 iter1000 继续，成功完成 4 个 additional iterations，opponent sync 在 iter1000/1002 触发，最终保存 `model_1003.pt`。smoke 输出目录：`runs/stage3b/robostriker_stage3b/2026-12-04_16-03-45_smoke_selfplay_sched50iter12250_seed91/`。
+
+## [2026-12-04 16:08] Formal Stage3b mirror self-play launched
+
+**Why:** 用户确认可以在 warmup 基础上启动正式训练。Stage3b smoke 已验证 warmup checkpoint 初始化、AMP 状态恢复、self-play opponent 同步和 checkpoint 保存链路。
+
+**Action:** 启动正式 Stage3b frozen-mirror self-play：
+
+- run: `runs/stage3b/robostriker_stage3b/2026-12-04_16-05-06_mirror5k_fromwarmup999_sched50iter12250_seed92/`
+- PID: 2784551
+- GPU0
+- warmup init: Stage3a `amp_warmup1k_sched50iter12250_seed82/model_999.pt`
+- start iteration: 1000
+- additional iterations: 5000（目标到 global iter5999）
+- num_envs: 256
+- opponent sync interval: 500 iterations
+- save interval: 100 iterations
+- opponent: frozen Stage3 mirror actor + independent frozen Stage2 low-level，确定性 actor mean residual
+
+**Early status:** 到 iter1051 时训练稳定运行，fps 约 5000-6000，`reward_step` 约 0.237，`disc_step` 约 0.035，KL 约 0.01。该 run 不是 LS-NFSP，也不是交替双侧 PPO；它复现的是 upstream active code 实际保留的周期性 ego->opponent 镜像同步语义。

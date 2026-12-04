@@ -648,3 +648,11 @@ A 600-step deterministic evaluation against the zero-residual autopilot opponent
 Visual inspection shows the Stage3 policy closes distance and enters sustained contact/clinch-like behavior rather than falling immediately. It does not yet look like a clean striking policy. Combined with low balance reward and high AMP agent accuracy, the correct interpretation is:
 
 **warmup training completed and the prior base is trainable/steerable, but this checkpoint is not yet a good combat or motion-style policy.** It is a successful pipeline/learnability milestone, not a final warmup quality pass.
+
+### Stage3b mirror self-play formal run launched
+
+A formal Stage3b run has been launched from the Stage3a warmup checkpoint:
+
+`runs/stage3b/robostriker_stage3b/2026-12-04_16-05-06_mirror5k_fromwarmup999_sched50iter12250_seed92/`
+
+It initializes from `amp_warmup1k_sched50iter12250_seed82/model_999.pt` at iteration 1000 and runs 5000 additional iterations. The opponent is a frozen Stage3 mirror actor using the same Stage2 low-level, refreshed from the current ego actor every 500 iterations. This is the effective upstream behavior, not LS-NFSP and not alternating two-sided PPO.
