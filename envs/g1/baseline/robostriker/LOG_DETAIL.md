@@ -1309,3 +1309,17 @@ sched50 在 post250 中 magnitude10/20 corrective residual 将 action-to-encmu �
 **Interpretation:** residual 有足够控制权限，会显著扰动 base；但早期探索破坏平衡和风格，尚未看到恢复。200 iter 太短，不能判定失败。它证明管线可训、base 可被 residual 影响，也说明 stage3 学习的主要难点确实是“在不摔倒的前提下用 residual 控制”。
 
 **Next action:** 已启动 1000-iteration formal warmup experiment `amp_warmup1k_sched50iter12250_seed82`（256 envs），PID 2160956。该 run 是 learnability experiment，不是已验证方案；需要观察 balance/style 是否随 residual mean 学习恢复，以及 `mean_latent_std` 是否异常膨胀。
+
+## [2026-12-04 15:50] Stage3a warmup1k completed; initial evaluation recorded
+
+**Why:** 用户询问 warmup 是否完成；需要不仅确认进程状态，还要判断 warmup 是否真的学到可用行为。
+
+**Result:** `amp_warmup1k_sched50iter12250_seed82` 已完成 1000/1000 iterations，总计 6.144M env steps，用时 1087s，最终 checkpoint 为 `model_999.pt`。训练无 NaN/crash。`mean_latent_std` 从 `1.003` 增至 `1.469`，latent residual squared L2 从 `32.1` 增至 `145.3`（对应 L2 约 `12.1`），raw prior norm 稳定在约 `38.6`。balance 分量最终只有 `0.078`，face-opponent 回升到 `0.693`，punch proximity 到 `0.062`；AMP agent accuracy `0.956` 说明 discriminator 仍能很容易区分 agent。
+
+**Action:** 用 `rollout_stage3a_video.py` 对 `model_999.pt` 做了 600-step deterministic combat evaluation，对手为 zero-residual autopilot。
+
+**Evaluation result:** 12 秒无 termination，双方存活；Stage3 robot HP100，对手 HP99.913。Stage3 机器人无受伤，造成约 `0.087` HP 伤害；hit/contact count 很高（1481）但伤害很小。Deployment residual L2 mean `6.98`、max `12.24`。可视化见 `artifacts/phase1/stage3a_warmup1k_eval/model999_autopilot_seed0/stage3a_combat_montage.png`：机器人会主动接近并进入持续近身/缠抱式接触，没有立即倒地，但还不是清晰有效的击打行为。
+
+**Interpretation:** warmup 已完成，且证明 sched50 base 可以被 Stage3 residual 真实调制，不再是 frozen/autopilot。但质量上还不能算成功 warmup：balance/style 指标差，打击效率很低，更像近身推搡/缠抱。下一步需要决定是延长 warmup、调整 AMP/task schedule、加 latent residual regularization，还是修正 raw-prior-scale 接口。
+
+**Additional state:** Stage2 formal40k 主训练进程也已结束，最终 checkpoint 是 `model_39999.pt`（不是 `model_40000.pt`，因为迭代索引从 0 开始）。

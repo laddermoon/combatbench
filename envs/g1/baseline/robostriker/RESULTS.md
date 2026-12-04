@@ -616,3 +616,35 @@ Interpretation: the run is technically healthy, but behaviorally not yet good. R
 `runs/stage3a/robostriker_stage3a/2026-12-04_12-11-55_amp_warmup1k_sched50iter12250_seed82/`
 
 This formal warmup is a learnability experiment, not yet a validated Stage3 solution. It should be judged by whether balance/style recover as the residual mean learns, not by the earliest iterations.
+
+### Stage3a warmup1k completion and initial combat evaluation
+
+The 1000-iteration Stage3a warmup using sched50 iter12250 completed successfully:
+
+`runs/stage3a/robostriker_stage3a/2026-12-04_12-11-55_amp_warmup1k_sched50iter12250_seed82/model_999.pt`
+
+Training completed 1000 iterations / 6.144M environment steps in 1087s. There were no numerical failures. Important final trends:
+
+| metric | iter0 | iter999 |
+|---|---:|---:|
+| mean latent std | 1.003 | 1.469 |
+| latent residual squared L2 | 32.1 | 145.3 |
+| raw z_prior norm | 38.2 | 38.6 |
+| balance component | 0.994 | 0.078 |
+| face-opponent component | 0.980 | 0.693 |
+| punch-proximity component | 0.000 | 0.062 |
+| AMP agent accuracy | 0.805 | 0.956 |
+| AMP demo accuracy | 0.636 | 0.972 |
+
+A 600-step deterministic evaluation against the zero-residual autopilot opponent was run:
+
+- artifact: `artifacts/phase1/stage3a_warmup1k_eval/model999_autopilot_seed0/stage3a_combat_montage.png`
+- 12 simulated seconds, no termination, both robots survived;
+- Stage3 robot HP 100, autopilot opponent HP 99.913;
+- Stage3 robot took zero damage and caused only 0.087 HP damage;
+- contact/hit count was high (1481), but damage was tiny;
+- residual L2 during deployment: mean 6.98, max 12.24.
+
+Visual inspection shows the Stage3 policy closes distance and enters sustained contact/clinch-like behavior rather than falling immediately. It does not yet look like a clean striking policy. Combined with low balance reward and high AMP agent accuracy, the correct interpretation is:
+
+**warmup training completed and the prior base is trainable/steerable, but this checkpoint is not yet a good combat or motion-style policy.** It is a successful pipeline/learnability milestone, not a final warmup quality pass.
