@@ -1358,3 +1358,18 @@ sched50 在 post250 中 magnitude10/20 corrective residual 将 action-to-encmu �
 - opponent: frozen Stage3 mirror actor + independent frozen Stage2 low-level，确定性 actor mean residual
 
 **Early status:** 到 iter1051 时训练稳定运行，fps 约 5000-6000，`reward_step` 约 0.237，`disc_step` 约 0.035，KL 约 0.01。该 run 不是 LS-NFSP，也不是交替双侧 PPO；它复现的是 upstream active code 实际保留的周期性 ego->opponent 镜像同步语义。
+
+## [2026-12-04 23:58] Stage3b mirror5k finished; videos reveal residual-dominated collapse
+
+**Why:** 用户询问训练情况并要求视频。需要同时给数值趋势和视觉验收，不能只看 reward。
+
+**Result:** formal Stage3b 已完成 5000 additional iterations / 30.72M env steps，最终 `model_5999.pt`。训练无 crash，但 `mean_latent_std` 从 `1.47` 增至 `3.48`，entropy 从 `57.6` 增至 `84.4`，latent residual squared L2 从 `120.6` 增至 `3467.4`（L2 约 `58.9`），明显超过 raw prior norm 约 `38`。disc reward 从 `0.054` 降至 `0.009`，AMP agent accuracy 仍约 `0.957`。
+
+**Videos:** 生成两个 self-play evaluation 视频：
+
+- `artifacts/phase1/stage3b_mirror5k_eval/model5999_selfplay_seed0/stage3a_combat.mp4`
+- `artifacts/phase1/stage3b_mirror5k_eval/model3000_selfplay_seed0/stage3a_combat.mp4`
+
+两者都在开头几秒内倒地并持续地面纠缠。final checkpoint 18 秒内 HP 为 `97.44/98.04`，看似有伤害，但这是地面接触伤害，不是 upright boxing。final deployment residual L2 mean `58.98`、max `72.43`。
+
+**Interpretation:** Stage3b formally completed but behaviorally failed。它复现/确认了之前担心的失败模式：residual/noise 逐渐增大并覆盖 prior，AMP/style 约束不足，agent 通过地面纠缠获得 task/combat reward。下一步不应直接继续长训；需要先处理 latent residual magnitude/anchor，例如 latent L2 penalty、normalized prior-before-residual 接口、residual scale clamp/scale factor、或更强 AMP/style reward。

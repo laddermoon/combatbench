@@ -656,3 +656,31 @@ A formal Stage3b run has been launched from the Stage3a warmup checkpoint:
 `runs/stage3b/robostriker_stage3b/2026-12-04_16-05-06_mirror5k_fromwarmup999_sched50iter12250_seed92/`
 
 It initializes from `amp_warmup1k_sched50iter12250_seed82/model_999.pt` at iteration 1000 and runs 5000 additional iterations. The opponent is a frozen Stage3 mirror actor using the same Stage2 low-level, refreshed from the current ego actor every 500 iterations. This is the effective upstream behavior, not LS-NFSP and not alternating two-sided PPO.
+
+### Stage3b mirror5k completion and video evaluation
+
+The Stage3b mirror self-play run completed 5000 additional iterations:
+
+`runs/stage3b/robostriker_stage3b/2026-12-04_16-05-06_mirror5k_fromwarmup999_sched50iter12250_seed92/model_5999.pt`
+
+Training itself completed without numerical failure: 5000 iterations / 30.72M env steps. However, scalar trends show the predicted residual-domination failure mode:
+
+| metric | iter1000 | iter5999 |
+|---|---:|---:|
+| mean latent std | 1.47 | 3.48 |
+| latent residual squared L2 | 120.6 | 3467.4 |
+| raw z_prior norm | 37.5 | 38.0 |
+| entropy | 57.6 | 84.4 |
+| disc reward | 0.054 | 0.009 |
+| AMP agent accuracy | 0.993 | 0.957 |
+
+The nominal task reward increased strongly, but this is not evidence of good boxing. Video evaluation shows physical degeneration.
+
+Two 900-step self-play evaluation videos were produced:
+
+- final checkpoint: `artifacts/phase1/stage3b_mirror5k_eval/model5999_selfplay_seed0/stage3a_combat.mp4`
+- intermediate checkpoint: `artifacts/phase1/stage3b_mirror5k_eval/model3000_selfplay_seed0/stage3a_combat.mp4`
+
+In both videos the robots fall to the ground within the first few seconds and remain there. The final checkpoint does register HP damage (`robot_a` 97.44, `robot_b` 98.04 after 18s), but this damage arises during ground contact/entanglement rather than upright boxing. Deployment residual magnitude confirms prior override: final checkpoint residual L2 mean `58.98`, max `72.43`, versus raw prior norm about `38`.
+
+Conclusion: Stage3b training completed, but the learned policy is not a successful combat policy. It exploits the combat/reward interface by collapsing into ground contact while residual magnitude grows enough to dominate the Stage2 prior. This validates the earlier concern about the raw-prior additive interface and insufficient latent regularization/anchoring.
