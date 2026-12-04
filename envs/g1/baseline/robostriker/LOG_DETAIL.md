@@ -1208,3 +1208,57 @@ encoder oracle 都不稳定，所以这些结果只能证明 iter250 low-level �
 也就是说，稳定性部分来自 **prior temporal collapse / over-smoothing**：latent 几乎不变，action 变化远小于 encoder oracle。它不是完整的 motion-tracking prior，但可能是一个比“倒地 prior”更好的 Stage3 零残差初始化（安全站立 attractor）。后续必须同时优化 stability 和 motion diversity/responsiveness，不能只追求不倒。
 
 **Current action:** sched25/sched50 1000-iteration fine-tune 继续跑到 13000，之后用同一验收脚本比较 final checkpoint，判断 longer training 能否在保持 upright 的同时恢复更多动态动作。
+
+## [2026-12-04 09:50] Evaluate iter34000 control and final scheduled checkpoints
+
+**Why:** 在做 handoff 诊断前补齐两个控制：标准 upstream-style Stage2 长时间训练是否会自然修复 prior；scheduled-sampling final13000 是否优于 iter12250。
+
+**Result:**
+
+- upstream formal40k `model_34000.pt`：encoder oracle 三 clip 平均 reward `42.59`、anchor err `0.141`、uprightness `0.994`；但 prior-only reward `-13.96`、anchor err `1.218`、uprightness `0.398`、min upright `-0.682`。长时间标准训练没有修复 deployment prior。
+- sched25/sched50 `model_12999.pt`：final13000 相比 iter12250 没有稳定改善。sched25 在 Clip041 仍倒；sched50 在 Clip041 几乎冻结站立，但在 Clip046 末尾倒地。
+- sched50 final Clip41 temporal: `z_step_l2≈0.001`, `z cosine≈0.99999`, `action_step_l2≈0.024`，说明“不倒”主要来自 temporal collapse，不是动态 tracking。
+
+**Artifacts:**
+
+- `artifacts/phase1/stage2_prior_ablation/upstream_formal40k_iter34000/stage2_prior_ablation_summary.json`
+- `artifacts/phase1/stage2_prior_ablation/schedprior25_final12999/stage2_prior_ablation_summary.json`
+- `artifacts/phase1/stage2_prior_ablation/schedprior50_final12999/stage2_prior_ablation_summary.json`
+
+## [2026-12-04 10:30] Oracle-to-prior handoff diagnostic
+
+**Why:** 用户提出 motion 开头都有相似静止段，可能形成 idle anchor，使 prior 困在静止/站立模式；需要测试如果先用 encoder oracle 走到轨迹中段，再由 prior 接管，是否能走出该锚点。
+
+**Action:** 修改 `scripts/rollout_stage2_video.py`，新增 `--handoff-step N`：前 N 步用 encoder oracle，之后切换到 prior-mean；结果 JSON 记录 handoff jump、pre/post 分段 reward/anchor/uprightness/temporal 指标。禁用 tracking terminations，避免 reset 掩盖物理失败。
+
+接口 smoke 通过后，对两个 checkpoint × 三条 clip 跑评估：
+
+- upstream formal40k `model_34000.pt`
+- sched50 fine-tune `model_12250.pt`
+
+**Short-horizon result:** 500 total steps，h100/h250。upstream 无论从 step100 还是 step250 接管都倒；sched50 在 h250 的 250-step post horizon 看似稳定（三 clip mean upright `0.992`, min upright `0.971`）。
+
+**Critical long-horizon control:** 将 h250 延长到 750 total steps（500 post-handoff steps）后，sched50 三条 clip 最终都失去稳定；upstream 更明显全部倒地/翻滚。
+
+Long h250 post-handoff result:
+
+| checkpoint | mean post reward | mean post anchor err | mean post upright | worst min upright |
+|---|---:|---:|---:|---:|
+| upstream iter34000 | -32.96 | 1.361 | 0.178 | -0.954 |
+| sched50 iter12250 | -10.97 | 1.784 | 0.533 | -0.806 |
+
+**Interpretation:**
+
+- encoder pre-handoff anchor err 只有约 `0.068–0.142`，说明接管确实发生在正确的中段 motion state 上。
+- upstream handoff latent jump 很小（`z jump≈0.11–0.12`）但仍倒，post-handoff z/action variation 很大，属于闭环失稳/乱动。
+- sched50 handoff latent jump 较大（`z jump≈0.41–0.42`），短时能站立，但长时会漂移/倒地；短 horizon 的“稳定”是评估长度造成的假象。
+- 因此 idle-start anchor 确实会污染 pure-prior 评估、让问题看起来更像“冻结站立”；但它不是根因。即使 oracle 把机器人带到中段动态轨迹，prior 接管后仍不能维持闭环。
+- 当前最佳解释仍是 closed-loop distribution shift + proprio/action history 对 motion phase 的 partial observability。scheduled sampling 只是缓解，并未解决。
+
+**Artifacts:**
+
+- `artifacts/phase1/stage2_prior_handoff/upstream34k/stage2_handoff_summary.json`
+- `artifacts/phase1/stage2_prior_handoff/sched50iter12250/stage2_handoff_summary.json`
+- `artifacts/phase1/stage2_prior_handoff/upstream34k/stage2_handoff_long_summary.json`
+- `artifacts/phase1/stage2_prior_handoff/sched50iter12250/stage2_handoff_long_summary.json`
+- `artifacts/phase1/stage2_prior_handoff/*_h250long_post_montage.png`

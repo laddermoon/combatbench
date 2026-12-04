@@ -1,0 +1,280 @@
+{
+  "checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-59-55_teacher20000_ft12000_schedprior50_forward1k_persistent/model_12250.pt",
+  "out_root": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_handoff/sched50iter12250",
+  "records": [
+    {
+      "checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-59-55_teacher20000_ft12000_schedprior50_forward1k_persistent/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-001.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_handoff/sched50iter12250/handoff250_long750/kangning-001/stage2_rollout.mp4",
+      "steps": 750,
+      "sim_time_s": 15.0,
+      "frames_written": 751,
+      "fps": 50,
+      "reward_sum": 20.127187299658544,
+      "mean_reward_per_step": 0.02683624973287806,
+      "anchor_pos_error": {
+        "min": 0.004453201778233051,
+        "max": 6.095744609832764,
+        "mean": 1.6564640443474055
+      },
+      "latent": {
+        "mean_abs": 0.11588407750924429,
+        "mean_l2_norm": 0.9999999806880951
+      },
+      "temporal": {
+        "z_step_l2_mean": 0.18751631906277247,
+        "z_step_cos_mean": 0.9650125854155597,
+        "action_step_l2_mean": 1.6057825386823021
+      },
+      "base_height": {
+        "min": 0.1896367371082306,
+        "mean": 0.6908878112832705
+      },
+      "root_uprightness": {
+        "min": -0.8055872917175293,
+        "mean": 0.853370772520701
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 26.117069153115153,
+      "handoff": {
+        "step": 250,
+        "time_s": 5.0,
+        "encoder_steps_used": 250,
+        "prior_steps_used": 500,
+        "z_jump_l2": 0.41812363266944885,
+        "action_jump_l2": 0.8555501699447632,
+        "pre_handoff_encoder": {
+          "steps": 250,
+          "reward_sum": 21.800803791731596,
+          "mean_reward_per_step": 0.08720321516692639,
+          "anchor_pos_error": {
+            "mean": 0.13134079231321813,
+            "max": 0.26355278491973877
+          },
+          "base_height": {
+            "mean": 0.7736259653568268,
+            "min": 0.7396314144134521
+          },
+          "root_uprightness": {
+            "mean": 0.9976636292934418,
+            "min": 0.9880667328834534
+          },
+          "temporal": {
+            "z_step_l2_mean": 0.4381392891387863,
+            "z_step_cos_mean": 0.9023116836586151,
+            "action_step_l2_mean": 0.6067466140990276
+          }
+        },
+        "post_handoff_prior": {
+          "steps": 500,
+          "reward_sum": -1.6736164920730516,
+          "mean_reward_per_step": -0.003347232984146103,
+          "anchor_pos_error": {
+            "mean": 2.419025670364499,
+            "max": 6.095744609832764
+          },
+          "base_height": {
+            "mean": 0.6495187342464924,
+            "min": 0.1896367371082306
+          },
+          "root_uprightness": {
+            "mean": 0.7812243441343307,
+            "min": -0.8055872917175293
+          },
+          "temporal": {
+            "z_step_l2_mean": 0.0624559592452826,
+            "z_step_cos_mean": 0.9963002097391652,
+            "action_step_l2_mean": 2.104299462973355
+          }
+        }
+      },
+      "motion_name": "kangning-001"
+    },
+    {
+      "checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-59-55_teacher20000_ft12000_schedprior50_forward1k_persistent/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-041.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_handoff/sched50iter12250/handoff250_long750/kangning-041/stage2_rollout.mp4",
+      "steps": 750,
+      "sim_time_s": 15.0,
+      "frames_written": 751,
+      "fps": 50,
+      "reward_sum": -1.4234398503322154,
+      "mean_reward_per_step": -0.001897919800442954,
+      "anchor_pos_error": {
+        "min": 0.0027449559420347214,
+        "max": 3.3089027404785156,
+        "mean": 1.0503440217574438
+      },
+      "latent": {
+        "mean_abs": 0.11515731716156005,
+        "mean_l2_norm": 0.999999981880188
+      },
+      "temporal": {
+        "z_step_l2_mean": 0.19036703180262748,
+        "z_step_cos_mean": 0.964320823709595,
+        "action_step_l2_mean": 1.4415555324823779
+      },
+      "base_height": {
+        "min": 0.09601813554763794,
+        "mean": 0.5662388016482194
+      },
+      "root_uprightness": {
+        "min": -0.68421471118927,
+        "mean": 0.5733408811092376
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 26.827597656985745,
+      "handoff": {
+        "step": 250,
+        "time_s": 5.0,
+        "encoder_steps_used": 250,
+        "prior_steps_used": 500,
+        "z_jump_l2": 0.42119300365448,
+        "action_jump_l2": 0.4707481265068054,
+        "pre_handoff_encoder": {
+          "steps": 250,
+          "reward_sum": 20.571958299726248,
+          "mean_reward_per_step": 0.082287833198905,
+          "anchor_pos_error": {
+            "mean": 0.09823622043430805,
+            "max": 0.20884010195732117
+          },
+          "base_height": {
+            "mean": 0.7588573789596558,
+            "min": 0.6831187009811401
+          },
+          "root_uprightness": {
+            "mean": 0.9945246660709381,
+            "min": 0.983992874622345
+          },
+          "temporal": {
+            "z_step_l2_mean": 0.4354824537493618,
+            "z_step_cos_mean": 0.9035401775176266,
+            "action_step_l2_mean": 0.8466671291723787
+          }
+        },
+        "post_handoff_prior": {
+          "steps": 500,
+          "reward_sum": -21.995398150058463,
+          "mean_reward_per_step": -0.04399079630011692,
+          "anchor_pos_error": {
+            "mean": 1.5263979224190116,
+            "max": 3.3089027404785156
+          },
+          "base_height": {
+            "mean": 0.46992951299250124,
+            "min": 0.09601813554763794
+          },
+          "root_uprightness": {
+            "mean": 0.36274898862838745,
+            "min": -0.68421471118927
+          },
+          "temporal": {
+            "z_step_l2_mean": 0.06805492746447753,
+            "z_step_cos_mean": 0.994650244354485,
+            "action_step_l2_mean": 1.7384036535729388
+          }
+        }
+      },
+      "motion_name": "kangning-041"
+    },
+    {
+      "checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-59-55_teacher20000_ft12000_schedprior50_forward1k_persistent/model_12250.pt",
+      "latent_mode": "prior-mean",
+      "motion_file": "/data1/dev/robostriker/data/motions_gdrive/motions/boxing_20251226/kangning-046.npz",
+      "disable_tracking_terminations": true,
+      "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage2_prior_handoff/sched50iter12250/handoff250_long750/kangning-046/stage2_rollout.mp4",
+      "steps": 750,
+      "sim_time_s": 15.0,
+      "frames_written": 751,
+      "fps": 50,
+      "reward_sum": 12.233062081038952,
+      "mean_reward_per_step": 0.016310749441385268,
+      "anchor_pos_error": {
+        "min": 0.002496507950127125,
+        "max": 2.579887628555298,
+        "mean": 0.9778342867183188
+      },
+      "latent": {
+        "mean_abs": 0.11157770389318467,
+        "mean_l2_norm": 0.9999999830722809
+      },
+      "temporal": {
+        "z_step_l2_mean": 0.18464478026523956,
+        "z_step_cos_mean": 0.96185002179149,
+        "action_step_l2_mean": 1.091424147473937
+      },
+      "base_height": {
+        "min": 0.06586795300245285,
+        "mean": 0.5336723266442617
+      },
+      "root_uprightness": {
+        "min": -0.55088210105896,
+        "mean": 0.6341896720727285
+      },
+      "terminated_count": 0,
+      "truncated_count": 0,
+      "wall_time_s": 26.053612621035427,
+      "handoff": {
+        "step": 250,
+        "time_s": 5.0,
+        "encoder_steps_used": 250,
+        "prior_steps_used": 500,
+        "z_jump_l2": 0.4115070402622223,
+        "action_jump_l2": 2.1538214683532715,
+        "pre_handoff_encoder": {
+          "steps": 250,
+          "reward_sum": 21.462066899985075,
+          "mean_reward_per_step": 0.0858482675999403,
+          "anchor_pos_error": {
+            "mean": 0.12018801423534752,
+            "max": 0.2451210618019104
+          },
+          "base_height": {
+            "mean": 0.738130200624466,
+            "min": 0.6346092224121094
+          },
+          "root_uprightness": {
+            "mean": 0.9944149684906006,
+            "min": 0.984168529510498
+          },
+          "temporal": {
+            "z_step_l2_mean": 0.43723269722547875,
+            "z_step_cos_mean": 0.9027517294309225,
+            "action_step_l2_mean": 0.809074511370027
+          }
+        },
+        "post_handoff_prior": {
+          "steps": 500,
+          "reward_sum": -9.229004818946123,
+          "mean_reward_per_step": -0.018458009637892247,
+          "anchor_pos_error": {
+            "mean": 1.4066574229598046,
+            "max": 2.579887628555298
+          },
+          "base_height": {
+            "mean": 0.43144338965415957,
+            "min": 0.06586795300245285
+          },
+          "root_uprightness": {
+            "mean": 0.4540770238637924,
+            "min": -0.55088210105896
+          },
+          "temporal": {
+            "z_step_l2_mean": 0.058603915890290556,
+            "z_step_cos_mean": 0.9913399512459615,
+            "action_step_l2_mean": 1.2323160500588541
+          }
+        }
+      },
+      "motion_name": "kangning-046"
+    }
+  ],
+  "failures": []
+}

@@ -34,7 +34,18 @@ def main() -> None:
     default="prior-mean",
     help="encoder is an oracle/debug upper bound; prior modes are deployable.",
   )
+  parser.add_argument(
+    "--handoff-step",
+    type=int,
+    default=None,
+    help="For prior modes, use encoder oracle for the first N steps and then hand control to the prior.",
+  )
   args = parser.parse_args()
+  if args.handoff_step is not None:
+    if not args.latent_mode.startswith("prior-"):
+      raise ValueError("--handoff-step is only meaningful for prior-* latent modes")
+    if args.handoff_step < 0 or args.handoff_step >= args.steps:
+      raise ValueError(f"--handoff-step must be in [0, steps), got {args.handoff_step} for steps={args.steps}")
 
   out = Path(args.out)
   out.mkdir(parents=True, exist_ok=True)
@@ -110,47 +121,125 @@ def main() -> None:
   z_step_cos_sum = 0.0
   action_step_l2_sum = 0.0
   temporal_count = 0
+  handoff_z_l2 = None
+  handoff_action_l2 = None
+  encoder_steps_used = 0
+  prior_steps_used = 0
 
-  for _ in range(args.steps):
+  def empty_phase_stats() -> dict[str, float]:
+    return {
+      "count": 0,
+      "reward_sum": 0.0,
+      "error_pos_sum": 0.0,
+      "max_error_pos": 0.0,
+      "base_height_sum": 0.0,
+      "min_base_height": float("inf"),
+      "uprightness_sum": 0.0,
+      "min_uprightness": float("inf"),
+      "z_step_l2_sum": 0.0,
+      "z_step_cos_sum": 0.0,
+      "action_step_l2_sum": 0.0,
+      "temporal_count": 0,
+    }
+
+  def finalize_phase_stats(stats: dict[str, float]) -> dict[str, object]:
+    count = int(stats["count"])
+    temporal_count_phase = int(stats["temporal_count"])
+    return {
+      "steps": count,
+      "reward_sum": stats["reward_sum"],
+      "mean_reward_per_step": stats["reward_sum"] / max(count, 1),
+      "anchor_pos_error": {
+        "mean": stats["error_pos_sum"] / max(count, 1),
+        "max": stats["max_error_pos"],
+      },
+      "base_height": {
+        "mean": stats["base_height_sum"] / max(count, 1),
+        "min": stats["min_base_height"] if count else None,
+      },
+      "root_uprightness": {
+        "mean": stats["uprightness_sum"] / max(count, 1),
+        "min": stats["min_uprightness"] if count else None,
+      },
+      "temporal": {
+        "z_step_l2_mean": stats["z_step_l2_sum"] / max(temporal_count_phase, 1),
+        "z_step_cos_mean": stats["z_step_cos_sum"] / max(temporal_count_phase, 1),
+        "action_step_l2_mean": stats["action_step_l2_sum"] / max(temporal_count_phase, 1),
+      },
+    }
+
+  pre_handoff_stats = empty_phase_stats()
+  post_handoff_stats = empty_phase_stats()
+
+  for step_idx in range(args.steps):
     with torch.no_grad():
       student = student_norm(obs["policy"].to(device))
       enc_flat = obs["encoder"].reshape(1, -1).to(device)
       encoder = encoder_norm(enc_flat).reshape(1, dims["encoder_history_length"], -1)
       prior = prior_norm(obs["prior"].reshape(1, -1).to(device))
-      if args.latent_mode == "encoder":
+      use_encoder = args.latent_mode == "encoder" or (
+        args.handoff_step is not None and step_idx < args.handoff_step
+      )
+      if use_encoder:
         z, _, _ = policy.encode(encoder[:, -1])
+        encoder_steps_used += 1
       elif args.latent_mode == "prior-sample":
         z, _, _ = policy.prior_encode(prior)
         z = F.normalize(z, dim=-1)
+        prior_steps_used += 1
       else:
         prior_out = policy.prior(prior)
         z, _ = torch.chunk(prior_out, 2, dim=-1)
         z = F.normalize(z, dim=-1)
+        prior_steps_used += 1
       action = policy.act_inference(torch.cat([student, z], dim=-1))
+      active_phase_stats = pre_handoff_stats if use_encoder else post_handoff_stats
+      if args.handoff_step is not None and step_idx == args.handoff_step and prev_z is not None:
+        handoff_z_l2 = float(torch.linalg.vector_norm(z - prev_z, dim=-1).mean().item())
+        handoff_action_l2 = float(torch.linalg.vector_norm(action - prev_action, dim=-1).mean().item())
+        # Do not count the encoder->prior discontinuity as ordinary temporal variation.
+        prev_z = None
+        prev_action = None
       z_mean_abs_sum += float(z.abs().mean().item())
       z_norm_sum += float(torch.linalg.vector_norm(z, dim=-1).mean().item())
       if prev_z is not None:
-        z_step_l2_sum += float(torch.linalg.vector_norm(z - prev_z, dim=-1).mean().item())
-        z_step_cos_sum += float(F.cosine_similarity(z, prev_z, dim=-1).mean().item())
-        action_step_l2_sum += float(torch.linalg.vector_norm(action - prev_action, dim=-1).mean().item())
+        z_step_l2 = float(torch.linalg.vector_norm(z - prev_z, dim=-1).mean().item())
+        z_step_cos = float(F.cosine_similarity(z, prev_z, dim=-1).mean().item())
+        action_step_l2 = float(torch.linalg.vector_norm(action - prev_action, dim=-1).mean().item())
+        z_step_l2_sum += z_step_l2
+        z_step_cos_sum += z_step_cos
+        action_step_l2_sum += action_step_l2
         temporal_count += 1
+        active_phase_stats["z_step_l2_sum"] += z_step_l2
+        active_phase_stats["z_step_cos_sum"] += z_step_cos
+        active_phase_stats["action_step_l2_sum"] += action_step_l2
+        active_phase_stats["temporal_count"] += 1
       prev_z = z.clone()
       prev_action = action.clone()
 
     obs, reward, terminated, truncated, _ = env.step(action)
-    reward_sum += float(reward[0].item())
+    step_reward = float(reward[0].item())
+    reward_sum += step_reward
+    active_phase_stats["count"] += 1
+    active_phase_stats["reward_sum"] += step_reward
     error_pos = float(cmd.metrics["error_anchor_pos"][0].item())
     min_error_pos = min(min_error_pos, error_pos)
     max_error_pos = max(max_error_pos, error_pos)
     mean_error_pos_sum += error_pos
+    active_phase_stats["error_pos_sum"] += error_pos
+    active_phase_stats["max_error_pos"] = max(active_phase_stats["max_error_pos"], error_pos)
     base_height = float(robot.data.root_link_pos_w[0, 2].item())
     base_height_sum += base_height
     min_base_height = min(min_base_height, base_height)
+    active_phase_stats["base_height_sum"] += base_height
+    active_phase_stats["min_base_height"] = min(active_phase_stats["min_base_height"], base_height)
     unit_z = torch.tensor([[0.0, 0.0, 1.0]], device=robot.data.root_link_quat_w.device)
     root_up = quat_apply(robot.data.root_link_quat_w[0:1], unit_z)[0, 2]
     uprightness = float(root_up.item())
     uprightness_sum += uprightness
     min_uprightness = min(min_uprightness, uprightness)
+    active_phase_stats["uprightness_sum"] += uprightness
+    active_phase_stats["min_uprightness"] = min(active_phase_stats["min_uprightness"], uprightness)
     terminated_count += int(bool(terminated[0].item()))
     truncated_count += int(bool(truncated[0].item()))
     frame = env.render()
@@ -184,7 +273,19 @@ def main() -> None:
     "terminated_count": terminated_count,
     "truncated_count": truncated_count,
     "wall_time_s": elapsed,
+    "handoff": None,
   }
+  if args.handoff_step is not None:
+    result["handoff"] = {
+      "step": args.handoff_step,
+      "time_s": args.handoff_step * env.step_dt,
+      "encoder_steps_used": encoder_steps_used,
+      "prior_steps_used": prior_steps_used,
+      "z_jump_l2": handoff_z_l2,
+      "action_jump_l2": handoff_action_l2,
+      "pre_handoff_encoder": finalize_phase_stats(pre_handoff_stats),
+      "post_handoff_prior": finalize_phase_stats(post_handoff_stats),
+    }
   (out / "stage2_rollout_result.json").write_text(json.dumps(result, indent=2) + "\n")
   print(json.dumps(result, indent=2))
   env.close()

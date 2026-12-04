@@ -465,3 +465,76 @@ AMP distribution diagnostic:
 - feature means are broadly comparable, but autopilot joint-velocity magnitude is higher (`mean_abs 1.24` vs demo `0.79`) and joint-position spread is narrower than reference.
 
 This diagnostic is important: even zero-residual autopilot is far from the reference distribution under the discriminator. Possible causes are the weak verify1000 Stage2 checkpoint, combat-distribution perturbations, and residual simulator/motion statistics differences. Therefore formal warmup training should wait for the stronger formal Stage1/Stage2 low-level model before interpreting AMP combat quality.
+
+## Stage2 long-training and final scheduled-sampling controls
+
+Status: **negative; longer standard training does not fix deployment prior**
+
+Artifacts:
+
+- `artifacts/phase1/stage2_prior_ablation/upstream_formal40k_iter34000/stage2_prior_ablation_summary.json`
+- `artifacts/phase1/stage2_prior_ablation/upstream_formal40k_iter34000_clip41_prior_montage.png`
+- `artifacts/phase1/stage2_prior_ablation/schedprior25_final12999/stage2_prior_ablation_summary.json`
+- `artifacts/phase1/stage2_prior_ablation/schedprior50_final12999/stage2_prior_ablation_summary.json`
+
+The formal upstream-style Stage2 run was evaluated at iteration 34000 on Clip001/041/046 with tracking terminations disabled. Encoder oracle remained strong, but deployable prior-only still fell:
+
+| iter34000 case | reward | anchor err | uprightness | min upright |
+|---|---:|---:|---:|---:|
+| prior-only | -13.96 | 1.218 | 0.398 | -0.682 |
+| encoder oracle | 42.59 | 0.141 | 0.994 | 0.970 |
+
+Thus the prior gap is not solved by simply continuing standard Stage2 training.
+
+The scheduled-sampling final checkpoints (`model_12999.pt`) also regressed relative to the earlier sched50 iter12250 result:
+
+| final12999 prior-only | reward | anchor err | uprightness | min upright |
+|---|---:|---:|---:|---:|
+| sched25 | 14.40 | 1.193 | 0.845 | -0.359 |
+| sched50 | 12.13 | 1.815 | 0.941 | -0.605 |
+
+The failure mode is checkpoint- and clip-dependent: sched25 still falls on Clip041; sched50 can stand almost frozen on Clip041 but falls on Clip046. The final sched50 Clip41 temporal signature is nearly frozen (`z_step_l2≈0.001`, `z cosine≈0.99999`, `action step L2≈0.024`), so standing survival there is not evidence of motion tracking.
+
+## Stage2 oracle-to-prior handoff diagnostic
+
+Status: **completed; idle-start anchoring inflates prior-only results, but is not the root cause**
+
+Motivation: the motion clips share a similar idle segment at the beginning. This can act as an anchor for the prior and make pure-prior rollouts look deceptively stable. To test this, the rollout script now supports `--handoff-step N`: encoder oracle drives the first `N` steps, then control is switched to deployable prior-mean. Metrics are split into pre-handoff encoder and post-handoff prior phases.
+
+Artifacts:
+
+- `artifacts/phase1/stage2_prior_handoff/upstream34k/stage2_handoff_summary.json`
+- `artifacts/phase1/stage2_prior_handoff/sched50iter12250/stage2_handoff_summary.json`
+- `artifacts/phase1/stage2_prior_handoff/upstream34k/stage2_handoff_long_summary.json`
+- `artifacts/phase1/stage2_prior_handoff/sched50iter12250/stage2_handoff_long_summary.json`
+- `artifacts/phase1/stage2_prior_handoff/upstream34k_kangning-041_h250long_post_montage.png`
+- `artifacts/phase1/stage2_prior_handoff/sched50iter12250_kangning-001_h250long_post_montage.png`
+- `artifacts/phase1/stage2_prior_handoff/sched50iter12250_kangning-041_h250long_post_montage.png`
+
+Short-horizon 500-step rollouts (post-handoff lengths 400 steps for h100 and 250 steps for h250), averaged over Clip001/041/046:
+
+| checkpoint / handoff | post reward | post anchor err | post upright | post min upright | z step L2 | action step L2 |
+|---|---:|---:|---:|---:|---:|---:|
+| upstream iter34000 h100 | -21.94 | 1.985 | 0.327 | -0.690 | 0.0992 | 2.703 |
+| upstream iter34000 h250 | -17.11 | 1.243 | 0.348 | -0.770 | 0.0814 | 3.146 |
+| sched50 iter12250 h100 | 2.99 | 1.235 | 0.758 | 0.314 | 0.0457 | 1.342 |
+| sched50 iter12250 h250 | **11.76** | **0.331** | **0.992** | **0.971** | 0.0252 | 0.583 |
+
+The short-horizon sched50 h250 result initially looked stable on all three clips, but this was a horizon artifact. Extending the same h250 rollout to 750 total steps (500 post-handoff steps) caused failure on all three clips:
+
+| long h250 checkpoint | clip | post reward | post anchor err | post upright | post min upright | z step L2 | action step L2 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| upstream iter34000 | kangning-001 | -15.7 | 1.513 | 0.168 | -0.926 | 0.1117 | 2.468 |
+| upstream iter34000 | kangning-041 | -32.1 | 1.590 | 0.307 | -0.386 | 0.0733 | 3.254 |
+| upstream iter34000 | kangning-046 | -51.1 | 0.980 | 0.060 | -0.954 | 0.1180 | 3.947 |
+| sched50 iter12250 | kangning-001 | -1.7 | 2.419 | 0.781 | -0.806 | 0.0625 | 2.104 |
+| sched50 iter12250 | kangning-041 | -22.0 | 1.526 | 0.363 | -0.684 | 0.0681 | 1.738 |
+| sched50 iter12250 | kangning-046 | -9.2 | 1.407 | 0.454 | -0.551 | 0.0586 | 1.232 |
+
+Key interpretation:
+
+- Pre-handoff encoder tracking was accurate (`anchor err` roughly `0.068–0.142`), so the prior really was initialized on a correct mid-motion state distribution.
+- Upstream iter34000 still falls immediately or soon after handoff despite small latent handoff jumps (`z jump≈0.11–0.12`). Its post-handoff latent/action variation is large (`z step L2≈0.07–0.12`, action step L2≈2.5–3.9), consistent with unstable closed-loop flailing rather than a frozen latent.
+- sched50 iter12250 has larger handoff latent jumps (`z jump≈0.41–0.42`) and often survives the first few seconds, but over a 10s post-handoff horizon it drifts/falls on all three clips. The apparent short-horizon h250 stability is therefore not robust deployment competence.
+- The shared idle prefix does inflate pure-prior evaluation: starting from idle gives the prior an easy attractor. However, oracle mid-motion initialization does **not** rescue the prior; it exposes the same closed-loop instability more clearly.
+- Current conclusion: the idle-start anchor is a confound in evaluation, not the root cause. The dominant problem remains prior closed-loop distribution shift plus insufficient phase/motion inference from proprioceptive-action history.
