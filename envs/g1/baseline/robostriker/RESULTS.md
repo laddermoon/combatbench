@@ -538,3 +538,55 @@ Key interpretation:
 - sched50 iter12250 has larger handoff latent jumps (`z jump≈0.41–0.42`) and often survives the first few seconds, but over a 10s post-handoff horizon it drifts/falls on all three clips. The apparent short-horizon h250 stability is therefore not robust deployment competence.
 - The shared idle prefix does inflate pure-prior evaluation: starting from idle gives the prior an easy attractor. However, oracle mid-motion initialization does **not** rescue the prior; it exposes the same closed-loop instability more clearly.
 - Current conclusion: the idle-start anchor is a confound in evaluation, not the root cause. The dominant problem remains prior closed-loop distribution shift plus insufficient phase/motion inference from proprioceptive-action history.
+
+## Stage2 prior-as-base residual reachability diagnostic
+
+Status: **completed; sched50 is a plausible Stage3 base candidate, upstream prior is not**
+
+Motivation: the paper does not require the Stage2 prior to be a standalone reference-tracking policy. Stage3 uses it as a behavioral base and adds a learned latent residual. Therefore the correct acceptance question is not only whether the prior can track a clip by itself, but whether oracle/target latent directions are reachable by reasonable residual corrections and whether the decoder is steerable around the prior base.
+
+Diagnostic implementation:
+
+- `scripts/diagnose_stage2_residual_reachability.py`
+- oracle-state sweep: encoder rollout, measure prior/encoder alignment, required residual norm, and decoder response to corrective vs random residuals;
+- off-distribution sweep: encoder oracle drives the first 250 steps, then zero-residual prior drives the environment; metrics are collected only after handoff.
+
+Artifacts:
+
+- `artifacts/phase1/stage2_residual_reachability/upstream37000/stage2_residual_reachability_summary.json`
+- `artifacts/phase1/stage2_residual_reachability/sched50iter12250/stage2_residual_reachability_summary.json`
+- `artifacts/phase1/stage2_residual_reachability/upstream37000_handoff250/stage2_residual_reachability_offdist_summary.json`
+- `artifacts/phase1/stage2_residual_reachability/sched50iter12250_handoff250/stage2_residual_reachability_offdist_summary.json`
+
+### Oracle-state coverage
+
+Averaged over Clip001/041/046 on encoder-generated states:
+
+| checkpoint | prior/encoder cos | angle | raw prior norm | mean raw min residual | action L2 prior-vs-encmu |
+|---|---:|---:|---:|---:|---:|
+| upstream iter37000 | 0.999 | 2.20° | 156.45 | 6.02 | 0.289 |
+| sched50 iter12250 | 0.994 | 5.95° | 37.41 | 3.87 | 0.685 |
+
+Corrective residuals are locally effective on these oracle states. For upstream, corrective residual magnitude 5 reduces mean decoder action distance to encoder-mean action from `0.289` to `0.083`, while random magnitude-5 residuals slightly increase it to `0.305`. For sched50, corrective magnitude 4 reduces the distance from `0.685` to `0.165`, while random magnitude-4 residuals increase it to `0.793`. Thus the decoder is locally steerable when the state remains in the oracle distribution.
+
+### Off-distribution handoff coverage
+
+After handoff at step 250, zero-residual prior controls the environment and metrics are collected only post-handoff.
+
+| checkpoint / horizon | angle | raw min residual | action L2 prior-vs-encmu | fraction residual ≤20 |
+|---|---:|---:|---:|---:|
+| upstream post100 | 17.56° | 43.68 | 2.178 | about 0.19 |
+| upstream post250 | 21.73° | 48.97 | 2.248 | about 0.11 |
+| sched50 post100 | 17.46° | 10.98 | 3.085 | about 0.91 |
+| sched50 post250 | 25.93° | 16.02 | 4.644 | about 0.79 |
+
+Corrective residuals still reduce decoder distance to the encoder direction, but the required magnitude is much larger off-distribution. In post250, sched50 corrective magnitude 10 reduces action distance to encoder from `4.64` to `2.67`, and magnitude 20 to `2.24`; random residuals do not improve. Upstream requires magnitude about 40 for a comparable improvement (`2.25` to `1.04`), largely because its raw prior norm is about `156` versus sched50's `37`.
+
+Interpretation:
+
+- On the oracle state distribution, both priors cover the encoder direction well; closed-loop failure is therefore not explained by simple one-step coverage failure.
+- Off-distribution, alignment degrades and the raw additive Stage3 interface makes upstream correction extremely expensive. This helps explain why high-level noise/residual may need to become very large to influence the latent direction.
+- sched50 is substantially more steerable: required residual magnitudes are moderate, and many states are within the plausible range of a learned residual policy. This is a positive signal for using sched50 iter12250 as the first Stage3 base candidate.
+- Caveat: once the robot is falling/fallen, encoder and teacher are themselves outside their training distribution, so off-distribution numbers should be read as a relative steerability diagnostic rather than exact control requirements.
+
+Decision: use sched50 iter12250 for a Stage3a smoke warmup before any formal Stage3 run. Do not use upstream iter37000 as the initial Stage3 base.

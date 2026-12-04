@@ -1262,3 +1262,38 @@ Long h250 post-handoff result:
 - `artifacts/phase1/stage2_prior_handoff/upstream34k/stage2_handoff_long_summary.json`
 - `artifacts/phase1/stage2_prior_handoff/sched50iter12250/stage2_handoff_long_summary.json`
 - `artifacts/phase1/stage2_prior_handoff/*_h250long_post_montage.png`
+
+## [2026-12-04 12:05] Residual reachability diagnostic for prior-as-base interpretation
+
+**Why:** 论文阅读后重新界定 Stage2 prior 的验收目标：它不要求 zero-residual 独立跟踪 reference clip，而是作为 Stage3 residual control 的 behavioral base。因此需要回答两个问题：(1) oracle encoder latent 是否可由 prior + 合理 residual 达到；(2) decoder 是否能被 residual 有效调制。
+
+**Action:** 新增 `scripts/diagnose_stage2_residual_reachability.py`。先在 encoder oracle rollout 状态上统计 prior/encoder 对齐、raw prior norm、最小 residual magnitude、decoder 对 corrective/random residual 的响应；再用 encoder handoff 到 zero-residual prior 的方式暴露 closed-loop off-distribution 状态，并只统计 handoff 后指标。
+
+**Oracle-state result across Clip001/041/046:**
+
+| checkpoint | prior/encoder cos | angle | raw prior norm | raw min residual | action L2 prior-vs-encmu |
+|---|---:|---:|---:|---:|---:|
+| upstream iter37000 | 0.999 | 2.20° | 156.45 | 6.02 | 0.289 |
+| sched50 iter12250 | 0.994 | 5.95° | 37.41 | 3.87 | 0.685 |
+
+Corrective residual 在 oracle 状态上明显有效：upstream magnitude5 将 action-to-encmu 从 `0.289` 降到 `0.083`；sched50 magnitude4 将 `0.685` 降到 `0.165`，random residual 不改善。说明 decoder locally steerable。
+
+**Off-distribution result after handoff250:**
+
+| checkpoint / horizon | angle | raw min residual | action L2 prior-vs-encmu |
+|---|---:|---:|---:|
+| upstream post100 | 17.56° | 43.68 | 2.178 |
+| upstream post250 | 21.73° | 48.97 | 2.248 |
+| sched50 post100 | 17.46° | 10.98 | 3.085 |
+| sched50 post250 | 25.93° | 16.02 | 4.644 |
+
+sched50 在 post250 中 magnitude10/20 corrective residual 将 action-to-encmu 从 `4.64` 降到 `2.67/2.24`；upstream 需要约 magnitude40 才从 `2.25` 降到 `1.04`。差异很大程度来自 raw prior norm：upstream `156`，sched50 `37`。这暴露了 Stage3 `normalize(raw_prior + residual)` 接口的 scale/controllability 问题。
+
+**Interpretation:**
+
+- oracle 状态上的 coverage 很好，说明 prior-only 闭环失败不是简单的一步 coverage 失败；
+- off-distribution 后 correction cost 明显增加，closed-loop distribution shift 仍然关键；
+- upstream iter37000 不适合作为初始 Stage3 base；
+- sched50 iter12250 是目前最合理的 Stage3 base candidate：zero-residual 相对稳定，且 residual steerability 明显更好。
+
+**Action:** 启动一个 Stage3a smoke warmup（不是 formal）：`amp_smoke200_sched50iter12250_seed81`，num_envs64，max_iterations200，低层 checkpoint 为 sched50 `model_12250.pt`。根据 smoke 中 upright/balance/AMP/residual scale 再决定是否起 formal Stage3a。
