@@ -1323,3 +1323,19 @@ sched50 在 post250 中 magnitude10/20 corrective residual 将 action-to-encmu �
 **Interpretation:** warmup 已完成，且证明 sched50 base 可以被 Stage3 residual 真实调制，不再是 frozen/autopilot。但质量上还不能算成功 warmup：balance/style 指标差，打击效率很低，更像近身推搡/缠抱。下一步需要决定是延长 warmup、调整 AMP/task schedule、加 latent residual regularization，还是修正 raw-prior-scale 接口。
 
 **Additional state:** Stage2 formal40k 主训练进程也已结束，最终 checkpoint 是 `model_39999.pt`（不是 `model_40000.pt`，因为迭代索引从 0 开始）。
+
+## [2026-12-04 16:05] Stage3b frozen-mirror self-play implemented and smoke-tested
+
+**Why:** 用户判断可以在 warmup 基础上启动正式训练。项目 README 中既定流程是 Stage3a warmup -> Stage3b self-play；现有代码只有 Stage3a，因此先补最小 self-play 训练链路。
+
+**Action:** 实现以下内容：
+
+1. `Stage3aCombatRunner` 支持 `init_checkpoint`：从 Stage3a checkpoint 恢复 actor/critic、optimizer、actor/critic normalizer、AMP discriminator/optimizer/normalizer，并从 `iter+1` 继续编号，避免 AMP reward schedule 重置；
+2. `AMPSystem.load_state_dict()`；
+3. `SelfPlayVectorOpponent`：opponent 使用独立 frozen Stage2 low-level + frozen Stage3 actor mean residual；
+4. runner 支持 `selfplay_sync_interval`，周期性把当前 ego actor/normalizer 拷贝给 frozen opponent；
+5. 新增 `scripts/train_stage3b.py`。语义是 frozen-mirror self-play：训练 ego，对手是周期性同步的冻结镜像；不是 LS-NFSP，也不是交替双侧 PPO。
+
+**Upstream note:** upstream `OnPolicyRunnerSelfPlay` 注释/打印描述了 alternating train/switch，但实际 active code 中交替切换分支被注释，真正保留的是每 interval 执行 `_sync_ego_to_opponent()`。因此当前 MJLab 版本先复现这个实际行为，而不是注释中的完整 alternating trainer。
+
+**Smoke:** 使用 Stage3a `model_999.pt` 跑通 `--smoke`：从 iter1000 继续，成功完成 4 个 additional iterations，opponent sync 在 iter1000/1002 触发，最终保存 `model_1003.pt`。smoke 输出目录：`runs/stage3b/robostriker_stage3b/2026-12-04_16-03-45_smoke_selfplay_sched50iter12250_seed91/`。

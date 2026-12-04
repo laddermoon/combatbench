@@ -10,6 +10,7 @@ import torch.nn.functional as F
 
 from mjlab_robostriker.combat_policy import COMBAT_ACTION_DIM, DECODER_OBS_DIM, DECODER_OBS_SLICES
 from mjlab_robostriker.stage2.models import StudentTeacherStage2Latent, UpdatingEmpiricalNormalization
+from mjlab_robostriker.stage3.models import LatentResidualActorCritic
 
 
 def extract_decoder_observation_batch(obs152: torch.Tensor) -> torch.Tensor:
@@ -204,6 +205,71 @@ class AutopilotVectorOpponent:
     return action
 
 
+class SelfPlayVectorOpponent:
+  """Frozen Stage3 latent-residual opponent with periodically synced ego weights.
+
+  The opponent is deterministic at deployment time: it uses the frozen actor mean
+  residual, then the same frozen Stage2 prior/decoder low-level as the ego agent.
+  This matches the effective upstream self-play behavior, where the ego policy is
+  periodically copied to the opponent while training continues for the ego side.
+  """
+
+  def __init__(
+    self,
+    stage2_checkpoint: str | Path,
+    warmup_checkpoint: str | Path,
+    *,
+    num_envs: int,
+    device: str,
+  ) -> None:
+    self.lowlevel = FrozenStage2LowLevel(stage2_checkpoint, num_envs=num_envs, device=device)
+    self.device = torch.device(device)
+    self.num_envs = int(num_envs)
+    self.warmup_checkpoint = str(warmup_checkpoint)
+
+    ckpt = torch.load(self.warmup_checkpoint, map_location="cpu", weights_only=False)
+    dims = ckpt["dims"]
+    if dims["actor_obs"] != 152 or dims["latent"] != self.lowlevel.latent_dim:
+      raise ValueError(f"Stage3 warmup checkpoint dims do not match combat adapter: {dims}")
+    self.latent_dim = int(dims["latent"])
+    self.model = LatentResidualActorCritic(
+      num_actor_obs=dims["actor_obs"],
+      num_critic_obs=dims["critic_obs"],
+      latent_dim=dims["latent"],
+    ).to(self.device)
+    self.actor_norm = UpdatingEmpiricalNormalization(dims["actor_obs"]).to(self.device)
+    self.load_checkpoint(ckpt)
+
+  def load_checkpoint(self, ckpt: dict) -> None:
+    self.model.load_state_dict(ckpt["model_state_dict"])
+    self.actor_norm.load_state_dict(ckpt["actor_obs_normalizer_state_dict"])
+    self.model.eval()
+    self.actor_norm.eval()
+    for param in self.model.parameters():
+      param.requires_grad_(False)
+    for param in self.actor_norm.parameters(recurse=True):
+      param.requires_grad_(False)
+
+  def sync_from(self, model: LatentResidualActorCritic, actor_norm: UpdatingEmpiricalNormalization) -> None:
+    """Copy the current trainable ego actor and observation normalizer."""
+    self.model.load_state_dict(model.state_dict())
+    self.actor_norm.load_state_dict(actor_norm.state_dict())
+    self.model.eval()
+    self.actor_norm.eval()
+    for param in self.model.parameters():
+      param.requires_grad_(False)
+
+  def reset(self, frame: torch.Tensor, env_ids: torch.Tensor | None = None) -> None:
+    self.lowlevel.reset_history(frame, env_ids)
+
+  def act(self, obs152: torch.Tensor) -> torch.Tensor:
+    obs152 = obs152.detach().to(self.device, dtype=torch.float32)
+    actor_obs = self.actor_norm(obs152)
+    latent_residual = self.model.act_inference(actor_obs)
+    action, _ = self.lowlevel.compute_action(obs152, latent_residual)
+    return action
+
+
 def make_vector_opponent(
   mode: str,
   *,
@@ -211,6 +277,7 @@ def make_vector_opponent(
   device: str,
   stage2_checkpoint: str | Path,
   seed: int = 0,
+  warmup_checkpoint: str | Path | None = None,
 ) -> Any:
   if mode == "zero":
     return ZeroVectorOpponent(num_envs, device)
@@ -218,4 +285,8 @@ def make_vector_opponent(
     return RandomVectorOpponent(num_envs, device, seed=seed)
   if mode == "autopilot":
     return AutopilotVectorOpponent(stage2_checkpoint, num_envs, device)
+  if mode == "selfplay":
+    if warmup_checkpoint is None:
+      raise ValueError("warmup_checkpoint is required for selfplay opponent")
+    return SelfPlayVectorOpponent(stage2_checkpoint, warmup_checkpoint, num_envs=num_envs, device=device)
   raise ValueError(f"unknown vector opponent mode {mode!r}")

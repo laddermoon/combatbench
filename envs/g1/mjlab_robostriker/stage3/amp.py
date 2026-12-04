@@ -408,3 +408,16 @@ class AMPSystem:
       "disc_reward_w": self.disc_reward_w,
       "demo_meta": self.demo_meta,
     }
+
+  def load_state_dict(self, state: dict) -> None:
+    """Load discriminator/optimizer state saved by ``state_dict``.
+
+    The replay buffer is intentionally not serialized; it refills quickly during
+    continued training. Reward weights are restored and then controlled by the
+    normal iteration-based schedule on subsequent iterations.
+    """
+    self.discriminator.load_state_dict(state["discriminator_state_dict"])
+    self.optimizer.load_state_dict(state["optimizer_state_dict"])
+    self.normalizer.load_state_dict(state["normalizer_state_dict"])
+    self.task_reward_w = float(state.get("task_reward_w", self.cfg.task_reward_w_initial))
+    self.disc_reward_w = float(state.get("disc_reward_w", self.cfg.disc_reward_w_initial))

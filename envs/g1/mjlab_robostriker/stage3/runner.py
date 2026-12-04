@@ -67,6 +67,8 @@ class Stage3aCombatRunner:
     amp_cfg: AMPCfg | None = None,
     amp_motion_dir: str | None = None,
     save_interval: int = 100,
+    init_checkpoint: str | None = None,
+    selfplay_sync_interval: int = 0,
   ) -> None:
     if train_side not in {"robot_a", "robot_b"}:
       raise ValueError(f"invalid train_side {train_side!r}")
@@ -80,6 +82,10 @@ class Stage3aCombatRunner:
     self.actor_key = "actor_a" if train_side == "robot_a" else "actor_b"
     self.opponent_actor_key = "actor_b" if train_side == "robot_a" else "actor_a"
     self.opponent_mode = opponent_mode
+    self.init_checkpoint = str(init_checkpoint) if init_checkpoint else None
+    self.selfplay_sync_interval = int(selfplay_sync_interval)
+    if opponent_mode == "selfplay" and self.init_checkpoint is None:
+      raise ValueError("init_checkpoint is required when opponent_mode='selfplay'")
     self.seed = seed
     self.latent_dim = latent_dim
     self.normalize_z = normalize_z
@@ -113,6 +119,7 @@ class Stage3aCombatRunner:
       device=device,
       stage2_checkpoint=stage2_checkpoint,
       seed=seed + 101,
+      warmup_checkpoint=self.init_checkpoint,
     )
 
     self.model = LatentResidualActorCritic(
@@ -154,7 +161,37 @@ class Stage3aCombatRunner:
     self.current_learning_iteration = 0
     self.tot_timesteps = 0
     self.tot_time = 0.0
+    if self.init_checkpoint is not None:
+      self.load_initial_checkpoint(self.init_checkpoint)
     self._reset_histories(obs)
+
+  def load_initial_checkpoint(self, checkpoint: str | Path) -> None:
+    """Initialize trainable state from a Stage3 warmup/continuation checkpoint."""
+    ckpt = torch.load(checkpoint, map_location=self.device, weights_only=False)
+    recorded_stage2 = str(ckpt.get("stage2_checkpoint", ""))
+    if recorded_stage2 and Path(recorded_stage2).resolve() != Path(self.stage2_checkpoint).resolve():
+      raise ValueError(f"Stage2 checkpoint mismatch: runner uses {self.stage2_checkpoint}, init uses {recorded_stage2}")
+    dims = ckpt.get("dims", {})
+    if dims.get("actor_obs") not in (None, self.num_actor_obs) or dims.get("latent") not in (None, self.latent_dim):
+      raise ValueError(f"initial Stage3 checkpoint dims do not match runner: {dims}")
+    self.model.load_state_dict(ckpt["model_state_dict"])
+    if "optimizer_state_dict" in ckpt:
+      self.optimizer.load_state_dict(ckpt["optimizer_state_dict"])
+    self.actor_obs_normalizer.load_state_dict(ckpt["actor_obs_normalizer_state_dict"])
+    self.critic_obs_normalizer.load_state_dict(ckpt["critic_obs_normalizer_state_dict"])
+    if self.amp_system is not None and ckpt.get("amp_state") is not None:
+      self.amp_system.load_state_dict(ckpt["amp_state"])
+    self.current_learning_iteration = int(ckpt.get("iter", -1)) + 1
+    print(f"[INFO] Initialized Stage3 trainable state from {checkpoint} at iter {self.current_learning_iteration}")
+
+  def _maybe_sync_selfplay_opponent(self, iteration: int) -> None:
+    if self.selfplay_sync_interval <= 0 or not hasattr(self.opponent, "sync_from"):
+      return
+    if iteration % self.selfplay_sync_interval != 0:
+      return
+    self.opponent.sync_from(self.model, self.actor_obs_normalizer)
+    self.writer.add_scalar("Selfplay/opponent_sync", 1.0, iteration)
+    print(f"[SelfPlay] Synced ego actor to frozen opponent at iter {iteration}")
 
   def _reset_histories(self, obs: dict[str, torch.Tensor], env_ids: torch.Tensor | None = None) -> None:
     ego_frame = extract_decoder_observation_batch(obs[self.actor_key].to(self.device))
@@ -316,6 +353,7 @@ class Stage3aCombatRunner:
       )
       if self.amp_system is not None:
         self.amp_system.update_reward_schedule(it)
+      self._maybe_sync_selfplay_opponent(it)
 
       with torch.inference_mode():
         for step_i in range(self.ppo_cfg.num_steps_per_env):
@@ -466,6 +504,8 @@ class Stage3aCombatRunner:
       "train_side": self.train_side,
       "opponent_mode": self.opponent_mode,
       "normalize_z": self.normalize_z,
+      "init_checkpoint": self.init_checkpoint,
+      "selfplay_sync_interval": self.selfplay_sync_interval,
       "ppo_cfg": asdict(self.ppo_cfg),
       "reward_cfg": asdict(self.reward_cfg),
       "amp_cfg": asdict(self.amp_cfg) if self.amp_cfg is not None else None,
@@ -486,6 +526,8 @@ class Stage3aCombatRunner:
       "opponent_mode": self.opponent_mode,
       "seed": self.seed,
       "normalize_z": self.normalize_z,
+      "init_checkpoint": self.init_checkpoint,
+      "selfplay_sync_interval": self.selfplay_sync_interval,
       "num_envs": self.num_envs,
       "ppo_cfg": asdict(self.ppo_cfg),
       "reward_cfg": asdict(self.reward_cfg),
