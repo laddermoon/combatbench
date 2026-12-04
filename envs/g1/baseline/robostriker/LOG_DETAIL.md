@@ -1373,3 +1373,11 @@ sched50 在 post250 中 magnitude10/20 corrective residual 将 action-to-encmu �
 两者都在开头几秒内倒地并持续地面纠缠。final checkpoint 18 秒内 HP 为 `97.44/98.04`，看似有伤害，但这是地面接触伤害，不是 upright boxing。final deployment residual L2 mean `58.98`、max `72.43`。
 
 **Interpretation:** Stage3b formally completed but behaviorally failed。它复现/确认了之前担心的失败模式：residual/noise 逐渐增大并覆盖 prior，AMP/style 约束不足，agent 通过地面纠缠获得 task/combat reward。下一步不应直接继续长训；需要先处理 latent residual magnitude/anchor，例如 latent L2 penalty、normalized prior-before-residual 接口、residual scale clamp/scale factor、或更强 AMP/style reward。
+
+## [2026-12-05 00:55] Unit-prior residual interface implemented; fixed warmup launched
+
+**Why:** Stage3b 视频确认不是普通训练失败，而是 residual 从第一步就覆盖 raw prior，导致机器人直接前扑倒地。根因之一是 `normalize(raw_prior + residual)` 的 scale mismatch，加上 residual/std 无约束。
+
+**Action:** 实现可选的 unit-prior composition：`z=normalize(normalize(z_prior)+residual_scale*residual)`，并给 runner/train CLI 增加 `prior_base_mode`、`residual_scale`、`init_noise_std`。保持默认 raw 接口兼容旧实验。新实验采用 `unit` base、`residual_scale=1`、`init_noise_std=0.1`、`latent_l2_weight=0.01`。smoke 已跑通（熵为负是因为 std0.1 小于1，不是错误）。
+
+**Launched:** 新 Stage3a warmup `amp_warmup1k_unitbase_std01_lat0001_seed102`，256 envs，1000 iterations，PID 105431。这个 run 是修正接口后的 fresh warmup，不能直接用旧 warmup checkpoint 续训，因为旧 residual scale 语义不同。

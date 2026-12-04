@@ -38,6 +38,9 @@ def main() -> None:
   parser.add_argument("--terminal-win-bonus", type=float, default=5.0)
   parser.add_argument("--terminal-loss-penalty", type=float, default=5.0)
   parser.add_argument("--latent-l2-weight", type=float, default=0.0)
+  parser.add_argument("--prior-base-mode", choices=("raw", "unit"), default="raw")
+  parser.add_argument("--residual-scale", type=float, default=1.0)
+  parser.add_argument("--init-noise-std", type=float, default=1.0)
   parser.add_argument("--no-amp", action="store_true", help="Disable AMP discriminator reward/style regularization")
   parser.add_argument(
     "--amp-motion-dir",
@@ -118,6 +121,9 @@ def main() -> None:
     save_interval=save_interval,
     init_checkpoint=args.warmup_checkpoint,
     selfplay_sync_interval=switch_interval,
+    prior_base_mode=args.prior_base_mode,
+    residual_scale=args.residual_scale,
+    init_noise_std=args.init_noise_std,
   )
   runner.write_metadata(
     {

@@ -34,7 +34,13 @@ class FrozenStage2LowLevel:
     *,
     num_envs: int,
     device: str,
+    prior_base_mode: str = "raw",
+    residual_scale: float = 1.0,
   ) -> None:
+    if prior_base_mode not in {"raw", "unit"}:
+      raise ValueError(f"unknown prior_base_mode {prior_base_mode!r}")
+    self.prior_base_mode = prior_base_mode
+    self.residual_scale = float(residual_scale)
     self.stage2_checkpoint = str(stage2_checkpoint)
     self.device = torch.device(device)
     self.num_envs = int(num_envs)
@@ -134,7 +140,8 @@ class FrozenStage2LowLevel:
       )
     prior_out = self.model.prior(prior_obs_norm)
     z_prior, _ = torch.chunk(prior_out, 2, dim=-1)
-    z = z_prior + latent_residual
+    z_base = F.normalize(z_prior, dim=-1) if self.prior_base_mode == "unit" else z_prior
+    z = z_base + self.residual_scale * latent_residual
     if self.model.normalize_z:
       z = F.normalize(z, dim=-1)
     joint_action = self.model.act_inference(torch.cat([decoder_obs_norm, z], dim=-1))
@@ -189,8 +196,8 @@ class RandomVectorOpponent:
 class AutopilotVectorOpponent:
   """Frozen Stage2 prior-mean autopilot opponent."""
 
-  def __init__(self, stage2_checkpoint: str | Path, num_envs: int, device: str) -> None:
-    self.lowlevel = FrozenStage2LowLevel(stage2_checkpoint, num_envs=num_envs, device=device)
+  def __init__(self, stage2_checkpoint: str | Path, num_envs: int, device: str, prior_base_mode: str = "raw", residual_scale: float = 1.0) -> None:
+    self.lowlevel = FrozenStage2LowLevel(stage2_checkpoint, num_envs=num_envs, device=device, prior_base_mode=prior_base_mode, residual_scale=residual_scale)
 
   def reset(self, frame: torch.Tensor, env_ids: torch.Tensor | None = None) -> None:
     self.lowlevel.reset_history(frame, env_ids)
@@ -221,8 +228,10 @@ class SelfPlayVectorOpponent:
     *,
     num_envs: int,
     device: str,
+    prior_base_mode: str = "raw",
+    residual_scale: float = 1.0,
   ) -> None:
-    self.lowlevel = FrozenStage2LowLevel(stage2_checkpoint, num_envs=num_envs, device=device)
+    self.lowlevel = FrozenStage2LowLevel(stage2_checkpoint, num_envs=num_envs, device=device, prior_base_mode=prior_base_mode, residual_scale=residual_scale)
     self.device = torch.device(device)
     self.num_envs = int(num_envs)
     self.warmup_checkpoint = str(warmup_checkpoint)
@@ -278,15 +287,17 @@ def make_vector_opponent(
   stage2_checkpoint: str | Path,
   seed: int = 0,
   warmup_checkpoint: str | Path | None = None,
+  prior_base_mode: str = "raw",
+  residual_scale: float = 1.0,
 ) -> Any:
   if mode == "zero":
     return ZeroVectorOpponent(num_envs, device)
   if mode == "random":
     return RandomVectorOpponent(num_envs, device, seed=seed)
   if mode == "autopilot":
-    return AutopilotVectorOpponent(stage2_checkpoint, num_envs, device)
+    return AutopilotVectorOpponent(stage2_checkpoint, num_envs, device, prior_base_mode=prior_base_mode, residual_scale=residual_scale)
   if mode == "selfplay":
     if warmup_checkpoint is None:
       raise ValueError("warmup_checkpoint is required for selfplay opponent")
-    return SelfPlayVectorOpponent(stage2_checkpoint, warmup_checkpoint, num_envs=num_envs, device=device)
+    return SelfPlayVectorOpponent(stage2_checkpoint, warmup_checkpoint, num_envs=num_envs, device=device, prior_base_mode=prior_base_mode, residual_scale=residual_scale)
   raise ValueError(f"unknown vector opponent mode {mode!r}")

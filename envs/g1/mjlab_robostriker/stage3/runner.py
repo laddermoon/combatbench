@@ -69,6 +69,9 @@ class Stage3aCombatRunner:
     save_interval: int = 100,
     init_checkpoint: str | None = None,
     selfplay_sync_interval: int = 0,
+    prior_base_mode: str = "raw",
+    residual_scale: float = 1.0,
+    init_noise_std: float = 1.0,
   ) -> None:
     if train_side not in {"robot_a", "robot_b"}:
       raise ValueError(f"invalid train_side {train_side!r}")
@@ -84,6 +87,9 @@ class Stage3aCombatRunner:
     self.opponent_mode = opponent_mode
     self.init_checkpoint = str(init_checkpoint) if init_checkpoint else None
     self.selfplay_sync_interval = int(selfplay_sync_interval)
+    self.prior_base_mode = prior_base_mode
+    self.residual_scale = float(residual_scale)
+    self.init_noise_std = float(init_noise_std)
     if opponent_mode == "selfplay" and self.init_checkpoint is None:
       raise ValueError("init_checkpoint is required when opponent_mode='selfplay'")
     self.seed = seed
@@ -108,7 +114,7 @@ class Stage3aCombatRunner:
     if self.num_critic_obs != 339:
       raise RuntimeError(f"expected v0 critic obs dim 339, got {self.num_critic_obs}")
 
-    self.lowlevel = FrozenStage2LowLevel(stage2_checkpoint, num_envs=self.num_envs, device=device)
+    self.lowlevel = FrozenStage2LowLevel(stage2_checkpoint, num_envs=self.num_envs, device=device, prior_base_mode=prior_base_mode, residual_scale=residual_scale)
     if self.lowlevel.latent_dim != latent_dim:
       raise ValueError(f"latent_dim {latent_dim} does not match Stage2 checkpoint {self.lowlevel.latent_dim}")
     if self.lowlevel.model.normalize_z != normalize_z:
@@ -120,12 +126,15 @@ class Stage3aCombatRunner:
       stage2_checkpoint=stage2_checkpoint,
       seed=seed + 101,
       warmup_checkpoint=self.init_checkpoint,
+      prior_base_mode=prior_base_mode,
+      residual_scale=residual_scale,
     )
 
     self.model = LatentResidualActorCritic(
       num_actor_obs=self.num_actor_obs,
       num_critic_obs=self.num_critic_obs,
       latent_dim=latent_dim,
+      init_noise_std=init_noise_std,
     ).to(self.device)
     self.actor_obs_normalizer = UpdatingEmpiricalNormalization(self.num_actor_obs).to(self.device)
     self.critic_obs_normalizer = UpdatingEmpiricalNormalization(self.num_critic_obs).to(self.device)
