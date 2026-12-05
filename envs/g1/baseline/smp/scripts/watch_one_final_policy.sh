@@ -13,9 +13,19 @@ PYTHON=$G1_ROOT/.venv/bin/python
 export PYTHONPATH=$G1_ROOT:$SMP_ROOT
 cd "$SMP_ROOT"
 RUN_DIR=runs/policy_${NAME}_final
+INCOMPLETE=0
 while [[ ! -f "$RUN_DIR/train_done.json" ]]; do
-  # If the training process died before writing train_done, keep waiting only
-  # while no result exists; the log is the source of truth for debugging.
+  TRAIN_PID=""
+  if [[ -f "$RUN_DIR.pid" ]]; then
+    TRAIN_PID=$(cat "$RUN_DIR.pid" 2>/dev/null || true)
+  elif [[ -f "runs/policy_${NAME}_final.pid" ]]; then
+    TRAIN_PID=$(cat "runs/policy_${NAME}_final.pid" 2>/dev/null || true)
+  fi
+  if [[ -n "$TRAIN_PID" ]] && ! kill -0 "$TRAIN_PID" 2>/dev/null; then
+    echo "training process $TRAIN_PID exited before train_done.json; rendering latest checkpoint as incomplete" >&2
+    INCOMPLETE=1
+    break
+  fi
   sleep 60
 done
 if [[ ! -f "$RUN_DIR/video_eval/rollout_result.json" ]]; then
@@ -26,4 +36,8 @@ if [[ ! -f "$RUN_DIR/video_eval/rollout_result.json" ]]; then
     --device cuda:0 --initialization "$NAME" --steps 500 \
     > "$RUN_DIR/video_eval.log" 2>&1
 fi
-echo done > "$RUN_DIR/video_eval.done"
+if [[ "$INCOMPLETE" == "1" ]]; then
+  echo incomplete > "$RUN_DIR/video_eval.done"
+else
+  echo done > "$RUN_DIR/video_eval.done"
+fi
