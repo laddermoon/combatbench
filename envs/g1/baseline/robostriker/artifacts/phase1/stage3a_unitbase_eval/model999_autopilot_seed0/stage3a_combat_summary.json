@@ -1,0 +1,69 @@
+{
+  "stage3_checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage3a/robostriker_stage3a/2026-12-05_00-51-27_amp_warmup1k_unitbase_std01_lat0001_seed102/model_999.pt",
+  "stage2_checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/runs/stage2/robostriker_stage2_latent/2026-12-04_00-59-55_teacher20000_ft12000_schedprior50_forward1k_persistent/model_12250.pt",
+  "self_side": "robot_a",
+  "opponent": "autopilot",
+  "initial_separation": 0.0,
+  "seed": 0,
+  "video_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage3a_unitbase_eval/model999_autopilot_seed0/stage3a_combat.mp4",
+  "montage_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage3a_unitbase_eval/model999_autopilot_seed0/stage3a_combat_montage.png",
+  "round_result_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage3a_unitbase_eval/model999_autopilot_seed0/round_result.json",
+  "policy_trace_path": "/data1/mono/things/combatbench/envs/g1/baseline/robostriker/artifacts/phase1/stage3a_unitbase_eval/model999_autopilot_seed0/stage3a_policy_trace.json",
+  "round": {
+    "steps": 600,
+    "sim_time_s": 12.0,
+    "finish_reason": "none",
+    "winner": "ongoing",
+    "hp_a": 100.0,
+    "hp_b": 100.0,
+    "damage_taken_a": 0.0,
+    "damage_taken_b": 0.0,
+    "hit_count_taken_a": 0.0,
+    "hit_count_taken_b": 0.0,
+    "all_obs_finite": true
+  },
+  "highlevel_trace": {
+    "dz_l2": {
+      "min": 0.40934187173843384,
+      "max": 1.2954306602478027,
+      "mean": 0.6061934232711792
+    },
+    "dz_mean_abs": {
+      "min": 0.06051824986934662,
+      "max": 0.1773366630077362,
+      "mean": 0.08629400283098221
+    },
+    "dz_max_abs": {
+      "min": 0.15561555325984955,
+      "max": 0.6475728750228882,
+      "mean": 0.2543569505214691
+    }
+  },
+  "lowlevel_trace": {
+    "z_norm": {
+      "min": 0.9999998807907104,
+      "max": 1.0000001192092896,
+      "mean": 1.0
+    },
+    "z_mean_abs": {
+      "min": 0.10200668126344681,
+      "max": 0.1126050353050232,
+      "mean": 0.10922501981258392
+    },
+    "action_min": {
+      "min": -3.4436614513397217,
+      "max": -1.7705711126327515,
+      "mean": -3.122351884841919
+    },
+    "action_max": {
+      "min": 1.699918270111084,
+      "max": 3.940398931503296,
+      "mean": 3.456308603286743
+    },
+    "action_l2": {
+      "min": 3.8312013149261475,
+      "max": 7.803832530975342,
+      "mean": 6.991520404815674
+    }
+  }
+}

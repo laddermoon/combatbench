@@ -1381,3 +1381,11 @@ sched50 在 post250 中 magnitude10/20 corrective residual 将 action-to-encmu �
 **Action:** 实现可选的 unit-prior composition：`z=normalize(normalize(z_prior)+residual_scale*residual)`，并给 runner/train CLI 增加 `prior_base_mode`、`residual_scale`、`init_noise_std`。保持默认 raw 接口兼容旧实验。新实验采用 `unit` base、`residual_scale=1`、`init_noise_std=0.1`、`latent_l2_weight=0.01`。smoke 已跑通（熵为负是因为 std0.1 小于1，不是错误）。
 
 **Launched:** 新 Stage3a warmup `amp_warmup1k_unitbase_std01_lat0001_seed102`，256 envs，1000 iterations，PID 105431。这个 run 是修正接口后的 fresh warmup，不能直接用旧 warmup checkpoint 续训，因为旧 residual scale 语义不同。
+
+## [2026-12-05 08:25] Unit-base warmup finished; residual scale fixed but training behavior still poor
+
+**Result:** `amp_warmup1k_unitbase_std01_lat0001_seed102` completed 1000 iterations. Residual explosion is fixed: mean std only `0.100→0.113`, residual squared L2 `0.32→1.06` (L2 about 1.03), versus unit prior base norm 1. Deployment residual L2 mean `0.606`, max `1.295`. This is a major improvement over old self-play residual L2 59.
+
+**Video:** `artifacts/phase1/stage3a_unitbase_eval/model999_autopilot_seed0/stage3a_combat.mp4` / montage. Deterministic deployment no longer shows the old immediate forward dive. One robot remains upright through the 12s clip, while the other eventually falls without contact/damage. However there is no effective engagement: HP stays `100/100`, hit count 0.
+
+**Caveat:** training-time balance scalar collapses to approximately 0 after iter200, and AMP agent accuracy stays high (`0.949`). Thus the mean policy is much more stable than the stochastic training behavior. Likely issues: sampled residuals with std about 0.11 still have L2 about 0.63 on a unit latent sphere and can destabilize the robot irreversibly; falling is not terminal and balance weight is only 0.01, so fallen rollout segments dominate training. Interface scale is fixed, but exploration/termination/style constraints still need redesign before self-play.
