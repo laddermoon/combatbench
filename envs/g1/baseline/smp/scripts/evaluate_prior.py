@@ -118,6 +118,7 @@ def main():
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--num-samples", type=int, default=256)
     ap.add_argument("--inference-steps", type=int, default=10)
+    ap.add_argument("--sampler", choices=("ddim", "ddpm"), default="ddim")
     ap.add_argument("--render", action="store_true")
     args = ap.parse_args()
     dev = torch.device(args.device)
@@ -128,6 +129,7 @@ def main():
         buffer_size=args.num_samples,
         batch_size=min(256, args.num_samples),
         num_inference_steps=args.inference_steps,
+        sampler=args.sampler,
     )
     gen = sampler.buffer
     ref = mlib.sample_motion_window(args.num_samples, 10, 0.02)
@@ -135,6 +137,7 @@ def main():
         "prior_model": args.prior_model,
         "num_samples": args.num_samples,
         "inference_steps": args.inference_steps,
+        "sampler": args.sampler,
         "generated": window_stats(gen, "generated"),
         "reference": window_stats(ref, "reference"),
         "joint_range": compare_joint_ranges(gen, ref),

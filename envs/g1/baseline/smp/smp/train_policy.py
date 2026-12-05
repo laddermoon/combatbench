@@ -98,7 +98,10 @@ def train(args: argparse.Namespace) -> Path:
         stats["env/contact_resets"] = float(env.reset_stats["contact"])
         stats["env/timeout_resets"] = float(env.reset_stats["timeout"])
         stats["env/total_resets"] = float(env.reset_stats["total"])
-        env.reset_stats.update({"contact": 0, "timeout": 0, "total": 0})
+        stats["env/episode_len_mean"] = float(
+            env.reset_stats["len_sum"] / max(1, env.reset_stats["len_count"])
+        )
+        env.reset_stats.update({"contact": 0, "timeout": 0, "total": 0, "len_sum": 0.0, "len_count": 0})
         for key, value in stats.items():
             if isinstance(value, (int, float)):
                 writer.add_scalar(key, float(value), update_index)
@@ -136,12 +139,13 @@ def train(args: argparse.Namespace) -> Path:
             num_minibatches=args.num_minibatches,
             clip_eps=args.ppo_clip,
             entropy_coef=args.entropy_coef,
-            max_grad_norm=1.0,
+            max_grad_norm=args.max_grad_norm,
             target_kl=(args.target_kl if args.target_kl > 0 else None),
             use_confidence_weighting=False,
             optimizer_type=args.optimizer_type,
             sgd_momentum=args.sgd_momentum,
             critic_num_epochs=args.critic_epochs,
+            critic_num_minibatches=args.critic_num_minibatches,
             adv_clip=args.norm_adv_clip,
             action_bound_weight=args.action_bound_weight,
             value_clip_eps=None,
@@ -172,13 +176,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--initialization", choices=("rsi", "gsi"), default="rsi")
     parser.add_argument("--gsi-buffer-size", type=int, default=4096)
     parser.add_argument("--gsi-batch-size", type=int, default=256)
-    parser.add_argument("--gsi-sampler", choices=("ddpm", "ddim"), default="ddim")
+    parser.add_argument("--gsi-sampler", choices=("ddpm", "ddim"), default="ddpm")
     parser.add_argument("--gsi-inference-steps", type=int, default=10)
     parser.add_argument("--diffusion-steps", type=int, nargs="+", default=[22, 15, 8])
     parser.add_argument("--sds-loss-scale", type=float, default=6.0)
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--actor-epochs", type=int, default=5)
-    parser.add_argument("--num-minibatches", type=int, default=4)
+    parser.add_argument("--num-minibatches", type=int, default=8, help="MimicKit actor_batch_size=4*num_envs with steps_per_iter=32 => 8 minibatches")
+    parser.add_argument("--critic-num-minibatches", type=int, default=16, help="MimicKit critic_batch_size=2*num_envs => 16 minibatches")
+    parser.add_argument("--max-grad-norm", type=float, default=0.0, help="<=0 disables clipping, matching MimicKit default")
     parser.add_argument("--critic-epochs", type=int, default=2)
     parser.add_argument("--optimizer-type", choices=("adam", "sgd"), default="sgd")
     parser.add_argument("--sgd-momentum", type=float, default=0.9)

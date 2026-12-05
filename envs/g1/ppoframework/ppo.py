@@ -42,6 +42,7 @@ class PPOConfig:
   optimizer_type: str = "adam"
   sgd_momentum: float = 0.9
   critic_num_epochs: int | None = None
+  critic_num_minibatches: int | None = None
   adv_clip: float | None = None
   action_bound_weight: float = 0.0
 
@@ -207,7 +208,7 @@ def ppo_update(
 
       actor_opt.zero_grad(set_to_none=True)
       actor_loss.backward()
-      actor_grad_norm = nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm)
+      actor_grad_norm = nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm) if cfg.max_grad_norm > 0 else torch.nn.utils.parameters_to_vector([p.grad for p in actor.parameters() if p.grad is not None]).norm()
       actor_opt.step()
 
       kl = masked_mean(approx_kl_k3(flat_old_logp[mb], actor_out.log_probs), flat_train_mask[mb])
@@ -235,7 +236,7 @@ def ppo_update(
   critic_epochs = cfg.critic_num_epochs or cfg.num_epochs
   for _epoch in range(critic_epochs):
     permutation = torch.randperm(num_samples, device=flat_obs.device)
-    for mb in torch.tensor_split(permutation, cfg.num_minibatches):
+    for mb in torch.tensor_split(permutation, cfg.critic_num_minibatches or cfg.num_minibatches):
       critic_loss_total = torch.zeros((), device=flat_obs.device)
       for ch_idx, name in enumerate(channel_names):
         pred = critics[name](flat_critic_obs[mb])
@@ -252,7 +253,7 @@ def ppo_update(
 
       critic_opt.zero_grad(set_to_none=True)
       critic_loss_total.backward()
-      critic_grad_norm = nn.utils.clip_grad_norm_(critic_params, cfg.max_grad_norm)
+      critic_grad_norm = nn.utils.clip_grad_norm_(critic_params, cfg.max_grad_norm) if cfg.max_grad_norm > 0 else torch.nn.utils.parameters_to_vector([p.grad for p in critic_params if p.grad is not None]).norm()
       critic_opt.step()
       _accumulate(stats_acc, {
         "critic_loss": critic_loss_total,

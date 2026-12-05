@@ -123,7 +123,7 @@ class G1SMPVecEnv(MultiAgentVecEnv):
         if len(self.key_body_ids) != len(names):
             raise ValueError(f"failed to resolve all key bodies: {names}")
         self.episode_counter = torch.zeros(self.num_envs, dtype=torch.int64, device=self.device)
-        self.reset_stats = {"contact": 0, "timeout": 0, "total": 0}
+        self.reset_stats = {"contact": 0, "timeout": 0, "total": 0, "len_sum": 0.0, "len_count": 0}
         h = cfg.num_hist_steps
         b = self.num_envs
         j = len(self.motion_lib.joint_names)
@@ -285,6 +285,7 @@ class G1SMPVecEnv(MultiAgentVecEnv):
         done = terminated | truncated
         transition_episode_id = self.episode_counter.unsqueeze(-1).expand(self.num_envs, 1).clone()
 
+        done_lens = self.env.episode_length_buf[done].to(torch.float32) if bool(done.any().detach().cpu().item()) else None
         reset_rows = done.nonzero(as_tuple=False).squeeze(-1)
         if reset_rows.numel() > 0:
             self._reset_rows_to_samples(reset_rows)
@@ -297,6 +298,9 @@ class G1SMPVecEnv(MultiAgentVecEnv):
         self.reset_stats["contact"] += int(((contact_term & done)).sum().detach().cpu().item())
         self.reset_stats["timeout"] += int((truncated & done).sum().detach().cpu().item())
         self.reset_stats["total"] += int(done.sum().detach().cpu().item())
+        if done_lens is not None:
+            self.reset_stats["len_sum"] += float(done_lens.sum().detach().cpu().item())
+            self.reset_stats["len_count"] += int(done_lens.numel())
         evidence = {
             "disc_obs": disc_obs.unsqueeze(1),
             "nonfoot_contact": contact_term.unsqueeze(1),

@@ -175,3 +175,13 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Pitfall:** ppoframework 的默认 PPO 是为 combat framework 通用实验设计的，不能假设它等同于 MimicKit PPO；复现时必须逐项核对 optimizer、epoch、clipping 和 auxiliary loss。
 
 **Next step:** 用修正后的 SGD/PPO 配置重新跑 512-env debug training，并观察是否比错误 RSI/Adam 版本更稳定。
+
+## [2026-12-05 11:20] 继续对齐 PPO minibatch 与梯度裁剪语义
+
+**Why:** 对照 MimicKit 发现两项关键差异：(1) `actor_batch_size=4*num_envs` 在 `steps_per_iter=32` 时等价于 8 个 actor minibatches，`critic_batch_size=2*num_envs` 等价于 16 个 critic minibatches；(2) MimicKit 配置未启用 gradient clipping，而 ppoframework 默认 clip 到 1，导致 actor grad norm 约 10 被缩小 10 倍，SGD 学习显著变慢。
+
+**Action:** PPOConfig 新增 `critic_num_minibatches`；允许 `max_grad_norm<=0` 表示不裁剪；SMP 默认改为 actor 8 minibatches、critic 16 minibatches、不裁剪梯度。
+
+**Result:** 前一轮 250-update debug 仍处于 clipping/错误 minibatch 语义下，已停止，不作为验收依据。
+
+**Next step:** 重新启动修正后的 RSI debug，并用其趋势决定正式训练规模。
