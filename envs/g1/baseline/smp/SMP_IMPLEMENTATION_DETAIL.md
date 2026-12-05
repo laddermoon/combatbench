@@ -95,3 +95,27 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Pitfall:** `matrix_to_quat` 初版只支持一维 batch，`[H,J,3,3]` joint rotation inverse 时触发 boolean mask shape error；已改为 flatten/reshape 支持任意 batch dimensions。
 
 **Next step:** 启动 200k formal prior 后台训练，同时实现 MJLab SMP env wrapper 和 PPO 链路。
+
+## [2026-12-05 10:25] MJLab SMP wrapper、SDS reward、RSI/GSI smoke
+
+**Why:** prior 只是 Stage A；必须验证 frozen prior 能在真实 MJLab skill env rollout 中驱动 PPO reward，并且 episode boundary/RSI/GSI reset 不破坏 fixed-step PPO contract。
+
+**Action:**
+- 新增 `smp/env_wrapper.py`：single-agent `G1SMPVecEnv`，97 维 actor/critic obs、10 帧 SMP raw-state history、RSI reset、非足端地面接触 termination、timeout truncation、partial row reset。
+- 给 contact sensor 配 `history_length=4`，覆盖完整 decimation window，避免漏掉 substep 内短暂非足端触地。
+- 新增 `smp/prior.py` / `smp/rewards.py` / `smp/train_policy.py`：冻结 TinyMDM、ESM-SDS `[22,15,8]`、streaming DiffNormalizer、ppoframework PPO 训练入口。
+- 新增 `smp/gsi.py`：从 diffusion prior 生成 canonical motion windows，反解 root/joint state，并用有限差分构造初速度与 history。
+- 小规模 smoke：
+  - RSI：16 env × 32 steps × 2 updates；
+  - GSI：4 env × 16 steps × 1 update；
+  - zero-action boundary：4 env × 120 control steps。
+
+**Result:**
+- env spec：actor/critic obs `[B,1,97]`，action 29 维，disc evidence `[B,1,2040]`，全部 finite。
+- RSI PPO smoke 完成并保存 checkpoint；SDS loss/reward tensor 链路可训练。
+- GSI sampler independent smoke：root height 约 0.72–0.79m，joint/state finite；GSI PPO smoke完成。
+- zero-action boundary test：120 步内 6 次 contact termination，partial reset 正常，history finite，episode counter 增加。
+
+**Pitfall:** contact sensor 的 secondary 必须 entity-scoped（`entity="ground"`），否则 MJLab 编译时找不到被 namespace 前缀化后的 `ground/ground` body。
+
+**Next step:** 等待/评估 200k prior，做 sample 可视化与量化检查；随后用最终 prior 启动正式 RSI/GSI policy 训练。

@@ -43,7 +43,22 @@ class MotionWindow:
     root_ang_vel: torch.Tensor
     joint_pos: torch.Tensor
     joint_rot: torch.Tensor
+    joint_vel: torch.Tensor
     body_pos: torch.Tensor
+
+    def to(self, device: torch.device | str) -> "MotionWindow":
+        return MotionWindow(
+            motion_ids=self.motion_ids.to(device),
+            times=self.times.to(device),
+            root_pos=self.root_pos.to(device),
+            root_rot=self.root_rot.to(device),
+            root_vel=self.root_vel.to(device),
+            root_ang_vel=self.root_ang_vel.to(device),
+            joint_pos=self.joint_pos.to(device),
+            joint_rot=self.joint_rot.to(device),
+            joint_vel=self.joint_vel.to(device),
+            body_pos=self.body_pos.to(device),
+        )
 
 
 class RoboStrikerMotionLib:
@@ -124,6 +139,10 @@ class RoboStrikerMotionLib:
         self.frame_root_ang_vel[:-1] = frame_fps[:-1] * quat_to_exp_map(root_drot)
         self.frame_root_ang_vel[end] = self.frame_root_ang_vel[end - 1]
 
+        self.frame_joint_vel = torch.zeros_like(self.frame_joint_pos)
+        self.frame_joint_vel[:-1] = frame_fps[:-1] * (self.frame_joint_pos[1:] - self.frame_joint_pos[:-1])
+        self.frame_joint_vel[end] = self.frame_joint_vel[end - 1]
+
         # Prevent cross-clip leakage at clip boundaries: MimicKit's flattened layout
         # has the same one-frame artifact in forward differences only at boundaries
         # implicitly avoided by end-index overwrite. Explicitly copy the previous
@@ -131,10 +150,19 @@ class RoboStrikerMotionLib:
         for start, finish in zip(self.motion_start_idx[1:].tolist(), self.motion_end_idx[:-1].tolist()):
             self.frame_root_vel[finish] = self.frame_root_vel[finish - 1]
             self.frame_root_ang_vel[finish] = self.frame_root_ang_vel[finish - 1]
+            self.frame_joint_vel[finish] = self.frame_joint_vel[finish - 1]
 
     @property
     def num_motions(self) -> int:
         return int(self.motion_num_frames.numel())
+
+    @property
+    def joint_names(self) -> list[str]:
+        return list(self.fk.joint_names)
+
+    @property
+    def body_names(self) -> list[str]:
+        return list(self.fk.body_names)
 
     def sample_motions(self, n: int) -> torch.Tensor:
         return torch.multinomial(self.motion_weights, n, replacement=True)
@@ -162,7 +190,8 @@ class RoboStrikerMotionLib:
         joint_rot = slerp(self.frame_joint_rot[idx0], self.frame_joint_rot[idx1], blend)
         root_vel = self.frame_root_vel[idx0]
         root_ang_vel = self.frame_root_ang_vel[idx0]
-        return root_pos, root_rot, root_vel, root_ang_vel, joint_pos, joint_rot
+        joint_vel = self.frame_joint_vel[idx0]
+        return root_pos, root_rot, root_vel, root_ang_vel, joint_pos, joint_rot, joint_vel
 
     def fetch_motion_window(self, motion_ids: torch.Tensor, times0: torch.Tensor, num_steps: int, dt: float) -> MotionWindow:
         """Fetch oldest-to-newest windows ending at times0."""
@@ -171,7 +200,7 @@ class RoboStrikerMotionLib:
         times = times0.unsqueeze(-1) + offsets.unsqueeze(0)
         flat_ids = motion_ids.unsqueeze(-1).expand(B, num_steps).reshape(-1)
         flat_times = times.reshape(-1)
-        root_pos, root_rot, root_vel, root_ang_vel, joint_pos, joint_rot = self.calc_motion_state(flat_ids, flat_times)
+        root_pos, root_rot, root_vel, root_ang_vel, joint_pos, joint_rot, joint_vel = self.calc_motion_state(flat_ids, flat_times)
         body_pos, _ = self.fk.forward(root_pos, root_rot, joint_pos)
         shape = (B, num_steps)
         return MotionWindow(
@@ -183,6 +212,7 @@ class RoboStrikerMotionLib:
             root_ang_vel=root_ang_vel.reshape(shape + (3,)),
             joint_pos=joint_pos.reshape(shape + (-1,)),
             joint_rot=joint_rot.reshape(shape + (joint_rot.shape[-2], 4)),
+            joint_vel=joint_vel.reshape(shape + (-1,)),
             body_pos=body_pos.reshape(shape + (body_pos.shape[-2], 3)),
         )
 
