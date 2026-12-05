@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Roll out a trained pure-SMP PPO policy and record an MJLab video."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import imageio.v2 as imageio
+import torch
+
+THIS = Path(__file__).resolve()
+SMP_ROOT = THIS.parents[1]
+sys.path.insert(0, str(SMP_ROOT))
+
+from ppoframework.models import GaussianActor  # noqa: E402
+from smp.env_wrapper import G1SMPVecEnv, SMPVecEnvConfig  # noqa: E402
+from smp.gsi import GSIInitialStateSampler  # noqa: E402
+from smp.motion_lib import RoboStrikerMotionLib  # noqa: E402
+from smp.prior import load_tinymdm_prior  # noqa: E402
+
+DATA = "/data1/mono/things/combatbench/envs/g1/baseline/data/robostriker"
+G1_XML = "/data1/mono/things/combatbench/envs/g1/.venv/lib/python3.11/site-packages/mjlab/asset_zoo/robots/unitree_g1/xmls/g1.xml"
+
+
+def load_actor(path: str, device: torch.device):
+    ckpt = torch.load(path, map_location=device, weights_only=False)
+    actor = GaussianActor(97, 29, hidden_dims=[1024, 1024], init_log_std=-2.995732273553991).to(device)
+    idx = int(ckpt.get("trainable_policy_id", 0))
+    actor.load_state_dict(ckpt["population"][idx])
+    actor.eval()
+    return actor
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--checkpoint", required=True)
+    ap.add_argument("--prior-model", default=None, help="optional; enables SDS diagnostics")
+    ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--initialization", choices=("rsi", "gsi"), default="rsi")
+    ap.add_argument("--steps", type=int, default=500)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--deterministic", action="store_true", default=True)
+    ap.add_argument("--stochastic", action="store_false", dest="deterministic")
+    ap.add_argument("--width", type=int, default=960)
+    ap.add_argument("--height", type=int, default=540)
+    ap.add_argument("--frame-skip", type=int, default=1)
+    ap.add_argument("--continue-after-reset", action="store_true")
+    args = ap.parse_args()
+    out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    dev = torch.device(args.device)
+    cfg = SMPVecEnvConfig(
+        data_dir=DATA,
+        g1_xml=G1_XML,
+        num_envs=1,
+        device=args.device,
+        seed=args.seed,
+        render_mode="rgb_array",
+        initialization=args.initialization,
+    )
+    sampler = None
+    prior = None
+    if args.prior_model:
+        prior = load_tinymdm_prior(args.prior_model, dev)
+    if args.initialization == "gsi":
+        if prior is None:
+            raise ValueError("--prior-model is required for GSI rollout")
+        kin_lib = RoboStrikerMotionLib(DATA, G1_XML, device=dev)
+        sampler = GSIInitialStateSampler(prior, kin_lib, dev, buffer_size=16, batch_size=16, num_inference_steps=10)
+    env = G1SMPVecEnv(cfg, initial_sampler=sampler)
+    actor = load_actor(args.checkpoint, dev)
+
+    actor_obs, _ = env.reset()
+    writer = imageio.get_writer(out / "rollout.mp4", fps=int(round(50 / args.frame_skip)), codec="libx264", quality=8)
+    frame = env.env.render()
+    if frame is not None:
+        writer.append_data(frame)
+    sds_vals = []
+    smp_vals = []
+    root_h = []
+    done_step = None
+    termination = None
+    for step in range(args.steps):
+        flat = actor_obs[:, 0, :]
+        with torch.no_grad():
+            actor_out = actor.sample(flat)
+            action = actor_out.mean if args.deterministic else actor_out.actions
+        st = env.step(action.reshape(1, 1, 29))
+        if prior is not None:
+            with torch.no_grad():
+                disc = st.evidence["disc_obs"][:, 0].reshape(1, 10, 204)
+                norm_disc = prior.normalize(disc).reshape(1, -1)
+                sds = prior.ESM_SDS_loss(norm_x_obs=norm_disc, t_lst=[22, 15, 8]).mean(dim=-1)
+                reward = torch.exp(-sds * 6.0)
+            smp_vals.append(float(reward[0].cpu()))
+            sds_vals.append(float(sds[0].cpu()))
+        root_h.append(float(env._physical_state()[0][0, 2].cpu()))
+        if args.frame_skip == 1 or step % args.frame_skip == 0:
+            frame = env.env.render()
+            if frame is not None:
+                writer.append_data(frame)
+        if bool(st.env_done[0].cpu()):
+            done_step = step
+            termination = "timeout" if bool(st.truncated[0, 0].cpu()) else "contact"
+            if not args.continue_after_reset:
+                break
+        actor_obs = st.next_obs
+    writer.close()
+    result = {
+        "checkpoint": args.checkpoint,
+        "initialization": args.initialization,
+        "steps_executed": step + 1,
+        "sim_time_s": (step + 1) * 0.02,
+        "done_step": done_step,
+        "termination": termination,
+        "root_height_mean": sum(root_h) / len(root_h),
+        "root_height_min": min(root_h),
+        "video": str(out / "rollout.mp4"),
+    }
+    if sds_vals:
+        result.update({
+            "sds_mean": sum(sds_vals) / len(sds_vals),
+            "sds_max": max(sds_vals),
+            "smp_reward_mean_unnormalized": sum(smp_vals) / len(smp_vals),
+        })
+    (out / "rollout_result.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(result, indent=2))
+    env.close()
+
+
+if __name__ == "__main__":
+    main()

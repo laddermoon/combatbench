@@ -119,3 +119,24 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Pitfall:** contact sensor 的 secondary 必须 entity-scoped（`entity="ground"`），否则 MJLab 编译时找不到被 namespace 前缀化后的 `ground/ground` body。
 
 **Next step:** 等待/评估 200k prior，做 sample 可视化与量化检查；随后用最终 prior 启动正式 RSI/GSI policy 训练。
+
+## [2026-12-05 10:35] prior 质量评估、feature parity、policy 视频工具
+
+**Why:** 正式 policy 训练前需要确认 (1) diffusion prior 生成的 state 分布在物理合理范围内，(2) env rollout 中实时构造的 SMP feature 与训练 prior 使用的离线 feature完全一致，(3) 后续能可视化评估 policy，而不是只看标量 reward。
+
+**Action:**
+- 新增 `scripts/evaluate_prior.py`：对生成窗口和 reference windows 比较 root height/speed、joint range、feature mean/std，并渲染一个 skeleton mp4。
+- 新增 `scripts/rollout_policy.py`：加载 ppoframework checkpoint，在 MJLab 中录制视频并输出 termination/root-height/SDS diagnostics。
+- 将 PPO actor log-std 固定为 0.05，禁用默认 target-KL early stop，以贴近 MimicKit SMP PPO 配置。
+- 用 128 env × 32 steps 做吞吐探针。
+- 用同一 RSI window 对比 live env feature 与离线 feature。
+
+**Result:**
+- 吞吐：128 env 下 rollout 约 4415 learner frames/s，PPO 约 25029 frames/s；正式短中期训练在单 GPU 上可行。
+- 58k prior sample：root height mean 0.762m vs reference 0.750m；joint range violation fraction 0；sample 更平滑（root speed mean 0.214 vs reference 0.327）。
+- reset 后 feature parity：live `disc_obs` 与同一 motion window 的离线 feature **max diff = 0.0**；root/joint/key-body history 也 max diff = 0.0。
+- policy video pipeline 可用；2-update smoke checkpoint 预期仍会快速倒地，但 termination/video/SDS diagnostics正常。
+
+**Pitfall:** ppoframework `GaussianActor` 在 `ppoframework.models`，且 `sample()` 返回 dataclass，不是 tuple；env adapter `reset()` 返回 `(actor_obs, critic_obs)`，不是 step object。
+
+**Next step:** 等待 200k prior 完成；用最终 checkpoint 重新评估 prior，并启动正式 RSI/GSI policy 训练。

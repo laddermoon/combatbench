@@ -80,6 +80,8 @@ def train(args: argparse.Namespace) -> Path:
         hidden_dims=(1024, 1024),
         init_log_std=torch.log(torch.tensor(args.action_std)).item(),
     ).to(device)
+    # MimicKit SMP uses a fixed action std rather than a learned state-independent std.
+    actor.log_std.requires_grad_(False)
     scale_actor_output(actor, args.actor_init_output_scale)
     critics = {
         ch.name: CriticMLP(env.agent_spec.critic_obs_dim, hidden_dims=(1024, 1024)).to(device)
@@ -135,7 +137,7 @@ def train(args: argparse.Namespace) -> Path:
             clip_eps=args.ppo_clip,
             entropy_coef=args.entropy_coef,
             max_grad_norm=1.0,
-            target_kl=args.target_kl,
+            target_kl=(args.target_kl if args.target_kl > 0 else None),
             use_confidence_weighting=False,
         ),
     )
@@ -173,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--num-minibatches", type=int, default=4)
     parser.add_argument("--ppo-clip", type=float, default=0.2)
     parser.add_argument("--entropy-coef", type=float, default=0.0)
-    parser.add_argument("--target-kl", type=float, default=0.02)
+    parser.add_argument("--target-kl", type=float, default=0.0, help="<=0 disables target-KL early stopping, matching MimicKit PPO")
     parser.add_argument("--action-std", type=float, default=0.05)
     parser.add_argument("--actor-init-output-scale", type=float, default=0.01)
     parser.add_argument("--checkpoint-interval", type=int, default=10)
