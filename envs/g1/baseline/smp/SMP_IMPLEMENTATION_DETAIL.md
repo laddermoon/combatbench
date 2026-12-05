@@ -252,3 +252,20 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Pitfall:** `requires_grad` 是 parameter-level contract，不能在 population/framework 层用“trainable policy”粗粒度覆盖；否则算法配置里明确写死的固定 std 会静默失效，而且这种 bug 不会在类型/形状检查中暴露。
 
 **Next step:** 等待 exact+fixed-std 的 500-update GSI validation 完成；随后重新启动正式 RSI/GSI 训练，并单独处理“稳定站立但拳击动作少”的行为质量问题。
+
+## [2026-12-05 15:00] fixed+exact 500-update GSI validation 与进一步分解
+
+**Why:** 150-update 对照已经证明 direction，但原 GSI 崩溃是 late-stage 事件；同时还需要判断架构影响主要来自 actor 还是 critic，以及 action-bound penalty 是不是初始不稳定的必要条件。
+
+**Action:**
+- 用修复后的默认配置（exact MimicKit architecture + truly fixed std）跑 `runs/nan_validate_exact_fixedstd_gsi500`。
+- 分别跑 `actorlegacy_criticexact` 与 `actorexact_criticlegacy` 拆分架构贡献。
+- 跑 `legacy_fixedstd_nobound` 移除 action-bound penalty，检查 surrogate/ratio 本身是否足以失控。
+
+**Result:**
+- exact+fixed GSI 500/500 updates 完成，无 NaN/Inf；update5 后 max ratio 约 59、max actor grad norm 约 18，last10 ratio max 约 11 以下。
+- legacy actor + exact critic 仍 median ratio max 约 68、p90 约 507、mean max 1.98；exact actor + legacy critic median ratio max 约 5.9、max 16、mean max 0.34。主要放大路径在 actor trunk。
+- legacy fixedstd 即使 `action_bound_weight=0`，仍在 83 updates 内 mean max 达约 6.3e4 并导致 env proprio observation NaN/Inf；action-bound 是溢出放大器，不是初始不稳定的必要条件。
+- `NAN_ROOT_CAUSE.md` 与 `SMP_SUMMARY.md` 已更新。
+
+**Next step:** 用修复后的配置重新训练正式 RSI/GSI；行为质量诊断应作为独立任务继续。

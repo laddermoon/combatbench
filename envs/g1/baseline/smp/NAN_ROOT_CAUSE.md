@@ -220,7 +220,7 @@ actor output: 默认初始化后再乘 0.01
 
 因此 trunk mismatch 是主要架构放大因素，zero bias 不是关键；output init 正确是必要的复现细节，但不能单独修复错误 trunk。
 
-注意：当前消融把 actor/critic trunk 一起切换，没有进一步拆分“actor 平滑性”与“critic 质量”的单独贡献。不过崩溃序列中 actor mean/action-bound 的直接失控已经清楚；是否 critic 也参与早期优势估计误差，是后续可做的细化，不影响上述修复必要性。
+最初的联合消融把 actor/critic trunk 一起切换；后续拆分实验证明主要数值放大路径在 actor trunk（见“额外分解实验”）。critic 架构仍属于 MimicKit 复现 contract，应一并修正。
 
 ## 已实施修复
 
@@ -251,10 +251,60 @@ actor output: 默认初始化后再乘 0.01
 - **GSI 特有数据损坏**：RSI 也发生同类 ratio/grad 失控，GSI 只是更易在晚期触发；
 - **随机 CUDA nondeterminism**：同一类崩溃可按配置/seed 重复诱发，且有明确逐 minibatch 数值链。
 
+## 额外分解实验
+
+### actor trunk 是主要架构放大器，不是 critic 先坏
+
+在 fixed std 下进一步拆分 actor/critic：
+
+| actor | critic | 150u 结果 |
+|---|---|---|
+| legacy `[1024,1024]+ELU` | exact `[1024,512]+ReLU` | median ratio max `68.1`，p90 `506.8`，max `2663`，mean max `1.98`，grad max `882` |
+| exact `[1024,512]+ReLU` | legacy `[1024,1024]+ELU` | median ratio max `5.7`，p90 `8.8`，max `16.0`，mean max `0.38`，grad max `27.4` |
+
+因此架构导致数值不稳定的主要路径在 **actor mean 网络本身**：错误 actor trunk 即使搭配正确 critic 仍持续大 ratio；正确 actor trunk 即使搭配错误 critic 也保持低 ratio/low mean。critic 架构仍应修正以忠实复现 MimicKit，但它不是这股 NaN 不稳定性的主要放大器。
+
+### action-bound 是放大器，不是初始不稳定性的必要条件
+
+`legacy actor + fixed std + action_bound_weight=0` 仍然在 83 个 updates 内失控并导致环境 observation NaN：
+
+```text
+runs/nan_dbg_legacy_fixedstd_nobound_s2
+median ratio max ≈329
+p90 ≈2788
+max ≈21111
+grad max ≈35268
+mean max ≈62582
+最终在 rollout 中触发:
+ValueError: NaN/Inf detected in observation actor/proprio_obs_v1
+```
+
+这说明 PPO surrogate/ratio/momentum 本身已经足够把错误 actor 推到极端；MimicKit 的 action-bound penalty 不是“错误奖励”或根因。它的二次 penalty 在 mean 越界后会显著加速数值溢出，但即使完全移除它，底层不稳定仍存在。
+
+## fixed std + exact architecture 的 500-update GSI validation
+
+`runs/nan_validate_exact_fixedstd_gsi500` 已完整完成 500/500 updates，无 NaN/Inf；final checkpoint 中 `actor.log_std` 与初始 `log(0.05)` 的 maxdiff 精确为 0，actor 参数全部 finite：
+
+```text
+median per-update ratio max ≈5.59
+p90 ≈9.31
+after update5:
+  max ratio ≈59.3
+  max actor grad norm ≈18.0
+  max mean magnitude ≈1.2
+last 10 updates:
+  mean ratio max ≈6.7
+  max ratio max ≈11.0
+  mean magnitude ≈0.84 以下
+action-bound loss 最大约 0.017，长期基本不激活
+```
+
+唯一较大的 spike 仍在 update2 初始化瞬态（ratio max≈884），但它没有造成持续漂移；从 update5 后系统一直处于有界范围。这与 legacy actor 的 recurrent runaway 形成鲜明对比。
+
 ## 当前剩余风险
 
 1. 正确架构 + fixed std 仍保留 MimicKit 固有的高敏感 PPO 动力学，早期可出现 bounded ratio spike；这不是 NaN，但说明系统没有很大安全边际。
-2. 500-update GSI validation 用于检查长期稳定性；其结果应补充到本文档尾部。
+2. 500-update GSI validation 强于短程 smoke，但还不能数学上保证 5000-update 永远不会遇到极端 batch；因此正式训练保留 optional grad clipping 作为保险丝是合理的，只是不能再把它当成根因修复。
 3. 行为质量问题（稳定站立但拳击动作少）是独立问题，不能用本次 NaN 修复自动解释或解决。
 
 ## 关键 artifact
@@ -265,5 +315,8 @@ runs/nan_dbg_learnstd_repro3680/nan_debug/nan_dump_u003714_actor_after_backward.
 runs/nan_dbg_legacy_fixedstd_s2/nan_debug/ppo_debug_u000064.jsonl
 runs/nan_dbg_legacy_fixedstd_s2/nan_debug/nan_dump_u000064_actor_after_eval.json
 runs/nan_dbg_exact_fixedstd_s0..s2
+runs/nan_dbg_actorlegacy_criticexact_s0
+runs/nan_dbg_actorexact_criticlegacy_s0
+runs/nan_dbg_legacy_fixedstd_nobound_s2
 runs/nan_validate_exact_fixedstd_gsi500
 ```

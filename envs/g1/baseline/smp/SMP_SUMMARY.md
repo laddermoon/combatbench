@@ -115,9 +115,9 @@ GSI 版本：
 
 PPO 对齐 MimicKit：
 
-- actor/critic MLP 2×1024；
-- fixed action std 0.05；
-- actor output init scale 0.01；
+- actor/critic trunk 使用 MimicKit `fc_2layers_1024units` 真实语义：`[1024,512] + ReLU + zero hidden bias`；
+- fixed action std 0.05（必须在 parameter 层真正冻结，不能被 population/framework 重新 requires_grad）；
+- actor output 使用 MimicKit 语义：`uniform[-0.01,0.01]` 且 bias zero；
 - SGD lr 1e-4，momentum 0.9；
 - gamma 0.99，GAE lambda 0.95；
 - PPO clip 0.2；
@@ -208,6 +208,13 @@ tail -f runs/policy_gsi_final.log
 - **Root cause:** raw joint velocities/action/height 尺度差异大；MimicKit 实际使用 streaming observation normalizer。
 - **Solution:** actor/critic 共享 `ObsNormalizer(clip=10)`；rollout/update 期间 frozen，PPO update 后批量更新统计量。debug 中 SDS 随后从约 `0.23` 降到约 `0.19–0.20`，EV 升到约 `0.83`。
 
+### Issue: PPO actor NaN/Inf 反复崩溃
+
+- **Symptom:** RSI/GSI 训练中先出现 `approx_kl`、ratio、actor grad 恶性 spike，随后 actor 输出全 NaN/Inf，进程崩溃。
+- **Root cause:** 两个实现缺陷叠加：(1) `PolicyPopulation` 把显式冻结的 `actor.log_std` 重新 `requires_grad_(True)`，导致所谓 fixed std 实际被训练；(2) actor/critic trunk 错用 `[1024,1024]+ELU+默认 bias/init`，而 MimicKit 实为 `[1024,512]+ReLU+zero bias`，错误 actor trunk 显著放大 ratio/mean runaway。
+- **Solution:** 修复 population 的 frozen-parameter preservation；SMP 默认改为 exact MimicKit architecture；增加 opt-in per-minibatch NaN diagnostics。详细证据见 `NAN_ROOT_CAUSE.md`。
+- **Lesson:** `max_grad_norm` 可以作为保险丝，但不能当根因修复；必须先修正 action-std freeze 和 architecture contract。
+
 ### Issue: prior 生成样本偏平滑
 
 - **Symptom:** 10-step sampler 的 root speed mean 低于 reference。
@@ -216,10 +223,6 @@ tail -f runs/policy_gsi_final.log
 
 ## Current Status Note
 
-本文件写入时，200k prior 仍在后台训练，debug RSI policy 已验证训练闭环并显示初步学习信号；正式 RSI/GSI 长训由 launcher 自动接力。最终验收仍应等以下 artifact 全部出现后完成：
+200k prior、RSI 5000-update run、GSI u3500 incomplete rollout 都已经产生过 video/metrics，但这些是在 NaN root-cause 修复前训练出的结果，只能作为历史 baseline。数值根因修复后，`runs/nan_validate_exact_fixedstd_gsi500` 已完成 500/500 updates 且无 NaN/Inf。
 
-- `runs/prior_full_200k/model_iter_0200000.pt`
-- `runs/prior_eval_final/eval_ddim50.json`
-- `runs/policy_rsi_final/train_done.json`
-- `runs/policy_gsi_final/train_done.json`
-- 两者各自 `video_eval/rollout.mp4` 与 `rollout_result.json`
+后续正式验收应使用修复后的 exact MimicKit architecture + truly fixed action std 重新训练 RSI/GSI；同时仍需单独处理“能稳定站立但拳击动作不够丰富”的行为质量问题。
