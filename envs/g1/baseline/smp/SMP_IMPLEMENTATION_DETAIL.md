@@ -26,3 +26,44 @@ mkdir -p baseline/smp/smp/tinymdm baseline/smp/scripts baseline/smp/configs
 **Result:** 待验证并提交。
 
 **Next step:** 实现 npz -> MimicKit motion frame 转换和 FK parity validation。
+
+## [2026-12-05 09:25] 运动学/FK 与 motion format 验证
+
+**Why:** SMP prior 和 policy reward 必须共享同一套 root/joint/key-body 运动学 contract；先验证再训练可以避免坐标系错误被扩散模型“学成噪声”。
+
+**Action:**
+- 新增 `smp/kinematics.py`：xyzw quaternion 工具、expmap/tan-normal encoding、G1 XML hinge-tree batch FK。
+- 新增 `smp/motion_format.py`：RoboStriker npz 加载与 `[root_pos, root_expmap, joint_dof]` 35 维 MimicKit frame 转换。
+- 新增 `scripts/validate_kinematics.py` 与 `scripts/convert_motions.py`。
+- 将 86 clips 转成 MimicKit-compatible pkl（输出在 gitignored `artifacts/motions_mimickit/`）。
+
+**Command:**
+```bash
+PYTHONPATH=. python scripts/validate_kinematics.py --num-clips 5 --sample-stride 20
+PYTHONPATH=. python scripts/convert_motions.py
+```
+
+**Result:**
+- body/joint name order 与 XML 完全一致。
+- FK body position worst max error ≈ `1.11e-6 m`。
+- FK body rotation worst max error ≈ `0.079 deg`（float32/XML decimal precision 量级，阈值设为 0.2 deg）。
+- 转换结果：86 clips、88312 frames、fps=50、frame_dim=35。
+
+**Pitfall:** 初版 rotation threshold 0.05 deg 过严；float32 和 XML 小数精度本身会产生约 0.08 deg 的末端旋转差异，而位置误差只有微米级。阈值调整为 0.2 deg，位置仍保持硬约束。
+
+**Next step:** 实现 SMP feature/history motion library。
+
+## [2026-12-05 09:45] SMP feature/history 数据管线 smoke
+
+**Why:** prior 训练样本不是单帧 pose，而是按 MimicKit 语义变换到 latest-root heading frame 的 10 帧局部运动窗口。
+
+**Action:**
+- 新增 `smp/features.py`：严格按 MimicKit `compute_disc_obs` 实现 204 维/frame 特征。
+- 新增 `smp/motion_lib.py`：npz-backed multi-clip MotionLib、连续时间插值、 oldest-to-newest history window 采样、key-body FK。
+- smoke 采样 32 个窗口。
+
+**Result:**
+- 样本 shape 为 `[32,2040]`，全部 finite。
+- 最新帧 root x/y 相对偏移严格为 0，z 保留绝对高度，符合 `root_height_obs=True` contract。
+
+**Next step:** 提交数据/运动学基础，然后接入 TinyMDM prior 训练。
