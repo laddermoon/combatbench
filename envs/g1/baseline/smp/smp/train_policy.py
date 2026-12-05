@@ -139,6 +139,12 @@ def train(args: argparse.Namespace) -> Path:
             max_grad_norm=1.0,
             target_kl=(args.target_kl if args.target_kl > 0 else None),
             use_confidence_weighting=False,
+            optimizer_type=args.optimizer_type,
+            sgd_momentum=args.sgd_momentum,
+            critic_num_epochs=args.critic_epochs,
+            adv_clip=args.norm_adv_clip,
+            action_bound_weight=args.action_bound_weight,
+            value_clip_eps=None,
         ),
     )
     runner.learn()
@@ -173,6 +179,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--actor-epochs", type=int, default=5)
     parser.add_argument("--num-minibatches", type=int, default=4)
+    parser.add_argument("--critic-epochs", type=int, default=2)
+    parser.add_argument("--optimizer-type", choices=("adam", "sgd"), default="sgd")
+    parser.add_argument("--sgd-momentum", type=float, default=0.9)
+    parser.add_argument("--norm-adv-clip", type=float, default=4.0)
+    parser.add_argument("--action-bound-weight", type=float, default=10.0)
     parser.add_argument("--ppo-clip", type=float, default=0.2)
     parser.add_argument("--entropy-coef", type=float, default=0.0)
     parser.add_argument("--target-kl", type=float, default=0.0, help="<=0 disables target-KL early stopping, matching MimicKit PPO")

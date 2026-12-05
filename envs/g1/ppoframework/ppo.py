@@ -39,6 +39,11 @@ class PPOConfig:
   winsorize_quantile: float | None = None
   uncertainty_floor: float = 0.0
   uncertainty_floor_coef: float = 0.0
+  optimizer_type: str = "adam"
+  sgd_momentum: float = 0.9
+  critic_num_epochs: int | None = None
+  adv_clip: float | None = None
+  action_bound_weight: float = 0.0
 
 
 @torch.no_grad()
@@ -95,6 +100,8 @@ def compute_training_targets(
   if cfg.normalize_combined_advantage:
     mean, std = masked_mean_std(combined, train_mask)
     combined = torch.where(train_mask, (combined - mean) / (std + 1e-8), torch.zeros_like(combined))
+  if cfg.adv_clip is not None:
+    combined = combined.clamp(-cfg.adv_clip, cfg.adv_clip)
 
   return {
     "advantages": advantages,
@@ -188,6 +195,12 @@ def ppo_update(
       entropy_bonus = -cfg.entropy_coef * actor_out.entropy
       surrogate_terms = policy_loss + entropy_bonus
       actor_loss = weighted_masked_mean(surrogate_terms, flat_train_mask[mb], flat_sample_weight[mb])
+      if cfg.action_bound_weight != 0.0:
+        violation_min = torch.clamp_max(actor_out.mean + 1.0, 0.0)
+        violation_max = torch.clamp_min(actor_out.mean - 1.0, 0.0)
+        bound_violation = violation_min.square().sum(dim=-1) + violation_max.square().sum(dim=-1)
+        bound_loss = weighted_masked_mean(bound_violation, flat_train_mask[mb], flat_sample_weight[mb])
+        actor_loss = actor_loss + cfg.action_bound_weight * bound_loss
       if cfg.uncertainty_floor_coef != 0.0 and cfg.uncertainty_floor > 0.0:
         floor_penalty = torch.relu(cfg.uncertainty_floor - actor_out.uncertainty).square() * flat_floor[mb]
         actor_loss = actor_loss + cfg.uncertainty_floor_coef * masked_mean(floor_penalty, flat_train_mask[mb])
@@ -219,7 +232,8 @@ def ppo_update(
 
   # Critics are intentionally optimized independently of the actor confidence
   # combination.  Every channel learns its own masked return regression.
-  for _epoch in range(cfg.num_epochs):
+  critic_epochs = cfg.critic_num_epochs or cfg.num_epochs
+  for _epoch in range(critic_epochs):
     permutation = torch.randperm(num_samples, device=flat_obs.device)
     for mb in torch.tensor_split(permutation, cfg.num_minibatches):
       critic_loss_total = torch.zeros((), device=flat_obs.device)

@@ -76,10 +76,20 @@ class OnPolicyRunner:
     self.rows = row_indices(env.num_envs, env.agent_spec.num_agents, self.device)
     self.history: list[dict[str, float]] = []
     critic_params = [p for critic in self.critics.values() for p in critic.parameters()]
-    self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=ppo_cfg.learning_rate)
-    self.critic_optimizer = torch.optim.Adam(
-      critic_params, lr=ppo_cfg.critic_learning_rate or ppo_cfg.learning_rate
-    )
+    if ppo_cfg.optimizer_type == "sgd":
+      self.actor_optimizer = torch.optim.SGD(
+        self.actor.parameters(), lr=ppo_cfg.learning_rate, momentum=ppo_cfg.sgd_momentum
+      )
+      self.critic_optimizer = torch.optim.SGD(
+        critic_params, lr=ppo_cfg.critic_learning_rate or ppo_cfg.learning_rate, momentum=ppo_cfg.sgd_momentum
+      )
+    elif ppo_cfg.optimizer_type == "adam":
+      self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=ppo_cfg.learning_rate)
+      self.critic_optimizer = torch.optim.Adam(
+        critic_params, lr=ppo_cfg.critic_learning_rate or ppo_cfg.learning_rate
+      )
+    else:
+      raise ValueError(f"unsupported optimizer_type: {ppo_cfg.optimizer_type}")
     self._current_obs: tuple[torch.Tensor, torch.Tensor] | None = None
     self._rollout_params: dict[str, Any] = {}
     self._rollout_ppo_overrides: dict[str, Any] = {}

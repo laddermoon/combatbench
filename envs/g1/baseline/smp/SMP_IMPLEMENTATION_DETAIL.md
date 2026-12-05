@@ -158,3 +158,20 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Pitfall:** MJLab 的 `soft_joint_pos_limits` 是 action/control safety contract，不应当隐式应用到 reference-state initialization；否则 tracking/imitation 类算法会出现“history 是一个状态、物理是另一个状态”的隐蔽错位。
 
 **Next step:** 用修复后的 RSI 重新跑较长 debug policy training，并观察 contact reset/root height/SDS 是否改善。
+
+## [2026-12-05 11:05] 对齐 MimicKit PPO optimizer/update 语义
+
+**Why:** 初次 PPO debug 使用 ppoframework 默认值，和 MimicKit SMP 参考差异过大：Adam vs SGD、actor/critic epochs 不分、value clipping、无 action-bound penalty、无 norm-adv clipping。这些不是无关紧要的实现细节，而会直接改变 PPO 稳定性和风格学习信号。
+
+**Action:**
+- 在 `ppoframework.PPOConfig` 中新增可选配置：`optimizer_type`、`sgd_momentum`、`critic_num_epochs`、`adv_clip`、`action_bound_weight`；默认仍保持框架原 Adam 行为，避免影响其他实验。
+- SMP train entrypoint 改按 MimicKit：SGD momentum=0.9、actor 5 epochs、critic 2 epochs、value clipping disabled、`norm_adv_clip=4`、`action_bound_weight=10`。
+- 16 env × 32 steps × 1 update smoke 验证通过。
+
+**Result:**
+- 新 PPO 语义链路可以完整 rollout/reward/update/checkpoint。
+- 旧的 Adam debug run 已停止，不作为验收依据。
+
+**Pitfall:** ppoframework 的默认 PPO 是为 combat framework 通用实验设计的，不能假设它等同于 MimicKit PPO；复现时必须逐项核对 optimizer、epoch、clipping 和 auxiliary loss。
+
+**Next step:** 用修正后的 SGD/PPO 配置重新跑 512-env debug training，并观察是否比错误 RSI/Adam 版本更稳定。
