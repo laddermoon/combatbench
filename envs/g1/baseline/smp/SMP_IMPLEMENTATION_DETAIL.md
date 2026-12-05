@@ -195,3 +195,18 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Result:** 未裁剪 + 正确 minibatch + raw obs 的 debug run 不稳定，已停止，不作为验收依据。
 
 **Next step:** 用 observation normalization 重新跑 debug；若仍然 huge-KL，再考虑梯度裁剪作为有意的工程稳定化偏离，而不是隐藏配置差异。
+
+## [2026-12-05 11:50] 自动正式训练 launcher 与 SUMMARY
+
+**Why:** prior 200k 还需一段时间，而 policy 正式训练必须使用最终 checkpoint；为了让训练接力不依赖交互会话，增加 watcher 脚本并沉淀当前正确路径/坑位总结。
+
+**Action:**
+- 新增 `scripts/launch_final_after_prior.sh`：等待 `train_done.json` 和 `model_iter_0200000.pt`，评估 final prior，然后分别在 GPU1/GPU7 启动 RSI/GSI 5000-update policy 训练。
+- 新增 `SMP_SUMMARY.md`。
+- GSI 当前代码 smoke（8 env × 16 steps × 1 update，DDPM sampler）通过。
+
+**Result:**
+- watcher pid 记录在 `runs/final_launcher.pid`。
+- GSI smoke：`smp_r≈0.511`、`sds≈0.113`，训练闭环 finite。
+
+**Next step:** 等 prior/train_done 和正式 RSI/GSI train_done；随后跑视频评估并完成最终验收。

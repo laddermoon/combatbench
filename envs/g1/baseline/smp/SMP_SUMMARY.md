@@ -1,0 +1,225 @@
+# CombatBench G1 SMP Summary
+
+## The Correct Path
+
+### 1. 数据与运动学契约
+
+- 数据源：`envs/g1/baseline/data/robostriker/motions_mjcf/boxing_20251226/*.npz`
+- 共 86 clips（43 original + 43 mirrored），50 Hz，约 88k frames。
+- SMP frame 使用 MimicKit-style compact format：
+  `root_pos(3) + root_expmap(3) + joint_pos(29) = 35`。
+- 所有 SMP 内部四元数均为 **xyzw**；只有写回 MuJoCo/MJLab 时转 **wxyz**。
+- G1 FK 来自 MJCF XML 的 hinge-chain 实现，已用 RoboStriker `body_pos_w/body_quat_w` 验证：
+  position error 约 `1e-6 m` 量级，rotation error 约 `0.08 deg` 量级。
+
+验证命令：
+
+```bash
+cd /data1/mono/things/combatbench/envs/g1/baseline/smp
+PYTHONPATH=. /data1/mono/things/combatbench/envs/g1/.venv/bin/python scripts/validate_kinematics.py
+```
+
+### 2. SMP motion feature contract
+
+- history：`H=10`，oldest → latest。
+- `global_obs=False`：XY 和水平速度等量使用 latest root heading inverse frame。
+- `root_height_obs=True`：Z 保留绝对高度。
+- per-frame layout：
+  1. root pos obs，3 维；
+  2. root rotation tan/norm，6 维；
+  3. joint rotations tan/norm，`29*6=174` 维；
+  4. key-body relative positions，`5*3=15` 维；
+  5. root linear velocity，3 维；
+  6. root angular velocity，3 维。
+- per-frame dim `204`；flat history dim `2040`。
+- key bodies：`torso_link + left/right_wrist_yaw_link + left/right_ankle_roll_link`。
+- 不使用 joint velocity feature（`disc_dof_vel_obs=False`）。
+
+关键 parity 结果：同一个 RSI window reset 后，live env 提取的 `disc_obs` 与离线 feature 计算的 max diff 为 `0.0`。修复 soft-limit clipping 后，物理 joint pose 写入误差也为 `0.0`。
+
+### 3. 训练 motion diffusion prior
+
+入口：
+
+```bash
+cd /data1/mono/things/combatbench/envs/g1/baseline/smp
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench/envs/g1/baseline/smp \
+CUDA_VISIBLE_DEVICES=<gpu> /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
+  -m smp.train_prior --out-dir runs/prior_full_200k --device cuda:0
+```
+
+配置：`configs/tinymdm_g1_boxing.yaml`
+
+- TinyMDM DiT，2 layers，4 heads，head dim 64；
+- diffusion timesteps 50；
+- epsilon prediction，L1 loss，squaredcos_cap_v2；
+- EMA enabled；
+- batch 512，lr 2e-4；
+- 200k iterations；
+- prior 是 unconditional multi-clip prior。
+
+评估命令：
+
+```bash
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench/envs/g1/baseline/smp \
+CUDA_VISIBLE_DEVICES=<gpu> /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
+  scripts/evaluate_prior.py \
+  --prior-model runs/prior_full_200k/model_iter_0200000.pt \
+  --device cuda:0 --num-samples 256 --inference-steps 50 --sampler ddim \
+  --out runs/prior_eval_final/eval_ddim50.json --render
+```
+
+中间质量参考（108k checkpoint）：
+
+- reference SDS mean 约 `0.021`；feature-noise SDS mean 约 `2.1`，说明 SDS 有清晰区分度；
+- 10-step DDIM samples 偏平滑；50-step DDIM samples 的 root speed 分布更接近 reference；
+- generated root height 约 `0.74–0.76m`，与 reference 接近；
+- joint range violation 接近 0。
+
+### 4. pure-SMP PPO policy 训练
+
+入口：
+
+```bash
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench/envs/g1/baseline/smp \
+CUDA_VISIBLE_DEVICES=<gpu> /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
+  -m smp.train_policy \
+  --prior-model runs/prior_full_200k/model_iter_0200000.pt \
+  --out-dir runs/policy_rsi_final \
+  --device cuda:0 \
+  --num-envs 512 --num-steps 32 --num-updates 5000 \
+  --checkpoint-interval 100 \
+  --initialization rsi
+```
+
+GSI 版本：
+
+```bash
+# 同上，但替换/追加：
+--out-dir runs/policy_gsi_final \
+--initialization gsi \
+--gsi-buffer-size 4096 --gsi-batch-size 256 \
+--gsi-sampler ddpm --gsi-inference-steps 10
+```
+
+关键语义：
+
+- actor/critic observation 都是 frozen 97-dim proprioception；
+- base env reward 恒为 0，SDS reward 在 rollout 后由 `SMPRewardComposer` 计算；
+- fixed diffusion steps `[22,15,8]`；
+- `r_smp = exp(-6 * normalized_mean_sds)`；
+- 使用 streaming `DiffNormalizer`（mean absolute error per diffusion timestep）；
+- episode length 10s；
+- 非足端地面接触 termination；contact sensor `history_length=4` 覆盖完整 decimation window；
+- timeout 是 truncation/bootstrap，contact 是 true terminal/no bootstrap。
+
+PPO 对齐 MimicKit：
+
+- actor/critic MLP 2×1024；
+- fixed action std 0.05；
+- actor output init scale 0.01；
+- SGD lr 1e-4，momentum 0.9；
+- gamma 0.99，GAE lambda 0.95；
+- PPO clip 0.2；
+- actor 5 epochs / 8 minibatches；
+- critic 2 epochs / 16 minibatches；
+- norm advantage clip 4；
+- action bound weight 10；
+- critic value clipping disabled；
+- actor/critic 共享 MimicKit-style streaming observation normalizer，normalizer 在 PPO update 后才更新。
+
+### 5. 评估 trained policy
+
+```bash
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench/envs/g1/baseline/smp \
+CUDA_VISIBLE_DEVICES=<gpu> /data1/mono/things/combatbench/envs/g1/.venv/bin/python \
+  scripts/rollout_policy.py \
+  --checkpoint runs/policy_rsi_final/checkpoint_latest.pt \
+  --prior-model runs/prior_full_200k/model_iter_0200000.pt \
+  --out-dir runs/policy_rsi_final/video_eval \
+  --device cuda:0 --steps 500
+```
+
+输出：
+
+- `rollout.mp4`
+- `rollout_result.json`：termination、root height、SDS mean/max、unnormalized SMP reward。
+
+### 6. 当前自动训练安排
+
+`scripts/launch_final_after_prior.sh` 已在后台运行。它会：
+
+1. 等待 `runs/prior_full_200k/train_done.json` 和 `model_iter_0200000.pt`；
+2. 评估最终 prior 到 `runs/prior_eval_final/`；
+3. 在 GPU1 启动 `runs/policy_rsi_final`；
+4. 在 GPU7 启动 `runs/policy_gsi_final`。
+
+检查方式：
+
+```bash
+cat runs/final_launcher.pid
+ps -p $(cat runs/final_launcher.pid) -o pid,stat,etime,cmd
+ls runs/policy_rsi_final runs/policy_gsi_final 2>/dev/null
+tail -f runs/policy_rsi_final.log
+tail -f runs/policy_gsi_final.log
+```
+
+## Pitfalls & Solutions
+
+### Issue: `msp` / `ase` / `mse` 命名混乱
+
+- **Symptom:** 最初任务路径和正文出现过 `msp/ase/mse`。
+- **Root cause:** 任务书拼写多次修正。
+- **Solution:** 以 `baseline/smp` 为 canonical 目录；`bootstrip.md` 保留原始输入但不作为模块名。
+
+### Issue: MuJoCo wxyz 与 MimicKit xyzw 混用
+
+- **Symptom:** 姿态/速度/feature 会出现隐性翻转或 rotation mismatch。
+- **Root cause:** MuJoCo 使用 wxyz，MimicKit/SMP 内部工具使用 xyzw。
+- **Solution:** 所有 SMP 内部统一 xyzw，仅在 `write_root_state_to_sim` 和读取 MJLab root quaternion 的边界转换。
+
+### Issue: contact sensor 找不到 `ground`
+
+- **Symptom:** 编译时报 `unrecognized name 'ground' of object`。
+- **Root cause:** MJLab entity-scoped body 名称会变成 `ground/ground`；secondary match 若不指定 entity，会按 literal MuJoCo name 查找。
+- **Solution:** secondary 使用 `ContactMatch(..., entity="ground")`。
+
+### Issue: substep 内短暂触地被漏检
+
+- **Symptom:** 非足端接触只检查 control-step 末端 force，可能漏掉 decimation 中间触地。
+- **Root cause:** control dt 是 4 个 physics substeps。
+- **Solution:** contact sensor 配 `history_length=4`，同时检查 current force 和 force history。
+
+### Issue: RSI 物理状态与 motion history 不一致
+
+- **Symptom:** reset 后 joint pos 最大误差约 `0.083 rad`。
+- **Root cause:** 错误地把 reference joint states clip 到 action-space soft limits（hard limit 的 0.9 倍），但 motion history 仍存原始 reference states。
+- **Solution:** RSI/GSI 是 physical state initialization，不做 soft-limit clipping；修复后 16 个随机窗口 joint pos max/mean/p95 error 全为 `0.0`。
+
+### Issue: ppoframework 默认 PPO 不等于 MimicKit PPO
+
+- **Symptom:** 初期训练几乎无进步或出现巨大 KL spike。
+- **Root cause:** ppoframework 默认 Adam、同 actor/critic epochs、4 minibatches、value clipping、grad clipping、无 action-bound loss；MimicKit配置完全不同。
+- **Solution:** 增加显式配置并对齐 MimicKit：SGD momentum、分 epoch/minibatch、无 value clipping、action-bound penalty、norm-adv clip、observation normalization。
+
+### Issue: raw proprioception 导致 SGD 更新不稳定
+
+- **Symptom:** 不裁剪梯度时 early KL spike 可达数十。
+- **Root cause:** raw joint velocities/action/height 尺度差异大；MimicKit 实际使用 streaming observation normalizer。
+- **Solution:** actor/critic 共享 `ObsNormalizer(clip=10)`；rollout/update 期间 frozen，PPO update 后批量更新统计量。debug 中 SDS 随后从约 `0.23` 降到约 `0.19–0.20`，EV 升到约 `0.83`。
+
+### Issue: prior 生成样本偏平滑
+
+- **Symptom:** 10-step sampler 的 root speed mean 低于 reference。
+- **Root cause:** 少步 DDIM/DDPM sampling 会平均掉部分高频动作。
+- **Solution:** prior 质量评估使用 50-step DDIM；GSI 默认仍保留 MimicKit reference 的 DDPM 10 steps，可通过 CLI 调整。
+
+## Current Status Note
+
+本文件写入时，200k prior 仍在后台训练，debug RSI policy 已验证训练闭环并显示初步学习信号；正式 RSI/GSI 长训由 launcher 自动接力。最终验收仍应等以下 artifact 全部出现后完成：
+
+- `runs/prior_full_200k/model_iter_0200000.pt`
+- `runs/prior_eval_final/eval_ddim50.json`
+- `runs/policy_rsi_final/train_done.json`
+- `runs/policy_gsi_final/train_done.json`
+- 两者各自 `video_eval/rollout.mp4` 与 `rollout_result.json`
