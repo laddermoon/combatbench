@@ -1,0 +1,35 @@
+# TinyMDM motion-prior config for CombatBench G1 + RoboStriker boxing.
+# Model/training values follow MimicKit tinymdm_multi_clip.yaml; control_freq
+# is 50 because both the converted data and the MJLab skill env run at 50 Hz.
+
+data_dir: "/data1/mono/things/combatbench/envs/g1/baseline/data/robostriker"
+g1_xml: "/data1/mono/things/combatbench/envs/g1/.venv/lib/python3.11/site-packages/mjlab/asset_zoo/robots/unitree_g1/xmls/g1.xml"
+control_freq: 50
+num_disc_obs_steps: 10
+global_obs: false
+root_height_obs: true
+
+model_name: "tiny_mdm"
+arch_name: "DiT"
+T: 50
+loss_type: "l1"
+estimate_mode: "epsilon"
+noise_schedule_mode: "squaredcos_cap_v2"
+num_layers: 2
+num_attention_heads: 4
+attention_head_dim: 64
+dropout: 0.0
+
+model_ema: true
+model_ema_decay: 0.995
+model_ema_steps: 10
+model_ema_update_after: 5000
+normalizer_std_clip: 0.2
+
+batch_size: 512
+lr: 0.0002
+num_iterations: 200000
+num_samples_stat: 20000
+output_iter: 2000
+grad_clip_norm: 1.0
+seed: 0

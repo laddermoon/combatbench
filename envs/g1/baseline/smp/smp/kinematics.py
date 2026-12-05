@@ -64,6 +64,20 @@ def axis_angle_to_quat(axis: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
     return torch.cat([axis * torch.sin(half), torch.cos(half)], dim=-1)
 
 
+def quat_to_axis_angle(q: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    q = quat_pos(quat_normalize(q))
+    qxyz = q[..., :3]
+    length = torch.linalg.vector_norm(qxyz, dim=-1)
+    angle = 2.0 * torch.atan2(length, q[..., 3])
+    eps = 1e-6
+    axis = qxyz / length.unsqueeze(-1).clamp_min(eps)
+    small = length <= eps
+    default_axis = torch.tensor([0.0, 0.0, 1.0], device=q.device, dtype=q.dtype)
+    axis = torch.where(small.unsqueeze(-1), default_axis, axis)
+    angle = torch.where(small, torch.zeros_like(angle), angle)
+    return axis, angle
+
+
 def normalize_angle(angle: torch.Tensor) -> torch.Tensor:
     return torch.atan2(torch.sin(angle), torch.cos(angle))
 
@@ -133,12 +147,14 @@ def matrix_to_quat(mat: torch.Tensor) -> torch.Tensor:
     Uses the standard four-branch trace method. Inputs are expected to be nearly
     orthonormal; generated diffusion output is orthonormalized before this call.
     """
-    m00, m01, m02 = mat[..., 0, 0], mat[..., 0, 1], mat[..., 0, 2]
-    m10, m11, m12 = mat[..., 1, 0], mat[..., 1, 1], mat[..., 1, 2]
-    m20, m21, m22 = mat[..., 2, 0], mat[..., 2, 1], mat[..., 2, 2]
+    out_shape = mat.shape[:-2] + (4,)
+    mat_flat = mat.reshape(-1, 3, 3)
+    m00, m01, m02 = mat_flat[:, 0, 0], mat_flat[:, 0, 1], mat_flat[:, 0, 2]
+    m10, m11, m12 = mat_flat[:, 1, 0], mat_flat[:, 1, 1], mat_flat[:, 1, 2]
+    m20, m21, m22 = mat_flat[:, 2, 0], mat_flat[:, 2, 1], mat_flat[:, 2, 2]
     trace = m00 + m11 + m22
 
-    q = torch.zeros(mat.shape[:-2] + (4,), device=mat.device, dtype=mat.dtype)
+    q = torch.zeros((mat_flat.shape[0], 4), device=mat.device, dtype=mat.dtype)
 
     idx = trace > 0.0
     if idx.any():
@@ -173,7 +189,7 @@ def matrix_to_quat(mat: torch.Tensor) -> torch.Tensor:
         q[idx, 1] = (m12[idx] + m21[idx]) / s
         q[idx, 2] = 0.25 * s
 
-    return quat_normalize(q)
+    return quat_normalize(q).reshape(out_shape)
 
 
 def tan_norm_to_quat(tan_norm: torch.Tensor) -> torch.Tensor:

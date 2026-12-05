@@ -67,3 +67,31 @@ PYTHONPATH=. python scripts/convert_motions.py
 - 最新帧 root x/y 相对偏移严格为 0，z 保留绝对高度，符合 `root_height_obs=True` contract。
 
 **Next step:** 提交数据/运动学基础，然后接入 TinyMDM prior 训练。
+
+## [2026-12-05 10:05] TinyMDM prior 训练链路 smoke
+
+**Why:** 在进入物理 PPO 前，先验证 diffusion prior 的完整离线训练链路，避免把数据/feature bug 带入更昂贵的 RL 训练。
+
+**Action:**
+- 安装 `diffusers==0.36.0` 到 MJLab venv，与 MimicKit `requirements.txt` 对齐。
+- vendor/adapt TinyMDM DiT/EMA/attention 模块，新增 `TinyMDMModel`、streaming normalizer、ESM-SDS loss。
+- 新增 `configs/tinymdm_g1_boxing.yaml` 和 `smp/train_prior.py`。
+- 新增 generated feature -> canonical 35D motion frame 的 inverse conversion。
+- 在 GPU2 上运行 100 iterations smoke。
+
+**Command:**
+```bash
+CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
+  --out-dir runs/prior_smoke --device cuda:0 --smoke-iters 100
+```
+
+**Result:**
+- 86 motions 加载成功，diffusion input_dim=2040。
+- DiT trainable params≈2.82M。
+- 100 iterations 完成，训练速度约 38.9 iter/s。
+- checkpoint、DDIM sample、feature inverse、sample npz/metrics 全部生成。
+- 初始未训练 sample height 无意义（约 21m），smoke 仅验证链路，不作为质量指标。
+
+**Pitfall:** `matrix_to_quat` 初版只支持一维 batch，`[H,J,3,3]` joint rotation inverse 时触发 boolean mask shape error；已改为 flatten/reshape 支持任意 batch dimensions。
+
+**Next step:** 启动 200k formal prior 后台训练，同时实现 MJLab SMP env wrapper 和 PPO 链路。
