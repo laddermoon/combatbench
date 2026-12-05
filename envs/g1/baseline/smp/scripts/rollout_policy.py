@@ -19,6 +19,7 @@ from ppoframework.models import GaussianActor  # noqa: E402
 from smp.env_wrapper import G1SMPVecEnv, SMPVecEnvConfig  # noqa: E402
 from smp.gsi import GSIInitialStateSampler  # noqa: E402
 from smp.motion_lib import RoboStrikerMotionLib  # noqa: E402
+from smp.obs_norm import NormedGaussianActor, ObsNormalizer  # noqa: E402
 from smp.prior import load_tinymdm_prior  # noqa: E402
 
 DATA = "/data1/mono/things/combatbench/envs/g1/baseline/data/robostriker"
@@ -27,9 +28,16 @@ G1_XML = "/data1/mono/things/combatbench/envs/g1/.venv/lib/python3.11/site-packa
 
 def load_actor(path: str, device: torch.device):
     ckpt = torch.load(path, map_location=device, weights_only=False)
-    actor = GaussianActor(97, 29, hidden_dims=[1024, 1024], init_log_std=-2.995732273553991).to(device)
+    base = GaussianActor(97, 29, hidden_dims=[1024, 1024], init_log_std=-2.995732273553991)
     idx = int(ckpt.get("trainable_policy_id", 0))
-    actor.load_state_dict(ckpt["population"][idx])
+    state = ckpt["population"][idx]
+    if any(k.startswith("actor.") for k in state):
+        norm = ObsNormalizer(97, device=device, clip=10.0)
+        actor = NormedGaussianActor(base, norm)
+    else:
+        actor = base
+    actor = actor.to(device)
+    actor.load_state_dict(state)
     actor.eval()
     return actor
 
