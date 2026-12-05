@@ -23,6 +23,7 @@ from .types import ExperimentState
 class RunnerConfig:
   num_steps_per_update: int = 128
   num_updates: int = 10
+  start_update: int = 0
   seed: int = 0
   experiment_params: Mapping[str, Any] = field(default_factory=dict)
   keep_last_storage: bool = False
@@ -135,6 +136,17 @@ class OnPolicyRunner:
     overrides = {k: v for k, v in params.items() if k in valid}
     return replace(self.ppo_cfg, **overrides) if overrides else self.ppo_cfg
 
+  def _debug_check_finite(self, stage: str, update_index: int, step_index: int, **tensors: torch.Tensor) -> None:
+    if not self.ppo_cfg.debug_nan:
+      return
+    for name, tensor in tensors.items():
+      if not bool(torch.isfinite(tensor).all().detach().cpu()):
+        bad = int((~torch.isfinite(tensor)).sum().detach().cpu())
+        raise FloatingPointError(
+          f"non-finite rollout tensor at update={update_index} step={step_index} "
+          f"stage={stage} tensor={name}: bad={bad}/{tensor.numel()}"
+        )
+
   def collect(self, update_index: int) -> TensorRolloutStorage:
     """Collect a fixed number of vectorized control steps."""
     if self._current_obs is None:
@@ -177,16 +189,25 @@ class OnPolicyRunner:
     obs, critic_obs = self._current_obs
     with torch.no_grad():
       values = self._values(critic_obs)
+    self._debug_check_finite("collect_initial", update_index, -1, obs=obs, critic_obs=critic_obs, values=values)
     for t in range(self.runner_cfg.num_steps_per_update):
       flat_obs = flatten_ba(obs)
+      self._debug_check_finite("before_policy", update_index, t, obs=flat_obs)
       with torch.no_grad():
         flat_actions, flat_log_probs = self._policy_actions(flat_obs, flat_assignment)
+      self._debug_check_finite("after_policy", update_index, t, actions=flat_actions, log_probs=flat_log_probs)
       actions = unflatten_ba(flat_actions, self.env.num_envs, spec.num_agents)
       log_probs = unflatten_ba(flat_log_probs, self.env.num_envs, spec.num_agents)
 
       step = self.env.step(actions)
       step.validate(spec)
+      self._debug_check_finite(
+        "after_env_step", update_index, t,
+        next_obs=step.next_obs, final_obs=step.final_obs,
+        next_critic_obs=step.next_critic_obs, final_critic_obs=step.final_critic_obs,
+      )
       reward_batch = self.reward_composer.compose(step, actions, state)
+      self._debug_check_finite("after_reward", update_index, t, rewards=reward_batch.rewards)
 
       # True terminals do not use the next state because bootstrap_mask is zero.
       # Truncations bootstrap from the pre-reset final state.  Continuing rows use
@@ -208,6 +229,7 @@ class OnPolicyRunner:
       next_values = next_values_flat.reshape(
         len(self.reward_composer.channels), self.env.num_envs, spec.num_agents
       )
+      self._debug_check_finite("after_values", update_index, t, values=values, next_values=next_values)
 
       storage.write(
         t=t,
@@ -270,7 +292,7 @@ class OnPolicyRunner:
     update boundaries, never inside the per-step hot loop.
     """
     self._current_obs = self.env.reset()
-    for update_index in range(self.runner_cfg.num_updates):
+    for update_index in range(self.runner_cfg.start_update, self.runner_cfg.num_updates):
       wall_start = time.perf_counter()
       self._sync_device()
       rollout_start = time.perf_counter()
@@ -280,6 +302,8 @@ class OnPolicyRunner:
 
       params = dict(self._rollout_ppo_overrides)
       update_cfg = self._ppo_cfg_for_params(params)
+      if update_cfg.debug_nan:
+        update_cfg = replace(update_cfg, debug_update_index=update_index)
       # Persistent optimizers retain Adam state; per-update LR overrides only patch
       # their param-group learning rates rather than recreating the optimizer.
       for group in self.actor_optimizer.param_groups:

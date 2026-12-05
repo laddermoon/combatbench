@@ -40,6 +40,14 @@ def test_toy_runner_smoke_produces_finite_stats():
     assert torch.isfinite(torch.tensor(stats[key]))
 
 
+def test_trainable_population_preserves_explicitly_frozen_parameters():
+  actor = GaussianActor(4, 2)
+  actor.log_std.requires_grad_(False)
+  PolicyPopulation((actor,), (True,))
+  assert not actor.log_std.requires_grad
+  assert all(p.requires_grad for n, p in actor.named_parameters() if "log_std" not in n)
+
+
 class FrozenOpponentPopulation(PopulationController):
   def policy_assignments(self, update_index, num_envs, num_agents, device):
     del update_index

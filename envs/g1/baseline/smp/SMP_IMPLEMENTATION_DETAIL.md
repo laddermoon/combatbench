@@ -229,3 +229,26 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Pitfall:** MimicKit 默认无 grad clipping 在其原始 obs/action/normalization/runtime 下可运行，但移植到 MJLab G1 后 raw-SGD 可能出现少数恶性 spike。正式工程 baseline 应显式记录 `max_grad_norm=10` 这一稳定化偏离，而不是让训练无声崩溃。
 
 **Next step:** 监控稳定化 RSI 是否能越过原崩溃点并完成；两个 independent watcher 会分别生成正式 video_eval。
+
+## [2026-12-05 14:20] NaN 根因定位：fixed std 被意外解冻 + 错误 trunk 放大 PPO 失控
+
+**Why:** 用户要求彻底定位 RSI/GSI 训练中反复出现的 actor NaN 根源，而不是用 gradient clipping 掩盖症状。RSI final 曾在 update58/59 崩溃，GSI final 也在 update3598/3599 附近崩溃；两者崩前都出现 approx-KL/ratio/actor-grad 恶性 spike。
+
+**Action:**
+- 新增 opt-in PPO NaN debugger，逐 minibatch 记录 ratio/logratio/mean/grad/action-bound/logstd/param norm，并在第一处 non-finite 时 dump 完整 storage。
+- 对比 MimicKit PPO/model/net-builder/action-distribution 源码。
+- 做固定 std、learnable std、legacy trunk、exact MimicKit trunk、width/ReLU/zero-bias/output-init 的 controlled ablation。
+- 从 GSI 崩溃前 checkpoint 恢复并故意保留 learnable-std bug，复现晚期崩溃。
+- 修复 `PolicyPopulation` 对 frozen parameter 的处理，并新增 regression test。
+
+**Result:**
+- 根因 1：`PolicyPopulation` 对 trainable policy 的所有参数执行 `requires_grad_(True)`，把 `train_policy.py` 中显式冻结的 `actor.log_std` 又解冻了。checkpoint 证实 log_std 漂移：GSI u3500 std range 0.0413–0.0519，RSI final u5000 std range 0.0363–0.0484，而理论上应恒为 0.05。
+- 根因 2：原 SMP actor/critic trunk 错误使用 `[1024,1024]+ELU+默认 bias/init`；MimicKit 实为 `[1024,512]+ReLU+zero hidden bias`，actor output 是 `uniform[-0.01,0.01]` 且 bias zero。
+- 第一处非有限值不是环境输入：高压 stress 中先在 `new_logp` 出现 Inf；GSI 晚期复现中 actor mean 全 Inf；learnable-std repro 中第一个 bad grad 是 `actor.log_std`。
+- fixed-std 修复后 logstd 严格不变，但 legacy trunk seed2 仍在 update64 走完 mean 越界→action-bound 二次 penalty→momentum 过冲→new_logp Inf 的完整链条。
+- exact MimicKit trunk + fixed std 三 seed 150 updates 无 NaN，median ratio max 约 5.6，mean 通常 <0.5，action-bound violation 基本为 0。
+- 详细报告写入 `NAN_ROOT_CAUSE.md`；ppoframework regression test `7 passed`。
+
+**Pitfall:** `requires_grad` 是 parameter-level contract，不能在 population/framework 层用“trainable policy”粗粒度覆盖；否则算法配置里明确写死的固定 std 会静默失效，而且这种 bug 不会在类型/形状检查中暴露。
+
+**Next step:** 等待 exact+fixed-std 的 500-update GSI validation 完成；随后重新启动正式 RSI/GSI 训练，并单独处理“稳定站立但拳击动作少”的行为质量问题。

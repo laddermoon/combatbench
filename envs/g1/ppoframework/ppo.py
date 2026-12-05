@@ -45,6 +45,9 @@ class PPOConfig:
   critic_num_minibatches: int | None = None
   adv_clip: float | None = None
   action_bound_weight: float = 0.0
+  debug_nan: bool = False
+  debug_dir: str | None = None
+  debug_update_index: int = 0
 
 
 @torch.no_grad()
@@ -131,6 +134,154 @@ def approx_kl_k3(old_logp: torch.Tensor, new_logp: torch.Tensor) -> torch.Tensor
   return torch.exp(logratio) - 1.0 - logratio
 
 
+def _finite_debug_stats(x: torch.Tensor) -> dict[str, float | int | bool]:
+  finite = torch.isfinite(x)
+  absx = x.detach().abs()
+  finite_count = int(finite.sum().detach().cpu())
+  return {
+    "finite": bool(finite.all().detach().cpu()),
+    "finite_count": finite_count,
+    "numel": int(x.numel()),
+    "nan_count": int(torch.isnan(x).sum().detach().cpu()),
+    "inf_count": int(torch.isinf(x).sum().detach().cpu()),
+    "maxabs": float(absx.nan_to_num(nan=0.0, posinf=0.0, neginf=0.0).max().detach().cpu()) if x.numel() else 0.0,
+  }
+
+
+class PPONanDebugger:
+  """Opt-in numerical audit for reproducing rare PPO NaN failures.
+
+  This path is intentionally outside normal training because finite checks and
+  host-side scalar logging introduce synchronization overhead.  It records one
+  JSON line per actor/critic minibatch and dumps the full update tensors when the
+  first non-finite value is detected.
+  """
+
+  def __init__(self, cfg: PPOConfig, storage: TensorRolloutStorage):
+    self.cfg = cfg
+    self.storage = storage
+    self.records: list[dict[str, object]] = []
+    self.failed = False
+    self._debug_file = None
+    if cfg.debug_dir:
+      import os
+      os.makedirs(cfg.debug_dir, exist_ok=True)
+      path = os.path.join(cfg.debug_dir, f"ppo_debug_u{cfg.debug_update_index:06d}.jsonl")
+      self._debug_file = open(path, "w")
+
+  def record(self, kind: str, epoch: int, minibatch: int, values: Mapping[str, object]) -> None:
+    row: dict[str, object] = {
+      "update": self.cfg.debug_update_index,
+      "kind": kind,
+      "epoch": epoch,
+      "minibatch": minibatch,
+      **values,
+    }
+    self.records.append(row)
+    if self._debug_file is not None:
+      import json
+      self._debug_file.write(json.dumps(row, sort_keys=True) + "\n")
+      self._debug_file.flush()
+
+  def fail(self, stage: str, details: Mapping[str, object]) -> None:
+    self.failed = True
+    payload = {
+      "stage": stage,
+      "update": self.cfg.debug_update_index,
+      **details,
+    }
+    dump_path = None
+    if self.cfg.debug_dir:
+      import json
+      import os
+      dump_path = os.path.join(
+        self.cfg.debug_dir,
+        f"nan_dump_u{self.cfg.debug_update_index:06d}_{stage}.pt",
+      )
+      torch.save(
+        {
+          "payload": payload,
+          "storage": {
+            "obs": self.storage.obs.detach().cpu(),
+            "critic_obs": self.storage.critic_obs.detach().cpu(),
+            "actions": self.storage.actions.detach().cpu(),
+            "log_probs": self.storage.log_probs.detach().cpu(),
+            "values": self.storage.values.detach().cpu(),
+            "next_values": self.storage.next_values.detach().cpu(),
+            "rewards": self.storage.rewards.detach().cpu(),
+            "active_mask": self.storage.active_mask.detach().cpu(),
+            "bootstrap_mask": self.storage.bootstrap_mask.detach().cpu(),
+            "transition_valid": self.storage.transition_valid.detach().cpu(),
+            "terminated": self.storage.terminated.detach().cpu(),
+            "truncated": self.storage.truncated.detach().cpu(),
+          },
+        },
+        dump_path,
+      )
+      json_path = os.path.join(
+        self.cfg.debug_dir,
+        f"nan_dump_u{self.cfg.debug_update_index:06d}_{stage}.json",
+      )
+      with open(json_path, "w") as f:
+        json.dump({**payload, "tensor_dump": dump_path}, f, indent=2)
+    if self._debug_file is not None and not self._debug_file.closed:
+      self._debug_file.close()
+    raise FloatingPointError(f"non-finite PPO value at {stage}: {dict(details)}; dump={dump_path}")
+
+  def check_tensor(self, stage: str, name: str, x: torch.Tensor) -> None:
+    if not bool(torch.isfinite(x).all().detach().cpu()):
+      self.fail(stage, {"tensor": name, **_finite_debug_stats(x)})
+
+  def write_jsonl(self) -> None:
+    if self._debug_file is not None and not self._debug_file.closed:
+      self._debug_file.close()
+
+
+def _module_finite_stats(module: nn.Module) -> dict[str, object]:
+  bad: list[str] = []
+  maxabs = 0.0
+  norm_sq = 0.0
+  for name, param in module.named_parameters():
+    if not bool(torch.isfinite(param).all().detach().cpu()):
+      bad.append(name)
+    if param.numel():
+      maxabs = max(maxabs, float(param.detach().abs().nan_to_num(nan=0.0, posinf=0.0, neginf=0.0).max().cpu()))
+      norm_sq += float(param.detach().nan_to_num(nan=0.0, posinf=0.0, neginf=0.0).square().sum().cpu())
+  return {"bad_params": bad, "param_maxabs": maxabs, "param_norm": norm_sq ** 0.5, "finite": not bad}
+
+
+def _grad_finite_stats(module: nn.Module) -> dict[str, object]:
+  bad: list[str] = []
+  maxabs = 0.0
+  norm_sq = 0.0
+  for name, param in module.named_parameters():
+    if param.grad is None:
+      continue
+    grad = param.grad.detach()
+    if not bool(torch.isfinite(grad).all().cpu()):
+      bad.append(name)
+    clean = grad.nan_to_num(nan=0.0, posinf=0.0, neginf=0.0)
+    if grad.numel():
+      maxabs = max(maxabs, float(clean.abs().max().cpu()))
+      norm_sq += float(clean.square().sum().cpu())
+  return {"bad_grads": bad, "grad_maxabs": maxabs, "grad_norm_clean": norm_sq ** 0.5, "finite": not bad}
+
+
+def _actor_logstd_stats(actor: nn.Module) -> dict[str, float]:
+  base = getattr(actor, "actor", actor)
+  log_std = getattr(base, "log_std", None)
+  if not torch.is_tensor(log_std):
+    return {}
+  value = log_std.detach()
+  return {
+    "logstd_min": float(value.min().cpu()),
+    "logstd_max": float(value.max().cpu()),
+    "logstd_mean": float(value.mean().cpu()),
+    "action_std_min": float(value.exp().min().cpu()),
+    "action_std_max": float(value.exp().max().cpu()),
+  }
+
+
 def ppo_update(
   storage: TensorRolloutStorage,
   actor: GaussianActor,
@@ -176,6 +327,21 @@ def ppo_update(
   flat_old_values = storage.flat(storage.values)
   flat_active = storage.flat(storage.active_mask)
 
+  debugger = PPONanDebugger(cfg, storage) if cfg.debug_nan else None
+  if debugger is not None:
+    for name, tensor in (
+      ("obs", flat_obs),
+      ("critic_obs", flat_critic_obs),
+      ("actions", flat_actions),
+      ("old_logp", flat_old_logp),
+      ("adv", flat_adv),
+      ("returns", flat_returns),
+      ("old_values", flat_old_values),
+    ):
+      debugger.check_tensor("update_inputs", name, tensor)
+    if not _module_finite_stats(actor)["finite"]:
+      debugger.fail("update_inputs", {"tensor": "actor_parameters", **_module_finite_stats(actor)})
+
   num_samples = flat_obs.shape[0]
   stats_acc: dict[str, tuple[torch.Tensor, int]] = {}
   num_actor_epochs_done = 0
@@ -183,9 +349,17 @@ def ppo_update(
 
   for _epoch in range(cfg.num_epochs):
     permutation = torch.randperm(num_samples, device=flat_obs.device)
-    for mb in torch.tensor_split(permutation, cfg.num_minibatches):
+    for mb_index, mb in enumerate(torch.tensor_split(permutation, cfg.num_minibatches)):
+      if debugger is not None:
+        debugger.check_tensor("actor_before_eval", "obs_mb", flat_obs[mb])
+        debugger.check_tensor("actor_before_eval", "actions_mb", flat_actions[mb])
       actor_out = actor.evaluate(flat_obs[mb], flat_actions[mb])
-      ratio = torch.exp(actor_out.log_probs - flat_old_logp[mb])
+      logratio = actor_out.log_probs - flat_old_logp[mb]
+      ratio = torch.exp(logratio)
+      if debugger is not None:
+        debugger.check_tensor("actor_after_eval", "mean", actor_out.mean)
+        debugger.check_tensor("actor_after_eval", "new_logp", actor_out.log_probs)
+        debugger.check_tensor("actor_ratio", "ratio", ratio)
       adv = flat_adv[mb]
       surr1 = ratio * adv
       surr2 = ratio.clamp(1.0 - cfg.clip_eps, 1.0 + cfg.clip_eps) * adv
@@ -195,7 +369,9 @@ def ppo_update(
       policy_loss = -objective
       entropy_bonus = -cfg.entropy_coef * actor_out.entropy
       surrogate_terms = policy_loss + entropy_bonus
-      actor_loss = weighted_masked_mean(surrogate_terms, flat_train_mask[mb], flat_sample_weight[mb])
+      surrogate_loss = weighted_masked_mean(surrogate_terms, flat_train_mask[mb], flat_sample_weight[mb])
+      actor_loss = surrogate_loss
+      bound_loss = torch.zeros((), device=flat_obs.device)
       if cfg.action_bound_weight != 0.0:
         violation_min = torch.clamp_max(actor_out.mean + 1.0, 0.0)
         violation_max = torch.clamp_min(actor_out.mean - 1.0, 0.0)
@@ -206,10 +382,36 @@ def ppo_update(
         floor_penalty = torch.relu(cfg.uncertainty_floor - actor_out.uncertainty).square() * flat_floor[mb]
         actor_loss = actor_loss + cfg.uncertainty_floor_coef * masked_mean(floor_penalty, flat_train_mask[mb])
 
+      if debugger is not None:
+        debugger.check_tensor("actor_before_backward", "actor_loss", actor_loss)
       actor_opt.zero_grad(set_to_none=True)
       actor_loss.backward()
+      if debugger is not None:
+        ginfo = _grad_finite_stats(actor)
+        if not ginfo["finite"]:
+          debugger.fail("actor_after_backward", ginfo)
       actor_grad_norm = nn.utils.clip_grad_norm_(actor.parameters(), cfg.max_grad_norm) if cfg.max_grad_norm > 0 else torch.nn.utils.parameters_to_vector([p.grad for p in actor.parameters() if p.grad is not None]).norm()
       actor_opt.step()
+      if debugger is not None:
+        pinfo = _module_finite_stats(actor)
+        if not pinfo["finite"]:
+          debugger.fail("actor_after_step", pinfo)
+        debugger.record("actor", _epoch, mb_index, {
+          "actor_loss": float(actor_loss.detach().cpu()),
+          "grad_norm": float(actor_grad_norm.detach().cpu()),
+          "mean_maxabs": float(actor_out.mean.detach().abs().max().cpu()),
+          "logratio_min": float(logratio.detach().min().cpu()),
+          "logratio_max": float(logratio.detach().max().cpu()),
+          "ratio_max": float(ratio.detach().nan_to_num(neginf=0.0, posinf=0.0, nan=0.0).max().cpu()),
+          "ratio_inf_count": int(torch.isinf(ratio).sum().detach().cpu()),
+          "adv_maxabs": float(adv.detach().abs().max().cpu()),
+          "surrogate_loss": float(surrogate_loss.detach().cpu()),
+          "bound_loss": float(bound_loss.detach().cpu()),
+          "logratio_pos_frac": float((logratio.detach() > 0.0).to(torch.float32).mean().cpu()),
+          "logratio_abs_mean": float(logratio.detach().abs().mean().cpu()),
+          **_actor_logstd_stats(actor),
+          **_module_finite_stats(actor),
+        })
 
       kl = masked_mean(approx_kl_k3(flat_old_logp[mb], actor_out.log_probs), flat_train_mask[mb])
       clipfrac = ((ratio - 1.0).abs() > cfg.clip_eps).to(torch.float32)
@@ -236,7 +438,7 @@ def ppo_update(
   critic_epochs = cfg.critic_num_epochs or cfg.num_epochs
   for _epoch in range(critic_epochs):
     permutation = torch.randperm(num_samples, device=flat_obs.device)
-    for mb in torch.tensor_split(permutation, cfg.critic_num_minibatches or cfg.num_minibatches):
+    for mb_index, mb in enumerate(torch.tensor_split(permutation, cfg.critic_num_minibatches or cfg.num_minibatches)):
       critic_loss_total = torch.zeros((), device=flat_obs.device)
       for ch_idx, name in enumerate(channel_names):
         pred = critics[name](flat_critic_obs[mb])
@@ -251,15 +453,43 @@ def ppo_update(
         critic_loss_total = critic_loss_total + masked_mean(value_loss, flat_active[ch_idx][mb])
       critic_loss_total = critic_loss_total / max(1, len(channel_names))
 
+      if debugger is not None:
+        debugger.check_tensor("critic_before_backward", "critic_loss", critic_loss_total)
       critic_opt.zero_grad(set_to_none=True)
       critic_loss_total.backward()
+      if debugger is not None:
+        bad_critic_grads = []
+        critic_grad_maxabs = 0.0
+        for critic_name, critic in critics.items():
+          ginfo = _grad_finite_stats(critic)
+          critic_grad_maxabs = max(critic_grad_maxabs, float(ginfo["grad_maxabs"]))
+          bad_critic_grads.extend(f"{critic_name}.{x}" for x in ginfo["bad_grads"])
+        if bad_critic_grads:
+          debugger.fail("critic_after_backward", {"bad_grads": bad_critic_grads})
       critic_grad_norm = nn.utils.clip_grad_norm_(critic_params, cfg.max_grad_norm) if cfg.max_grad_norm > 0 else torch.nn.utils.parameters_to_vector([p.grad for p in critic_params if p.grad is not None]).norm()
       critic_opt.step()
+      if debugger is not None:
+        bad_critic_params = []
+        critic_param_norm = 0.0
+        for critic_name, critic in critics.items():
+          pinfo = _module_finite_stats(critic)
+          critic_param_norm += float(pinfo["param_norm"]) ** 2
+          bad_critic_params.extend(f"{critic_name}.{x}" for x in pinfo["bad_params"])
+        if bad_critic_params:
+          debugger.fail("critic_after_step", {"bad_params": bad_critic_params})
+        debugger.record("critic", _epoch, mb_index, {
+          "critic_loss": float(critic_loss_total.detach().cpu()),
+          "grad_norm": float(critic_grad_norm.detach().cpu()),
+          "target_maxabs": float(flat_returns[:, mb].detach().abs().max().cpu()),
+          "param_norm": critic_param_norm ** 0.5,
+        })
       _accumulate(stats_acc, {
         "critic_loss": critic_loss_total,
         "critic_grad_norm": critic_grad_norm,
       })
 
+  if debugger is not None:
+    debugger.write_jsonl()
   ev = targets["explained_variance"].detach().cpu()
   final: dict[str, float] = {
     key: float((value / count).detach().cpu())

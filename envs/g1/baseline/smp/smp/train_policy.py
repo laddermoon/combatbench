@@ -6,6 +6,7 @@ import argparse
 import json
 import shutil
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -32,9 +33,19 @@ def scale_actor_output(actor: GaussianActor, scale: float) -> None:
         last.bias.mul_(scale)
 
 
+def init_actor_output_mimickit(actor: GaussianActor, scale: float) -> None:
+    """Match MimicKit DistributionGaussianDiagBuilder output initialization."""
+    last = actor.mean_net[-1]
+    with torch.no_grad():
+        last.weight.uniform_(-scale, scale)
+        last.bias.zero_()
+
+
 def train(args: argparse.Namespace) -> Path:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if args.debug_nan and args.debug_nan_dir is None:
+        args.debug_nan_dir = str(out / "nan_debug")
     run_cfg = vars(args).copy()
     (out / "policy_config.json").write_text(json.dumps(run_cfg, indent=2))
     shutil.copy2(args.prior_model, out / "prior_model_source.pt")
@@ -75,19 +86,46 @@ def train(args: argparse.Namespace) -> Path:
         normalizer_update_interval=args.num_steps,
     )
 
+    use_mimickit_trunk = (not args.legacy_arch) or args.mimickit_exact_arch or args.mimickit_trunk_arch
+    use_mimickit_output_init = (not args.legacy_arch) or args.mimickit_exact_arch or args.mimickit_output_init
+    if args.hidden_dims:
+        hidden_dims = tuple(int(x) for x in args.hidden_dims.split(","))
+    else:
+        hidden_dims = (1024, 512) if use_mimickit_trunk else (1024, 1024)
+    if args.activation == "relu":
+        activation = torch.nn.ReLU
+    elif args.activation == "elu":
+        activation = torch.nn.ELU
+    else:
+        activation = torch.nn.ReLU if use_mimickit_trunk else torch.nn.ELU
+    zero_bias = args.zero_bias or use_mimickit_trunk
     actor = GaussianActor(
         env.agent_spec.actor_obs_dim,
         env.agent_spec.action_dim,
-        hidden_dims=(1024, 1024),
+        hidden_dims=hidden_dims,
         init_log_std=torch.log(torch.tensor(args.action_std)).item(),
+        activation=activation,
+        zero_bias=zero_bias,
     ).to(device)
     # MimicKit SMP uses a fixed action std rather than a learned state-independent std.
-    actor.log_std.requires_grad_(False)
-    scale_actor_output(actor, args.actor_init_output_scale)
+    if not args.learn_action_std:
+        actor.log_std.requires_grad_(False)
+    if use_mimickit_output_init:
+        init_actor_output_mimickit(actor, args.actor_init_output_scale)
+    else:
+        scale_actor_output(actor, args.actor_init_output_scale)
     obs_norm = ObsNormalizer(env.agent_spec.actor_obs_dim, device=device, clip=10.0)
     actor = NormedGaussianActor(actor, obs_norm).to(device)
     critics = {
-        ch.name: NormedCritic(CriticMLP(env.agent_spec.critic_obs_dim, hidden_dims=(1024, 1024)), obs_norm).to(device)
+        ch.name: NormedCritic(
+            CriticMLP(
+                env.agent_spec.critic_obs_dim,
+                hidden_dims=hidden_dims,
+                activation=activation,
+                zero_bias=zero_bias,
+            ),
+            obs_norm,
+        ).to(device)
         for ch in composer.channels
     }
 
@@ -157,8 +195,17 @@ def train(args: argparse.Namespace) -> Path:
             adv_clip=args.norm_adv_clip,
             action_bound_weight=args.action_bound_weight,
             value_clip_eps=None,
+            debug_nan=bool(args.debug_nan),
+            debug_dir=args.debug_nan_dir,
         ),
     )
+    if args.resume_from:
+        runner.load_checkpoint(args.resume_from)
+        start_update = args.start_update
+        if start_update < 0:
+            start_update = len(runner.history)
+        runner.runner_cfg = replace(runner.runner_cfg, start_update=start_update)
+        print(f"[policy] resumed from {args.resume_from} at update {start_update}", flush=True)
     runner.learn()
     writer.close()
     env.close()
@@ -202,8 +249,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--entropy-coef", type=float, default=0.0)
     parser.add_argument("--target-kl", type=float, default=0.0, help="<=0 disables target-KL early stopping, matching MimicKit PPO")
     parser.add_argument("--action-std", type=float, default=0.05)
+    parser.add_argument("--learn-action-std", action="store_true", help="debug/ablation only: allow state-independent log_std to train")
     parser.add_argument("--actor-init-output-scale", type=float, default=0.01)
     parser.add_argument("--checkpoint-interval", type=int, default=10)
+    parser.add_argument("--debug-nan", action="store_true", help="enable per-minibatch finite-value diagnostics")
+    parser.add_argument("--debug-nan-dir", default=None)
+    parser.add_argument("--resume-from", default=None)
+    parser.add_argument("--start-update", type=int, default=-1, help="absolute update index; -1 infers from checkpoint history")
+    parser.add_argument("--legacy-arch", action="store_true", help="debug/ablation only: use the original incorrect ELU [1024,1024] nonzero-bias architecture")
+    parser.add_argument("--mimickit-exact-arch", action="store_true", help="use MimicKit fc_2layers_1024units semantics: ReLU [1024,512], zero biases, uniform output init (default)")
+    parser.add_argument("--mimickit-trunk-arch", action="store_true", help="ablation: only use MimicKit ReLU [1024,512] zero-bias trunk")
+    parser.add_argument("--mimickit-output-init", action="store_true", help="ablation: only use MimicKit uniform actor-output initialization")
+    parser.add_argument("--hidden-dims", default=None, help="comma-separated trunk hidden dimensions for architecture ablations")
+    parser.add_argument("--activation", choices=("relu", "elu"), default=None, help="override trunk activation for architecture ablations")
+    parser.add_argument("--zero-bias", action="store_true", help="zero-initialize Linear biases for architecture ablations")
     return parser
 
 

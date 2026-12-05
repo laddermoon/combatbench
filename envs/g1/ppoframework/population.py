@@ -30,7 +30,12 @@ class PolicyPopulation:
       raise ValueError("trainable length must match policies length")
     for policy, is_trainable in zip(policies_tuple, trainable_tuple):
       for parameter in policy.parameters():
-        parameter.requires_grad_(is_trainable)
+        # A trainable policy may still contain deliberately frozen parameters
+        # (for example a fixed Gaussian action std).  Only force-freeze frozen
+        # population members; never re-enable parameter-level gradients that the
+        # policy implementation explicitly disabled.
+        if not is_trainable:
+          parameter.requires_grad_(False)
     object.__setattr__(self, "policies", policies_tuple)
     object.__setattr__(self, "trainable", trainable_tuple)
 
