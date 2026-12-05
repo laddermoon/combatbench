@@ -99,21 +99,41 @@ def train(args: argparse.Namespace) -> Path:
     else:
         activation = torch.nn.ReLU if use_mimickit_trunk else torch.nn.ELU
     zero_bias = args.zero_bias or use_mimickit_trunk
+    actor_hidden_dims = hidden_dims
+    critic_hidden_dims = hidden_dims
+    actor_activation = activation
+    critic_activation = activation
+    actor_zero_bias = zero_bias
+    critic_zero_bias = zero_bias
+    if args.actor_legacy_arch:
+        actor_hidden_dims = (1024, 1024)
+        actor_activation = torch.nn.ELU
+        actor_zero_bias = False
+    if args.critic_legacy_arch:
+        critic_hidden_dims = (1024, 1024)
+        critic_activation = torch.nn.ELU
+        critic_zero_bias = False
     run_cfg.update({
         "resolved_hidden_dims": list(hidden_dims),
         "resolved_activation": "relu" if activation is torch.nn.ReLU else "elu",
         "resolved_zero_bias": bool(zero_bias),
         "resolved_mimickit_trunk": bool(use_mimickit_trunk),
         "resolved_mimickit_output_init": bool(use_mimickit_output_init),
+        "resolved_actor_hidden_dims": list(actor_hidden_dims),
+        "resolved_actor_activation": "relu" if actor_activation is torch.nn.ReLU else "elu",
+        "resolved_actor_zero_bias": bool(actor_zero_bias),
+        "resolved_critic_hidden_dims": list(critic_hidden_dims),
+        "resolved_critic_activation": "relu" if critic_activation is torch.nn.ReLU else "elu",
+        "resolved_critic_zero_bias": bool(critic_zero_bias),
     })
     (out / "policy_config.json").write_text(json.dumps(run_cfg, indent=2))
     actor = GaussianActor(
         env.agent_spec.actor_obs_dim,
         env.agent_spec.action_dim,
-        hidden_dims=hidden_dims,
+        hidden_dims=actor_hidden_dims,
         init_log_std=torch.log(torch.tensor(args.action_std)).item(),
-        activation=activation,
-        zero_bias=zero_bias,
+        activation=actor_activation,
+        zero_bias=actor_zero_bias,
     ).to(device)
     # MimicKit SMP uses a fixed action std rather than a learned state-independent std.
     if not args.learn_action_std:
@@ -128,9 +148,9 @@ def train(args: argparse.Namespace) -> Path:
         ch.name: NormedCritic(
             CriticMLP(
                 env.agent_spec.critic_obs_dim,
-                hidden_dims=hidden_dims,
-                activation=activation,
-                zero_bias=zero_bias,
+                hidden_dims=critic_hidden_dims,
+                activation=critic_activation,
+                zero_bias=critic_zero_bias,
             ),
             obs_norm,
         ).to(device)
@@ -271,6 +291,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hidden-dims", default=None, help="comma-separated trunk hidden dimensions for architecture ablations")
     parser.add_argument("--activation", choices=("relu", "elu"), default=None, help="override trunk activation for architecture ablations")
     parser.add_argument("--zero-bias", action="store_true", help="zero-initialize Linear biases for architecture ablations")
+    parser.add_argument("--actor-legacy-arch", action="store_true", help="ablation: use the incorrect legacy trunk only for the actor")
+    parser.add_argument("--critic-legacy-arch", action="store_true", help="ablation: use the incorrect legacy trunk only for the critic")
     return parser
 
 
