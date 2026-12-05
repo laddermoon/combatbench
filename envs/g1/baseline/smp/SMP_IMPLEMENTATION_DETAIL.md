@@ -210,3 +210,22 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 - GSI smoke：`smp_r≈0.511`、`sds≈0.113`，训练闭环 finite。
 
 **Next step:** 等 prior/train_done 和正式 RSI/GSI train_done；随后跑视频评估并完成最终验收。
+
+## [2026-12-05 12:05] RSI final NaN 崩溃与稳定化重启
+
+**Why:** 用户发现 final video 不存在。检查后确认：prior 200k 已完成，但 RSI final 在 update 58 出现 `actor_grad_norm≈253 / approx_kl≈645` 的恶性 spike，下一 update actor 输出全 NaN，进程在 update 59 崩溃；因此没有 `train_done.json`，evaluation watcher 合法地一直等待，video 未生成。GSI final 未受影响，仍在正常训练。
+
+**Action:**
+- 将失败目录保留为 `runs/policy_rsi_final_failed_nan`；
+- 用 seed=1、`max_grad_norm=10`、checkpoint interval 25 重启 `runs/policy_rsi_final`；
+- 不中断正常运行的 GSI final；
+- 将 all-or-nothing evaluation watcher 改成 RSI/GSI 独立 watcher，谁先完成就先生成谁的 video。
+
+**Result:**
+- 稳定化 RSI final 已重新启动并通过前数十个 updates；
+- GSI final 继续正常训练；
+- `runs/policy_gsi_final/video_preview_u400/rollout.mp4` 已生成作为中间行为预览，但不是最终验收视频。
+
+**Pitfall:** MimicKit 默认无 grad clipping 在其原始 obs/action/normalization/runtime 下可运行，但移植到 MJLab G1 后 raw-SGD 可能出现少数恶性 spike。正式工程 baseline 应显式记录 `max_grad_norm=10` 这一稳定化偏离，而不是让训练无声崩溃。
+
+**Next step:** 监控稳定化 RSI 是否能越过原崩溃点并完成；两个 independent watcher 会分别生成正式 video_eval。
