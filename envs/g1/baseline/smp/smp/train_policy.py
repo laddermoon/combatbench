@@ -99,6 +99,14 @@ def train(args: argparse.Namespace) -> Path:
     else:
         activation = torch.nn.ReLU if use_mimickit_trunk else torch.nn.ELU
     zero_bias = args.zero_bias or use_mimickit_trunk
+    run_cfg.update({
+        "resolved_hidden_dims": list(hidden_dims),
+        "resolved_activation": "relu" if activation is torch.nn.ReLU else "elu",
+        "resolved_zero_bias": bool(zero_bias),
+        "resolved_mimickit_trunk": bool(use_mimickit_trunk),
+        "resolved_mimickit_output_init": bool(use_mimickit_output_init),
+    })
+    (out / "policy_config.json").write_text(json.dumps(run_cfg, indent=2))
     actor = GaussianActor(
         env.agent_spec.actor_obs_dim,
         env.agent_spec.action_dim,
