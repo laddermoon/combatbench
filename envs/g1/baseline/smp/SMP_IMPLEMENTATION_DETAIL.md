@@ -185,3 +185,13 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Result:** 前一轮 250-update debug 仍处于 clipping/错误 minibatch 语义下，已停止，不作为验收依据。
 
 **Next step:** 重新启动修正后的 RSI debug，并用其趋势决定正式训练规模。
+
+## [2026-12-05 11:35] 加入 MimicKit-style observation normalization
+
+**Why:** 不裁剪梯度的 exact-SGD debug 出现早期 huge KL（最高约 85），说明 raw proprioception 尺度（尤其 joint velocities）使网络更新不稳定。MimicKit 并非直接用 raw obs：它使用 streaming observation normalizer（clip=10），且在 PPO update 后才更新 normalizer，避免同一 update 内 old-logprob/inference 分布不一致。
+
+**Action:** 新增 `smp/obs_norm.py`；actor/critic 共享同一个 frozen-per-update 的 running normalizer；runner 保留上一轮 storage，并在 `after_update` 中用本轮 rollout obs 更新统计量。
+
+**Result:** 未裁剪 + 正确 minibatch + raw obs 的 debug run 不稳定，已停止，不作为验收依据。
+
+**Next step:** 用 observation normalization 重新跑 debug；若仍然 huge-KL，再考虑梯度裁剪作为有意的工程稳定化偏离，而不是隐藏配置差异。

@@ -20,6 +20,7 @@ from ppoframework.runner import OnPolicyRunner, RunnerConfig
 from .env_wrapper import G1SMPVecEnv, SMPVecEnvConfig
 from .gsi import GSIInitialStateSampler
 from .motion_lib import RoboStrikerMotionLib
+from .obs_norm import NormedCritic, NormedGaussianActor, ObsNormalizer
 from .prior import load_tinymdm_prior
 from .rewards import SMPRewardComposer
 
@@ -83,8 +84,10 @@ def train(args: argparse.Namespace) -> Path:
     # MimicKit SMP uses a fixed action std rather than a learned state-independent std.
     actor.log_std.requires_grad_(False)
     scale_actor_output(actor, args.actor_init_output_scale)
+    obs_norm = ObsNormalizer(env.agent_spec.actor_obs_dim, device=device, clip=10.0)
+    actor = NormedGaussianActor(actor, obs_norm).to(device)
     critics = {
-        ch.name: CriticMLP(env.agent_spec.critic_obs_dim, hidden_dims=(1024, 1024)).to(device)
+        ch.name: NormedCritic(CriticMLP(env.agent_spec.critic_obs_dim, hidden_dims=(1024, 1024)), obs_norm).to(device)
         for ch in composer.channels
     }
 
@@ -102,6 +105,10 @@ def train(args: argparse.Namespace) -> Path:
             env.reset_stats["len_sum"] / max(1, env.reset_stats["len_count"])
         )
         env.reset_stats.update({"contact": 0, "timeout": 0, "total": 0, "len_sum": 0.0, "len_count": 0})
+        # MimicKit records rollout observations but updates the frozen normalizer only
+        # after the PPO update, preserving old-logprob consistency within the update.
+        if runner.last_storage is not None:
+            obs_norm.update_batch(runner.last_storage.obs)
         for key, value in stats.items():
             if isinstance(value, (int, float)):
                 writer.add_scalar(key, float(value), update_index)
@@ -131,6 +138,7 @@ def train(args: argparse.Namespace) -> Path:
             num_steps_per_update=args.num_steps,
             num_updates=args.num_updates,
             seed=args.seed,
+            keep_last_storage=True,
         ),
         ppo_cfg=PPOConfig(
             learning_rate=args.learning_rate,
