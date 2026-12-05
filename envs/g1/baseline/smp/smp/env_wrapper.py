@@ -170,8 +170,9 @@ class G1SMPVecEnv(MultiAgentVecEnv):
         joint_pos = window.joint_pos[:, latest].clone()
         joint_vel = window.joint_vel[:, latest].clone()
 
-        soft_limits = self.robot.data.soft_joint_pos_limits[rows]
-        joint_pos = torch.clip(joint_pos, soft_limits[:, :, 0], soft_limits[:, :, 1])
+        # Do not clip reference states to the action-space soft limits here.  RSI/GSI
+        # is a physical state initialization, not an action command; clipping would
+        # make the physical pose disagree with the motion-history features.
         root_state = torch.cat([root_pos, root_quat_wxyz, root_vel, root_ang_vel], dim=-1)
         self.robot.write_root_state_to_sim(root_state, env_ids=rows)
         self.robot.write_joint_state_to_sim(joint_pos, joint_vel, env_ids=rows)

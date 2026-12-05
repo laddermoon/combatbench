@@ -140,3 +140,21 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 **Pitfall:** ppoframework `GaussianActor` 在 `ppoframework.models`，且 `sample()` 返回 dataclass，不是 tuple；env adapter `reset()` 返回 `(actor_obs, critic_obs)`，不是 step object。
 
 **Next step:** 等待 200k prior 完成；用最终 checkpoint 重新评估 prior，并启动正式 RSI/GSI policy 训练。
+
+## [2026-12-05 10:55] 修复 RSI 物理初始状态与 motion history 不一致
+
+**Why:** 复查发现 `_write_window_state` 将 reference joint positions clip 到 action-space soft limits（hard limits 的 0.9 倍），但 SMP history 和 diffusion prior 仍使用原始 reference joint positions。这会让 reset 后物理状态与 motion-history feature 不一致，破坏 RSI/GSI 的动态初始化语义。
+
+**Action:**
+- 移除 reset 时对 action-space soft joint limits 的 clipping；RSI/GSI 是 physical state initialization，不是 action command。
+- 用 16 个随机 RSI window 重新检查 reset 后物理状态 parity。
+- 停止旧的 debug500 run（该 run 基于错误 RSI，只保留为历史 debug 数据，不作为验收依据）。
+
+**Result:**
+- 修复前 joint pos reset max error 可达约 0.083 rad。
+- 修复后 16 个随机窗口：joint pos max/mean/p95 error 全部为 0.0；root linear velocity max error 约 3e-8。
+- 这证明 root/joint pose/velocity 写入语义正确，剩余误差只可能来自后续动力学/contact，而不是 reset 映射错误。
+
+**Pitfall:** MJLab 的 `soft_joint_pos_limits` 是 action/control safety contract，不应当隐式应用到 reference-state initialization；否则 tracking/imitation 类算法会出现“history 是一个状态、物理是另一个状态”的隐蔽错位。
+
+**Next step:** 用修复后的 RSI 重新跑较长 debug policy training，并观察 contact reset/root height/SDS 是否改善。
