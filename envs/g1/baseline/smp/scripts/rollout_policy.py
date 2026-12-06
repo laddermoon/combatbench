@@ -26,19 +26,58 @@ DATA = "/data1/mono/things/combatbench/envs/g1/baseline/data/robostriker"
 G1_XML = "/data1/mono/things/combatbench/envs/g1/.venv/lib/python3.11/site-packages/mjlab/asset_zoo/robots/unitree_g1/xmls/g1.xml"
 
 
-def load_actor(path: str, device: torch.device):
+def infer_actor_spec(state: dict, checkpoint_path: str, activation_override: str = "auto"):
+    linear_shapes = []
+    for key, value in state.items():
+        if "mean_net." not in key or not key.endswith(".weight") or value.ndim != 2:
+            continue
+        parts = key.split(".")
+        if not parts[-2].isdigit():
+            continue
+        linear_shapes.append((int(parts[-2]), tuple(value.shape)))
+    if not linear_shapes:
+        raise ValueError("checkpoint does not contain actor mean_net weights")
+    linear_shapes.sort()
+    obs_dim = linear_shapes[0][1][1]
+    hidden_dims = [shape[0] for _, shape in linear_shapes[:-1]]
+    action_dim = linear_shapes[-1][1][0]
+
+    activation_name = activation_override
+    if activation_name == "auto":
+        cfg_path = Path(checkpoint_path).resolve().parent / "policy_config.json"
+        if cfg_path.exists():
+            cfg = json.loads(cfg_path.read_text())
+            activation_name = cfg.get("resolved_actor_activation") or "auto"
+    if activation_name == "auto":
+        activation_name = "relu" if hidden_dims == [1024, 512] else "elu"
+    activation = torch.nn.ReLU if activation_name == "relu" else torch.nn.ELU
+    return obs_dim, action_dim, hidden_dims, activation, activation_name
+
+
+def load_actor(path: str, device: torch.device, activation_override: str = "auto"):
     ckpt = torch.load(path, map_location=device, weights_only=False)
-    base = GaussianActor(97, 29, hidden_dims=[1024, 1024], init_log_std=-2.995732273553991)
     idx = int(ckpt.get("trainable_policy_id", 0))
     state = ckpt["population"][idx]
+    obs_dim, action_dim, hidden_dims, activation, activation_name = infer_actor_spec(
+        state, path, activation_override
+    )
+    base = GaussianActor(
+        obs_dim,
+        action_dim,
+        hidden_dims=hidden_dims,
+        init_log_std=-2.995732273553991,
+        activation=activation,
+    )
     if any(k.startswith("actor.") for k in state):
-        norm = ObsNormalizer(97, device=device, clip=10.0)
+        norm = ObsNormalizer(obs_dim, device=device, clip=10.0)
         actor = NormedGaussianActor(base, norm)
     else:
         actor = base
     actor = actor.to(device)
     actor.load_state_dict(state)
     actor.eval()
+    actor._rollout_activation_name = activation_name
+    actor._rollout_hidden_dims = hidden_dims
     return actor
 
 
@@ -49,6 +88,7 @@ def main():
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--initialization", choices=("rsi", "gsi"), default="rsi")
+    ap.add_argument("--actor-activation", choices=("auto", "relu", "elu"), default="auto")
     ap.add_argument("--steps", type=int, default=500)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--deterministic", action="store_true", default=True)
@@ -80,7 +120,7 @@ def main():
         kin_lib = RoboStrikerMotionLib(DATA, G1_XML, device=dev)
         sampler = GSIInitialStateSampler(prior, kin_lib, dev, buffer_size=16, batch_size=16, num_inference_steps=10)
     env = G1SMPVecEnv(cfg, initial_sampler=sampler)
-    actor = load_actor(args.checkpoint, dev)
+    actor = load_actor(args.checkpoint, dev, args.actor_activation)
 
     actor_obs, _ = env.reset()
     writer = imageio.get_writer(out / "rollout.mp4", fps=int(round(50 / args.frame_skip)), codec="libx264", quality=8)
@@ -121,6 +161,8 @@ def main():
     result = {
         "checkpoint": args.checkpoint,
         "initialization": args.initialization,
+        "actor_hidden_dims": actor._rollout_hidden_dims,
+        "actor_activation": actor._rollout_activation_name,
         "steps_executed": step + 1,
         "sim_time_s": (step + 1) * 0.02,
         "done_step": done_step,
