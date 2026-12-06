@@ -130,6 +130,13 @@ def main():
     sds_vals = []
     smp_vals = []
     root_h = []
+    root_pos_hist = []
+    key_pos_hist = []
+    action_hist = []
+    root_lin_speeds = []
+    root_ang_speeds = []
+    joint_vel_meanabs = []
+    joint_vel_maxabs = []
     done_step = None
     termination = None
     for step in range(args.steps):
@@ -146,7 +153,16 @@ def main():
                 reward = torch.exp(-sds * 6.0)
             smp_vals.append(float(reward[0].cpu()))
             sds_vals.append(float(sds[0].cpu()))
-        root_h.append(float(env._physical_state()[0][0, 2].cpu()))
+        root_pos, _, root_vel, root_ang_vel, _, _, key_pos = env._physical_state()
+        root_h.append(float(root_pos[0, 2].cpu()))
+        root_pos_hist.append(root_pos[0].detach().cpu())
+        key_pos_hist.append(key_pos[0].detach().cpu())
+        action_hist.append(action.reshape(-1).detach().cpu())
+        root_lin_speeds.append(float(root_vel[0].norm().cpu()))
+        root_ang_speeds.append(float(root_ang_vel[0].norm().cpu()))
+        joint_vel = env.robot.data.joint_vel[0]
+        joint_vel_meanabs.append(float(joint_vel.abs().mean().cpu()))
+        joint_vel_maxabs.append(float(joint_vel.abs().max().cpu()))
         if args.frame_skip == 1 or step % args.frame_skip == 0:
             frame = env.env.render()
             if frame is not None:
@@ -158,6 +174,43 @@ def main():
                 break
         actor_obs = st.next_obs
     writer.close()
+    root_positions = torch.stack(root_pos_hist)
+    key_positions = torch.stack(key_pos_hist)
+    actions = torch.stack(action_hist)
+    if root_positions.shape[0] > 1:
+        root_xy_delta = (root_positions[1:, :2] - root_positions[:-1, :2]).norm(dim=-1)
+        root_xy_path_length = float(root_xy_delta.sum())
+        key_delta = (key_positions[1:] - key_positions[:-1]).norm(dim=-1)
+        key_path_lengths = key_delta.sum(dim=0)
+        action_diff = (actions[1:] - actions[:-1]).abs()
+        action_step_diff_meanabs = float(action_diff.mean())
+        action_step_diff_maxabs = float(action_diff.max())
+    else:
+        root_xy_path_length = 0.0
+        key_path_lengths = torch.zeros(key_positions.shape[1])
+        action_step_diff_meanabs = 0.0
+        action_step_diff_maxabs = 0.0
+    key_net_displacements = (key_positions[-1] - key_positions[0]).norm(dim=-1)
+    key_xyz_range_norms = (key_positions.max(dim=0).values - key_positions.min(dim=0).values).norm(dim=-1)
+    dynamics = {
+        "root_lin_speed_mean": sum(root_lin_speeds) / len(root_lin_speeds),
+        "root_lin_speed_max": max(root_lin_speeds),
+        "root_ang_speed_mean": sum(root_ang_speeds) / len(root_ang_speeds),
+        "root_ang_speed_max": max(root_ang_speeds),
+        "root_xy_path_length": root_xy_path_length,
+        "root_xy_net_displacement": float((root_positions[-1, :2] - root_positions[0, :2]).norm()),
+        "joint_vel_meanabs_mean": sum(joint_vel_meanabs) / len(joint_vel_meanabs),
+        "joint_vel_meanabs_max": max(joint_vel_meanabs),
+        "joint_vel_maxabs_max": max(joint_vel_maxabs),
+        "action_meanabs": float(actions.abs().mean()),
+        "action_maxabs": float(actions.abs().max()),
+        "action_step_diff_meanabs": action_step_diff_meanabs,
+        "action_step_diff_maxabs": action_step_diff_maxabs,
+    }
+    for i, name in enumerate(("torso", "left_wrist", "right_wrist", "left_ankle", "right_ankle")):
+        dynamics[f"key/{name}_net_displacement"] = float(key_net_displacements[i])
+        dynamics[f"key/{name}_path_length"] = float(key_path_lengths[i])
+        dynamics[f"key/{name}_xyz_range_norm"] = float(key_xyz_range_norms[i])
     result = {
         "checkpoint": args.checkpoint,
         "initialization": args.initialization,
@@ -169,12 +222,14 @@ def main():
         "termination": termination,
         "root_height_mean": sum(root_h) / len(root_h),
         "root_height_min": min(root_h),
+        **dynamics,
         "video": str(out / "rollout.mp4"),
     }
     if sds_vals:
         result.update({
             "sds_mean": sum(sds_vals) / len(sds_vals),
             "sds_max": max(sds_vals),
+            "sds_last100_mean": sum(sds_vals[-100:]) / len(sds_vals[-100:]),
             "smp_reward_mean_unnormalized": sum(smp_vals) / len(smp_vals),
         })
     (out / "rollout_result.json").write_text(json.dumps(result, indent=2) + "\n")
