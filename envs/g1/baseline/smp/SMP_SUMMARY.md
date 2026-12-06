@@ -88,7 +88,9 @@ CUDA_VISIBLE_DEVICES=<gpu> /data1/mono/things/combatbench/envs/g1/.venv/bin/pyth
   --out-dir runs/policy_rsi_final \
   --device cuda:0 \
   --num-envs 512 --num-steps 32 --num-updates 5000 \
-  --checkpoint-interval 100 \
+  --checkpoint-interval 50 \
+  --max-grad-norm 10 \
+  --mimickit-exact-arch --action-std 0.05 --debug-nan \
   --initialization rsi
 ```
 
@@ -126,7 +128,8 @@ PPO 对齐 MimicKit：
 - norm advantage clip 4；
 - action bound weight 10；
 - critic value clipping disabled；
-- actor/critic 共享 MimicKit-style streaming observation normalizer，normalizer 在 PPO update 后才更新。
+- actor/critic 共享 MimicKit-style streaming observation normalizer，normalizer 在 PPO update 后才更新；
+- corrected formal runs 额外使用 `max_grad_norm=10` 作为工程保险丝；这是显式记录的稳定化偏离，不是 NaN 根因修复。
 
 ### 5. 评估 trained policy
 
@@ -143,23 +146,40 @@ CUDA_VISIBLE_DEVICES=<gpu> /data1/mono/things/combatbench/envs/g1/.venv/bin/pyth
 输出：
 
 - `rollout.mp4`
-- `rollout_result.json`：termination、root height、SDS mean/max、unnormalized SMP reward。
+- `rollout_result.json`：termination、root height、SDS mean/max、unnormalized SMP reward、推断出的 actor hidden dims/activation。
 
-### 6. 当前自动训练安排
+`rollout_policy.py` 不再硬编码旧 `[1024,1024]+ELU` actor；它会从 checkpoint weight shapes 和同目录 `policy_config.json` 自动推断 corrected `[1024,512]+ReLU` 或 legacy architecture，可用 `--actor-activation` 手动覆盖。
 
-`scripts/launch_final_after_prior.sh` 已在后台运行。它会：
+### 6. 当前 corrected formal training 安排
 
-1. 等待 `runs/prior_full_200k/train_done.json` 和 `model_iter_0200000.pt`；
-2. 评估最终 prior 到 `runs/prior_eval_final/`；
-3. 在 GPU1 启动 `runs/policy_rsi_final`；
-4. 在 GPU7 启动 `runs/policy_gsi_final`。
+`runs/prior_full_200k` 已完成。修复前的 final runs、日志和 watcher 状态已归档到：
+
+```text
+runs/pre_nanfix_final_artifacts/
+```
+
+当前 canonical `runs/policy_rsi_final` 与 `runs/policy_gsi_final` 是 NaN 根因修复后的重新训练，不再是旧结果。`scripts/launch_final_after_prior.sh` 使用：
+
+- exact MimicKit architecture；
+- fixed action std 0.05；
+- `max_grad_norm=10` 保险丝；
+- `--debug-nan` per-minibatch diagnostics；
+- checkpoint interval 50；
+- RSI：GPU2；
+- GSI：GPU5。
+
+两个 independent watcher 分别等待对应训练结束：
+
+- 训练正常完成：用 `checkpoint_latest.pt` 生成 `video_eval/rollout.mp4`；
+- 训练异常退出：用最新 checkpoint 生成 incomplete 标记的视频，避免无声等待。
 
 检查方式：
 
 ```bash
-cat runs/final_launcher.pid
-ps -p $(cat runs/final_launcher.pid) -o pid,stat,etime,cmd
-ls runs/policy_rsi_final runs/policy_gsi_final 2>/dev/null
+ps -p $(cat runs/policy_rsi_final.pid) -o pid,stat,etime,cmd
+ps -p $(cat runs/policy_gsi_final.pid) -o pid,stat,etime,cmd
+ps -p $(cat runs/watch_rsi_final.pid) -o pid,stat,etime,cmd
+ps -p $(cat runs/watch_gsi_final.pid) -o pid,stat,etime,cmd
 tail -f runs/policy_rsi_final.log
 tail -f runs/policy_gsi_final.log
 ```
@@ -223,6 +243,13 @@ tail -f runs/policy_gsi_final.log
 
 ## Current Status Note
 
-200k prior、RSI 5000-update run、GSI u3500 incomplete rollout 都已经产生过 video/metrics，但这些是在 NaN root-cause 修复前训练出的结果，只能作为历史 baseline。数值根因修复后，`runs/nan_validate_exact_fixedstd_gsi500` 已完成 500/500 updates 且无 NaN/Inf。
+200k prior 已完成。修复前产生过 video/metrics 的 RSI/GSI final artifacts 已归档到 `runs/pre_nanfix_final_artifacts/`，只能作为历史 baseline 和 NaN 证据，不能作为 corrected SMP 验收结果。
 
-后续正式验收应使用修复后的 exact MimicKit architecture + truly fixed action std 重新训练 RSI/GSI；同时仍需单独处理“能稳定站立但拳击动作不够丰富”的行为质量问题。
+数值根因修复后：
+
+- `runs/nan_validate_exact_fixedstd_gsi500` 已完成 500/500 updates 且无 NaN/Inf；
+- corrected formal RSI/GSI 已从头重新训练；
+- u50 checkpoint 确认两边 `actor.log_std` 完全固定；
+- 初期 per-minibatch diagnostics 无 non-finite rows，ratio/mean 均保持有界。
+
+仍需等待 corrected RSI/GSI 跑完 5000 updates 并人工检查正式视频；随后单独处理“能稳定站立但拳击动作不够丰富”的行为质量问题。

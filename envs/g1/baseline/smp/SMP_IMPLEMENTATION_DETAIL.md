@@ -269,3 +269,28 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 - `NAN_ROOT_CAUSE.md` 与 `SMP_SUMMARY.md` 已更新。
 
 **Next step:** 用修复后的配置重新训练正式 RSI/GSI；行为质量诊断应作为独立任务继续。
+
+## [2026-12-06 14:45] 修复版正式 RSI/GSI 重新训练启动
+
+**Why:** NaN 根因已经修复并通过 500-update exact+fixed-std validation。修复前产生的 `runs/policy_rsi_final` / `runs/policy_gsi_final` 不再代表有效最终 baseline，必须用 corrected configuration 从头重训。
+
+**Action:**
+- 发现 `scripts/rollout_policy.py` 将 actor 架构硬编码为旧 `[1024,1024]+ELU`，无法正确加载 corrected `[1024,512]+ReLU` checkpoint；已改为从 checkpoint weight shapes 和 run config 自动推断架构/activation，并用 exact validation checkpoint 与 legacy checkpoint 分别验证加载正确。
+- 将修复前的 final 目录、日志、pid 和 watcher 文件归档到 `runs/pre_nanfix_final_artifacts/`，保留证据但释放 canonical final 路径。
+- 更新 `scripts/launch_final_after_prior.sh`：使用 exact MimicKit architecture、fixed action std 0.05、`max_grad_norm=10` 保险丝、`--debug-nan`、checkpoint interval 50；RSI 在 GPU2，GSI 在 GPU5。
+- 启动 corrected final：
+  - RSI pid `4118779`，`runs/policy_rsi_final`；
+  - GSI pid `4118780`，`runs/policy_gsi_final`。
+- 启动独立 watcher：RSI pid `4121812`，GSI pid `4121813`；训练完成后自动生成 `video_eval/rollout.mp4`，异常退出时会用最新 checkpoint 生成 incomplete 结果。
+
+**Result:**
+- 两个 run 的 `policy_config.json` 确认：`resolved_actor_hidden_dims=[1024,512]`、`resolved_actor_activation=relu`、`resolved_actor_zero_bias=true`、`resolved_mimickit_output_init=true`、`learn_action_std=false`。
+- u50 checkpoint 中两边 `actor.log_std` 与 `log(0.05)` 的 maxdiff 均为 `0.0`，fixed-std contract 真正保持。
+- 初期 debug（RSI 约 u73、GSI 约 u105）：无 non-finite rows；max ratio 分别约 `11.6/10.0`，max actor grad norm 分别约 `29.0/36.5`，max actor mean magnitude 约 `0.30/0.33`。梯度 norm 是 pre-clip 统计；`max_grad_norm=10` 仅作保险丝。
+- rollout loader smoke 对 corrected GSI u500 checkpoint 正确识别 `[1024,512]+relu` 并成功 rollout。
+
+**Commits:**
+- `08a1910e fix(g1): infer SMP rollout actor architecture`
+- `3dcf9f9a chore(g1): launch corrected SMP final policies`
+
+**Next step:** 让 RSI/GSI 跑完 5000 updates；watcher 自动生成正式视频。随后人工检查视频，并进入行为质量诊断（稳定站立 vs boxing motion diversity）。
