@@ -14,15 +14,17 @@ while [[ ! -f "$PRIOR_RUN/train_done.json" || ! -f "$PRIOR_MODEL" ]]; do
 done
 sleep 10
 
-mkdir -p runs/prior_eval_final
-CUDA_VISIBLE_DEVICES=1 "$PYTHON" scripts/evaluate_prior.py \
-  --prior-model "$PRIOR_MODEL" \
-  --device cuda:0 \
-  --num-samples 256 \
-  --inference-steps 50 \
-  --sampler ddim \
-  --out runs/prior_eval_final/eval_ddim50.json \
-  --render > runs/prior_eval_final/eval_ddim50.log 2>&1 || true
+if [[ ! -f runs/prior_eval_final/eval_ddim50.json ]]; then
+  mkdir -p runs/prior_eval_final
+  CUDA_VISIBLE_DEVICES=2 "$PYTHON" scripts/evaluate_prior.py \
+    --prior-model "$PRIOR_MODEL" \
+    --device cuda:0 \
+    --num-samples 256 \
+    --inference-steps 50 \
+    --sampler ddim \
+    --out runs/prior_eval_final/eval_ddim50.json \
+    --render > runs/prior_eval_final/eval_ddim50.log 2>&1 || true
+fi
 
 COMMON_ARGS=(
   --prior-model "$PRIOR_MODEL"
@@ -30,23 +32,29 @@ COMMON_ARGS=(
   --num-envs 512
   --num-steps 32
   --num-updates 5000
-  --checkpoint-interval 100
+  --checkpoint-interval 50
+  --max-grad-norm 10
+  --mimickit-exact-arch
+  --action-std 0.05
+  --debug-nan
 )
 
 if [[ ! -f runs/policy_rsi_final/train_done.json ]]; then
-  CUDA_VISIBLE_DEVICES=1 nohup "$PYTHON" -m smp.train_policy \
+  CUDA_VISIBLE_DEVICES=2 nohup "$PYTHON" -m smp.train_policy \
     "${COMMON_ARGS[@]}" \
     --out-dir runs/policy_rsi_final \
     --initialization rsi \
+    --seed 0 \
     > runs/policy_rsi_final.log 2>&1 &
   echo $! > runs/policy_rsi_final.pid
 fi
 
 if [[ ! -f runs/policy_gsi_final/train_done.json ]]; then
-  CUDA_VISIBLE_DEVICES=7 nohup "$PYTHON" -m smp.train_policy \
+  CUDA_VISIBLE_DEVICES=5 nohup "$PYTHON" -m smp.train_policy \
     "${COMMON_ARGS[@]}" \
     --out-dir runs/policy_gsi_final \
     --initialization gsi \
+    --seed 0 \
     --gsi-buffer-size 4096 \
     --gsi-batch-size 256 \
     --gsi-sampler ddpm \
