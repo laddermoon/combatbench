@@ -313,3 +313,23 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 - `76d91737 feat(g1): quantify SMP rollout and reference dynamics`
 
 **Next step:** corrected RSI/GSI 完成或达到关键 checkpoint 后，用同一组指标比较 reference、旧 pre-fix policy、新 corrected policy；若新 policy 仍低动力学，再检查 SDS 对 static/near-static pose 的评分、 prior mode coverage、normalizer/reward scale 和 pure-SMP exploitation。
+
+## [2026-12-06 15:20] corrected training 初期 preview：动态性恢复但平衡仍未学会
+
+**Why:** corrected RSI/GSI 已达到可评估 checkpoint（RSI u350、GSI u500）。虽然不是最终结果，但可以尽早判断 exact+fixed-std 训练是否仍会立即坍缩成静态站姿。
+
+**Action:**
+- 用扩展后的 rollout 工具分别生成：
+  - `runs/policy_rsi_final/video_preview_u350/rollout.mp4`
+  - `runs/policy_gsi_final/video_preview_u500/rollout.mp4`
+- 抽取 contact sheet 并读取 `rollout_result.json` 动力学指标。
+
+**Result:**
+- 两个 preview 都在约 1s 后因非足端 contact termination 结束：RSI 59 steps，GSI 50 steps；这符合训练早期“会动但还不会平衡”的状态。
+- 视觉上不是静止站姿：RSI 有明显前倾/移动/倒地过程；GSI 有弯腰、手臂摆动、重心转移和倒地过程。
+- 动力学上也不再是旧 final 的近似静止：
+  - RSI u350：root speed mean `0.847m/s`，joint velocity meanabs `0.592rad/s`，wrist path 约 `4.16/3.86m`（仅 1.18s rollout）。
+  - GSI u500：root speed mean `0.892m/s`，joint velocity meanabs `0.811rad/s`（已接近 reference frame-level mean `0.781rad/s`），wrist path 约 `2.06/2.55m`（仅 1.0s rollout）。
+- 这些早期结果不能作为验收，但说明 corrected training 目前没有立即落入“低速度静止站立”局部最优；主要短板是 survival/balance。
+
+**Next step:** 继续训练到后续 checkpoint；重点观察 episode length 是否增长、SDS 是否下降，以及动态性是否在学会平衡后仍保留。
