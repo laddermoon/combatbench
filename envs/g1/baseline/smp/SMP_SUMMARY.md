@@ -150,6 +150,27 @@ CUDA_VISIBLE_DEVICES=<gpu> /data1/mono/things/combatbench/envs/g1/.venv/bin/pyth
 
 `rollout_policy.py` 不再硬编码旧 `[1024,1024]+ELU` actor；它会从 checkpoint weight shapes 和同目录 `policy_config.json` 自动推断 corrected `[1024,512]+ReLU` 或 legacy architecture，可用 `--actor-activation` 手动覆盖。
 
+每次 rollout 还会输出行为动力学指标：root linear/angular speed、root XY path/net displacement、joint velocity、action amplitude/temporal diff、五个 key body 的 net displacement/path length/xyz range、以及 `sds_last100_mean`。这些指标用于判断 policy 是否真的产生 boxing-like motion，而不是只生存/站立。
+
+reference 动力学 baseline 可用下面命令生成：
+
+```bash
+PYTHONPATH=/data1/mono/things/combatbench/envs/g1:/data1/mono/things/combatbench/envs/g1/baseline/smp \
+/data1/mono/things/combatbench/envs/g1/.venv/bin/python \
+  scripts/analyze_reference_dynamics.py \
+  --out runs/reference_dynamics.json
+```
+
+当前 86 clips、344 个 10s windows 的关键参考量级：
+
+- root XY path：mean `2.86m`，p50 `1.79m`；
+- wrist path：mean `6.94m`，p50 `6.60m`；
+- ankle path：mean `2.79m`，p50 `1.39m`；
+- frame-level root speed：mean `0.337m/s`；
+- frame-level joint velocity meanabs：mean `0.781rad/s`。
+
+修复前 RSI final 的对应量级明显偏低：root speed mean `0.0168m/s`、joint velocity meanabs mean `0.0709rad/s`、wrist path `2.20/2.83m`。这说明“低 SDS + timeout survival”仍可能对应动力学贫乏的站立/缓慢漂移行为，不能只凭 SDS scalar 验收。
+
 ### 6. 当前 corrected formal training 安排
 
 `runs/prior_full_200k` 已完成。修复前的 final runs、日志和 watcher 状态已归档到：

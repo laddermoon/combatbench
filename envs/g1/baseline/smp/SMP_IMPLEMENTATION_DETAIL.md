@@ -294,3 +294,22 @@ CUDA_VISIBLE_DEVICES=2 PYTHONPATH=. python -m smp.train_prior \
 - `3dcf9f9a chore(g1): launch corrected SMP final policies`
 
 **Next step:** 让 RSI/GSI 跑完 5000 updates；watcher 自动生成正式视频。随后人工检查视频，并进入行为质量诊断（稳定站立 vs boxing motion diversity）。
+
+## [2026-12-06 15:05] 行为动力学量化工具与 reference baseline
+
+**Why:** 修复前 final 视频显示机器人能 timeout survival，但视觉上偏“站立/防守姿态”，缺少明显 boxing motion。仅靠 SDS scalar 无法判断这是 reward 合理利用还是 motion diversity 失败，因此需要把 rollout 与真实 RoboStriker reference 的动力学量级直接比较。
+
+**Action:**
+- 扩展 `scripts/rollout_policy.py`：每次正式/临时 rollout 都输出 root linear/angular speed、root XY path/net displacement、joint velocity、action amplitude/temporal diff、五个 key body 的 net displacement/path length/xyz range，以及 `sds_last100_mean`。
+- 新增 `scripts/analyze_reference_dynamics.py`：对 86 条 reference clips 计算 frame-level 速度统计和 344 个 10s window 的 key-body/root displacement 统计，输出 `runs/reference_dynamics.json`。
+- 用修复前的 RSI final checkpoint 重新跑一次 10s rollout，验证这些指标能否量化“稳定但少动”。
+
+**Result:**
+- reference 10s window 典型量级：root XY path mean `2.86m`/p50 `1.79m`；wrist path mean `6.94m`/p50 `6.60m`；ankle path mean `2.79m`/p50 `1.39m`；frame-level root speed mean `0.337m/s`，joint velocity meanabs mean `0.781rad/s`。
+- 修复前 RSI final 10s rollout：root speed mean `0.0168m/s`（reference 的约 5%）；joint velocity meanabs mean `0.0709rad/s`（reference 的约 9%）；wrist path `2.20/2.83m`（reference mean 的约 32–41%）；root XY net displacement `1.50m`，明显高于 reference mean `0.37m`，更像缓慢漂移/站位保持而不是丰富 boxing motion。
+- 说明新的指标确实能把“低 SDS 但动力学贫乏”的状态量化出来。
+
+**Commit:**
+- `76d91737 feat(g1): quantify SMP rollout and reference dynamics`
+
+**Next step:** corrected RSI/GSI 完成或达到关键 checkpoint 后，用同一组指标比较 reference、旧 pre-fix policy、新 corrected policy；若新 policy 仍低动力学，再检查 SDS 对 static/near-static pose 的评分、 prior mode coverage、normalizer/reward scale 和 pure-SMP exploitation。
