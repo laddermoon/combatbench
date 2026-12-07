@@ -25,8 +25,15 @@ class CPoseOnlyOnlineTrainer(CPoseOnlineTrainer):
   and critic targets come only from CPose agreement plus physical safety.
   """
 
-  def __init__(self, *args, prior_weight: float = 0.01, **kwargs):
+  def __init__(
+    self,
+    *args,
+    prior_weight: float = 0.01,
+    critic_warmup_iterations: int = 100,
+    **kwargs,
+  ):
     self.cpose_prior_weight = prior_weight
+    self.cpose_critic_warmup_iterations = critic_warmup_iterations
     super().__init__(*args, **kwargs)
     # Replace the privileged dense critic constructed by the parent. The dense
     # critic in the warm-start checkpoint is intentionally not carried over:
@@ -117,17 +124,34 @@ class CPoseOnlyOnlineTrainer(CPoseOnlineTrainer):
     )
     self.actor_optimizer.zero_grad(set_to_none=True)
     self.critic_optimizer.zero_grad(set_to_none=True)
+    critic_warmup = self.iteration < self.cpose_critic_warmup_iterations
     with frozen_parameters(self.world, self.critic):
-      trajectory = imagine_cpose_only(
-        self.actor,
-        self.world,
-        self.critic,
-        self.env.library,
-        starts,
-        horizon=cfg.horizon,
-        gamma=cfg.gamma,
-        generator=self.imagination_rng,
-      )
+      if critic_warmup:
+        # A fresh CPose critic is random at expansion start. First fit it on
+        # rollouts of the frozen distilled actor; do not let random bootstrap
+        # gradients push the actor away from the stage-1 motor prior.
+        with torch.no_grad():
+          trajectory = imagine_cpose_only(
+            self.actor,
+            self.world,
+            self.critic,
+            self.env.library,
+            starts,
+            horizon=cfg.horizon,
+            gamma=cfg.gamma,
+            generator=self.imagination_rng,
+          )
+      else:
+        trajectory = imagine_cpose_only(
+          self.actor,
+          self.world,
+          self.critic,
+          self.env.library,
+          starts,
+          horizon=cfg.horizon,
+          gamma=cfg.gamma,
+          generator=self.imagination_rng,
+        )
       reference = self.env.library.get_future(
         starts["motion_id"], starts["frame_id"], 10
       )
@@ -136,17 +160,20 @@ class CPoseOnlyOnlineTrainer(CPoseOnlineTrainer):
         self.actor.encode_cpose(cpose_goal)
         - self.prior_cpose_encoder(cpose_goal)
       ).square().mean()
-      loss = -trajectory["objective"] + self.cpose_prior_weight * prior_loss
       objective = float(trajectory["objective"].detach())
       reward_objective = float(trajectory["reward_objective"].detach())
       bootstrap_objective = float(trajectory["bootstrap_objective"].detach())
-      actor_norm = checked_step(
-        loss,
-        self.actor,
-        self.actor_optimizer,
-        element_clip=0.1,
-      )
-    self.actor_updates += 1
+      if critic_warmup:
+        actor_norm = 0.0
+      else:
+        loss = -trajectory["objective"] + self.cpose_prior_weight * prior_loss
+        actor_norm = checked_step(
+          loss,
+          self.actor,
+          self.actor_optimizer,
+          element_clip=0.1,
+        )
+        self.actor_updates += 1
     targets = gae_targets(
       trajectory["rewards"],
       trajectory["continuation"],
@@ -216,6 +243,7 @@ class CPoseOnlyOnlineTrainer(CPoseOnlineTrainer):
       "actor_bootstrap_objective": bootstrap_objective,
       "actor_gradient_norm": actor_norm,
       "cpose_prior_loss": float(prior_loss.detach()),
+      "critic_warmup": float(critic_warmup),
       "imagined_reward": reward,
       "survival_at_horizon": survival,
       "critic_loss": sum(losses) / len(losses),

@@ -53,6 +53,7 @@ def main() -> None:
   warmup_batch_size = int(os.environ.get("SM_CPOSE_WARMUP_BATCH_SIZE", "1024"))
   alignment_weight = float(os.environ.get("SM_CPOSE_ALIGNMENT_WEIGHT", "0.0"))
   prior_weight = float(os.environ.get("SM_CPOSE_PRIOR_WEIGHT", "0.01"))
+  critic_warmup_iterations = int(os.environ.get("SM_CPOSE_CRITIC_WARMUP_ITERS", "100"))
 
   class ConfiguredCPoseOnlyTrainer(CPoseOnlyOnlineTrainer):
     def __init__(self, env, metadata, config, *, total_iterations=1000):
@@ -66,6 +67,7 @@ def main() -> None:
         warmup_batch_size=warmup_batch_size,
         alignment_weight=alignment_weight,
         prior_weight=prior_weight,
+        critic_warmup_iterations=critic_warmup_iterations,
       )
 
   spec = importlib.util.spec_from_file_location(
