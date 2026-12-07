@@ -1,0 +1,29 @@
+# Tactical primitive segments extracted from RoboStriker boxing_20251226.
+# Frames are inclusive-exclusive at 50 Hz. These clips are intentionally simple
+# and fixed; the PoC evaluates controller execution, not tactical quality.
+primitives:
+  - name: guard
+    kind: guard
+    clip: kangning-002
+    start_frame: 575
+    end_frame: 655
+  - name: advance
+    kind: advance
+    clip: kangning-041
+    start_frame: 860
+    end_frame: 920
+  - name: retreat
+    kind: retreat
+    clip: kangning-025
+    start_frame: 715
+    end_frame: 775
+  - name: jab
+    kind: jab
+    clip: kangning-022
+    start_frame: 900
+    end_frame: 950
+  - name: cross
+    kind: cross
+    clip: kangning-041
+    start_frame: 340
+    end_frame: 390

@@ -1,0 +1,20 @@
+device: cuda:0  # overridden by CLI/reproduce.sh
+seed_sequence_seed: 20261207
+rounds_per_pair: 60
+max_steps: 1500
+script:
+  attack_range_m: 0.85
+  far_range_m: 1.55
+  punch_cooldown_steps: 8
+  grounded_opponent_delta_m: 0.0
+controllers:
+  c0:
+    type: supermimic
+    checkpoint: /data1/mono/things/combatbench/envs/g1/baseline/supermimic/runs/full86_warmstart/policy_best.pt
+  cweak:
+    type: degraded_supermimic
+    checkpoint: /data1/mono/things/combatbench/envs/g1/baseline/supermimic/runs/full86_warmstart/policy_best.pt
+    delay_steps: 2
+    action_noise_sigma: 0.01
+  c1:
+    type: holomotion

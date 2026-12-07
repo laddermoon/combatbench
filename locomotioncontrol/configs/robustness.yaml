@@ -1,0 +1,32 @@
+# Fixed T1-T4 robustness-card configuration used by harness/robustness.py.
+control_period_s: 0.02
+t1:
+  magnitudes_ns: [5.0, 10.0, 20.0, 30.0]
+  directions:
+    forward: [1.0, 0.0, 0.0]
+    backward: [-1.0, 0.0, 0.0]
+    left: [0.0, 1.0, 0.0]
+  impulse_step: 50
+  steps: 150
+  trials: 2
+  survival:
+    final_height_m: 0.60
+    min_height_after_m: 0.35
+t2:
+  rounds: 5
+  steps: 600
+  separation_m: 2.0
+  attacker: c0
+  receiver_primitive: advance
+t3:
+  trials: 5
+  steps: 160
+  switch_step: 35
+  wrist: right_wrist_yaw_link
+  return_threshold_m: 0.20
+  sustain_steps: 10
+t4:
+  trials: 5
+  steps: 600
+  separation_m: 0.80
+  target_action: zero
