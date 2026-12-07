@@ -1,6 +1,6 @@
 # CPose 可跟踪性快速验证 — 任务书
 
-> 日期：2026-12-10 · 状态：**待执行**
+> 日期：2026-12-10 · 状态：**已完成首轮验证（2026-12-08）** — 结果见 `CPOSE_RESULTS.md`
 >
 > 上游上下文：`/data1/mono/things/combatbench-research/learn/agentlearn/cpose/bootstrip.md`
 > CPose 协议定义：`/data1/mono/things/combatbench/point5/CPose.md`、`point5/cpose.py`
