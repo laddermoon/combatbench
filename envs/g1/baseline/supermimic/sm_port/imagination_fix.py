@@ -46,7 +46,6 @@ def imagine(
   sensor_noise: bool = True,
   kernels=None,
 ) -> dict:
-  print("    [imagine-fix entered]", flush=True)
   if horizon < 1:
     raise ValueError("Imagination horizon must be positive")
   state, history = starts["state"].detach(), starts["history"].detach()
@@ -187,7 +186,6 @@ def apply_imagination_fix() -> None:
     _orig_train_iter = sm_training.OnlineTrainer.train_iteration
 
     def _wrapped_update(self):
-      print("    [update_policy probe]", flush=True)
       return _orig_update(self)
 
     def _wrapped_train_iter(self):
