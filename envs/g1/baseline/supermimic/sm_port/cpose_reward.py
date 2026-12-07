@@ -136,10 +136,10 @@ def cpose_tracking_reward(
   # One-step root displacement is small by construction. Interpret it as a
   # velocity-like quantity: 0.05 m per 20 ms control step is already 2.5 m/s.
   terms = {
-    "cpose_root_path": 0.5 * torch.exp(-pos_error / 0.05**2),
+    "cpose_root_path": 0.5 * torch.exp(-pos_error / 0.025**2),
     "cpose_pelvis_orientation": 0.5 * torch.exp(-pelvis_error / 0.35**2),
     "cpose_torso_orientation": 0.5 * torch.exp(-torso_error / 0.30**2),
-    "cpose_limb_vectors": 2.5 * torch.exp(-limb_error / 0.08**2),
+    "cpose_limb_vectors": 2.5 * torch.exp(-limb_error / 0.20**2),
     "action_smoothness": -0.1 * (action - previous_action).square().sum(-1),
     "joint_limit": -2.0 * limit_cost,
   }
