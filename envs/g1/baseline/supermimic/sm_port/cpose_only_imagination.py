@@ -5,15 +5,17 @@ from __future__ import annotations
 import torch
 from torch import Tensor
 
+from src.tasks.supermimic.config.morphology import state_layout
+from src.tasks.supermimic.config.task_cfg import STEP_DT
 from src.tasks.supermimic.mdp.state import add_sensor_noise
 from src.tasks.supermimic.rl.imagination import imagination_step
 
 from .cpose import cpose_features, flatten_cpose_clip
 from .cpose_reward import (
   MAX_CPOSE_STEP_REWARD,
-  actual_step_cpose,
+  actual_cpose_sequence,
   cpose_physical_termination,
-  cpose_tracking_reward,
+  cpose_window_tracking_reward,
 )
 
 _ACTION_END = 96
@@ -78,28 +80,47 @@ def imagine_cpose_only(
   previous = torch.cat((first_action[:, None], executed[:, :-1]), 1)
   context_steps = context[:, None].expand(-1, horizon + 1, -1)
 
-  state0 = states[:, :-1].flatten(0, 1)
-  state1 = states[:, 1:].flatten(0, 1)
-  bodies0 = world.kinematics(state0)
-  bodies1 = world.kinematics(state1)
-  actual = actual_step_cpose(
-    state0,
-    bodies0,
-    state1,
-    bodies1,
+  # CPose is intentionally a relative-intent representation. Rewarding only
+  # the next control step leaves integrated yaw/position drift unobserved, so
+  # compute agreement over the same 10-frame clips that the actor consumes.
+  flat_states = states.flatten(0, 1)
+  flat_bodies = world.kinematics(flat_states)
+  sequence_bodies = {
+    key: value.reshape(len(state), horizon + 1, *value.shape[1:])
+    for key, value in flat_bodies.items()
+  }
+  actual_sequence = actual_cpose_sequence(
+    states,
+    sequence_bodies,
     body_names=library.body_names,
   )
-  target = cpose_windows[:, :-1, 1, :].flatten(0, 1)
-  rewards_flat, reward_metrics = cpose_tracking_reward(
-    actual,
-    target,
-    state1,
-    executed.flatten(0, 1),
-    previous.flatten(0, 1),
-    world.kinematics.joint_limits,
+  window_count = horizon + 1 - 10 + 1
+  if window_count < 1:
+    raise ValueError("Imagination horizon is too short for a CPose window")
+  actual_windows = actual_sequence.unfold(1, 10, 1).movedim(-1, 2)
+  target_windows = cpose_windows[:, :window_count]
+  positive_flat, reward_metrics = cpose_window_tracking_reward(
+    actual_windows.flatten(0, 1),
+    target_windows.flatten(0, 1),
   )
+  tracking_rewards = torch.zeros(
+    len(state), horizon, device=state.device, dtype=state.dtype
+  )
+  tracking_rewards[:, :window_count] = positive_flat.reshape(len(state), window_count)
+
+  state1 = states[:, 1:].flatten(0, 1)
+  executed_flat = executed.flatten(0, 1)
+  previous_flat = previous.flatten(0, 1)
+  q = state1[..., state_layout(state1).q]
+  limit_cost = (
+    (q - world.kinematics.joint_limits[..., 1]).clamp_min(0)
+    + (world.kinematics.joint_limits[..., 0] - q).clamp_min(0)
+  ).sum(-1)
+  regularized_flat = (
+    -0.1 * (executed_flat - previous_flat).square().sum(-1) - 2.0 * limit_cost
+  ) * STEP_DT
   failure_flat, failure_metrics = cpose_physical_termination(state1)
-  rewards = rewards_flat.reshape(len(state), horizon)
+  rewards = tracking_rewards + regularized_flat.reshape(len(state), horizon)
   continuation = 1 - failure_flat.reshape(len(state), horizon)
   alive = continuation.cumprod(1)
   survival = alive[:, -1]
@@ -137,8 +158,10 @@ def imagine_cpose_only(
     "history": history,
   }
   for key, value in reward_metrics.items():
-    if value.ndim == 1:
+    if value.ndim == 1 and value.numel() == len(state) * horizon:
       result[f"metric_{key}"] = value.reshape(len(state), horizon).mean()
+    elif value.ndim == 1:
+      result[f"metric_{key}"] = value.mean()
   for key, value in failure_metrics.items():
     if value.ndim == 1:
       result[f"metric_{key}"] = value.reshape(len(state), horizon).float().mean()
