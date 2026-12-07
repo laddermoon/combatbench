@@ -43,7 +43,9 @@ def imagine_cpose(
   with torch.no_grad():
     dense_goals = goal_fn(windows, actor.default_q)
     cpose_goals = actor.cpose_from_reference(windows)
-  first_action = history[:, -1, -actor.default_q.numel() :]
+  # CombatBench proprio keeps actions at [67:96]; base_height and optional
+  # reference extras trail them. Do not use the upstream positional slice.
+  first_action = history[:, -1, 96 - actor.default_q.numel() : 96]
   actions, states = [], [state]
   for t in range(horizon):
     step_args = (
