@@ -30,11 +30,12 @@ def main() -> None:
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
 
-  from scripts.eval_cpose import load_actor as load_cpose_actor
+  from scripts.eval_cpose import load_actor as load_cpose_actor, make_policy
 
   def load_actor(checkpoint, manifest, device, clips=()):
     actor, saved = load_cpose_actor(Path(checkpoint), device)
-    return actor, saved, clips
+    mode = os.environ.get("SM_CPOSE_EVAL_MODE", "cpose")
+    return make_policy(actor, mode), saved, clips
 
   module.load_actor = load_actor
   # The warm-start was produced before the sm_port contact-memory override.
