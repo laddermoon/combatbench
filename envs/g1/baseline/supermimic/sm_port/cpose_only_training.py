@@ -68,6 +68,12 @@ class CPoseOnlyOnlineTrainer(CPoseOnlineTrainer):
         # CPose inputs use fixed dataset z-score; only proprio history uses
         # RunningNorm. No dense goal/reference features are computed here.
         self.actor.obs_norm.update(inputs["history"][:, -1])
+      if self.config.critic_input_normalization:
+        cpose_goal = self.actor.cpose_from_reference(inputs["future_reference"])
+        critic_features = self.critic.features(
+          self.env.read_state(), cpose_goal, self.env.context
+        )
+        self.critic.update_normalization(critic_features)
       action = self.actor(inputs["history"], inputs["future_reference"])
       noise = torch.randn(action.shape, device=self.device, generator=self.noise_rng)
       _, reward, terminated, truncated, extras = self.env.step(
