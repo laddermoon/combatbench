@@ -96,7 +96,7 @@ def main() -> None:
   import src.tasks.supermimic.models.kinematics as sm_kinematics
   from src.tasks.supermimic.config.task_cfg import FoundationConfig
   from src.tasks.supermimic.env import SuperMimicEnv
-  from src.tasks.supermimic.rl.evaluation import evaluate
+  from src.tasks.supermimic.rl.evaluation import evaluate, evaluation_env_count
   from src.tasks.supermimic.models.kinematics import robot_metadata as base_robot_metadata, validate_robot_metadata
 
   apply_patches(proprio97=True, env="cb")
@@ -108,7 +108,7 @@ def main() -> None:
 
   # The evaluation pool is capped by clip count. One environment instance is
   # reused across modes; evaluate() always resets deterministic full-clip rows.
-  num_envs = min(args.max_envs, len(saved.get("clips", [])) or args.max_envs)
+  num_envs = evaluation_env_count(args.manifest, (), args.max_envs)
   env = SuperMimicEnv(
     FoundationConfig(
       robot="g1_29dof",
