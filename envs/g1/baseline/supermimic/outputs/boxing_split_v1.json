@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "forced_A": [
+    "kangning-015",
+    "kangning-018",
+    "kangning-019",
+    "kangning-021"
+  ],
+  "groups": {
+    "A": [
+      "kangning-003",
+      "kangning-008",
+      "kangning-010",
+      "kangning-012",
+      "kangning-014",
+      "kangning-015",
+      "kangning-018",
+      "kangning-019",
+      "kangning-021",
+      "kangning-022",
+      "kangning-023",
+      "kangning-025",
+      "kangning-027",
+      "kangning-028",
+      "kangning-033",
+      "kangning-034",
+      "kangning-035",
+      "kangning-037",
+      "kangning-038",
+      "kangning-041",
+      "kangning-045"
+    ],
+    "B": [
+      "kangning-001",
+      "kangning-005",
+      "kangning-007",
+      "kangning-017",
+      "kangning-026",
+      "kangning-030",
+      "kangning-031",
+      "kangning-039",
+      "kangning-040",
+      "kangning-043",
+      "kangning-044"
+    ],
+    "test": [
+      "kangning-002",
+      "kangning-004",
+      "kangning-006",
+      "kangning-011",
+      "kangning-013",
+      "kangning-016",
+      "kangning-029",
+      "kangning-032",
+      "kangning-036",
+      "kangning-042",
+      "kangning-046"
+    ]
+  }
+}

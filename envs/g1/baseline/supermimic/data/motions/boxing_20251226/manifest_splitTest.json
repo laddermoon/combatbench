@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "fps": 50,
+  "quaternion_order": "wxyz",
+  "clips": [
+    {
+      "file": "kangning-002.npz",
+      "frames": 659
+    },
+    {
+      "file": "kangning-002_mirror.npz",
+      "frames": 659
+    },
+    {
+      "file": "kangning-004.npz",
+      "frames": 757
+    },
+    {
+      "file": "kangning-004_mirror.npz",
+      "frames": 757
+    },
+    {
+      "file": "kangning-006.npz",
+      "frames": 829
+    },
+    {
+      "file": "kangning-006_mirror.npz",
+      "frames": 829
+    },
+    {
+      "file": "kangning-011.npz",
+      "frames": 815
+    },
+    {
+      "file": "kangning-011_mirror.npz",
+      "frames": 815
+    },
+    {
+      "file": "kangning-013.npz",
+      "frames": 817
+    },
+    {
+      "file": "kangning-013_mirror.npz",
+      "frames": 817
+    },
+    {
+      "file": "kangning-016.npz",
+      "frames": 1062
+    },
+    {
+      "file": "kangning-016_mirror.npz",
+      "frames": 1062
+    },
+    {
+      "file": "kangning-029.npz",
+      "frames": 744
+    },
+    {
+      "file": "kangning-029_mirror.npz",
+      "frames": 744
+    },
+    {
+      "file": "kangning-032.npz",
+      "frames": 760
+    },
+    {
+      "file": "kangning-032_mirror.npz",
+      "frames": 760
+    },
+    {
+      "file": "kangning-036.npz",
+      "frames": 1234
+    },
+    {
+      "file": "kangning-036_mirror.npz",
+      "frames": 1234
+    },
+    {
+      "file": "kangning-042.npz",
+      "frames": 1517
+    },
+    {
+      "file": "kangning-042_mirror.npz",
+      "frames": 1517
+    },
+    {
+      "file": "kangning-046.npz",
+      "frames": 1500
+    },
+    {
+      "file": "kangning-046_mirror.npz",
+      "frames": 1500
+    }
+  ]
+}

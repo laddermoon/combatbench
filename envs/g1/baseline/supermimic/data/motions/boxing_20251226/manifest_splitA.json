@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "fps": 50,
+  "quaternion_order": "wxyz",
+  "clips": [
+    {
+      "file": "kangning-003.npz",
+      "frames": 552
+    },
+    {
+      "file": "kangning-003_mirror.npz",
+      "frames": 552
+    },
+    {
+      "file": "kangning-008.npz",
+      "frames": 1544
+    },
+    {
+      "file": "kangning-008_mirror.npz",
+      "frames": 1544
+    },
+    {
+      "file": "kangning-010.npz",
+      "frames": 900
+    },
+    {
+      "file": "kangning-010_mirror.npz",
+      "frames": 900
+    },
+    {
+      "file": "kangning-012.npz",
+      "frames": 1480
+    },
+    {
+      "file": "kangning-012_mirror.npz",
+      "frames": 1480
+    },
+    {
+      "file": "kangning-014.npz",
+      "frames": 862
+    },
+    {
+      "file": "kangning-014_mirror.npz",
+      "frames": 862
+    },
+    {
+      "file": "kangning-015.npz",
+      "frames": 970
+    },
+    {
+      "file": "kangning-015_mirror.npz",
+      "frames": 970
+    },
+    {
+      "file": "kangning-018.npz",
+      "frames": 605
+    },
+    {
+      "file": "kangning-018_mirror.npz",
+      "frames": 605
+    },
+    {
+      "file": "kangning-019.npz",
+      "frames": 554
+    },
+    {
+      "file": "kangning-019_mirror.npz",
+      "frames": 554
+    },
+    {
+      "file": "kangning-021.npz",
+      "frames": 597
+    },
+    {
+      "file": "kangning-021_mirror.npz",
+      "frames": 597
+    },
+    {
+      "file": "kangning-022.npz",
+      "frames": 1294
+    },
+    {
+      "file": "kangning-022_mirror.npz",
+      "frames": 1294
+    },
+    {
+      "file": "kangning-023.npz",
+      "frames": 1034
+    },
+    {
+      "file": "kangning-023_mirror.npz",
+      "frames": 1034
+    },
+    {
+      "file": "kangning-025.npz",
+      "frames": 1329
+    },
+    {
+      "file": "kangning-025_mirror.npz",
+      "frames": 1329
+    },
+    {
+      "file": "kangning-027.npz",
+      "frames": 1457
+    },
+    {
+      "file": "kangning-027_mirror.npz",
+      "frames": 1457
+    },
+    {
+      "file": "kangning-028.npz",
+      "frames": 1124
+    },
+    {
+      "file": "kangning-028_mirror.npz",
+      "frames": 1124
+    },
+    {
+      "file": "kangning-033.npz",
+      "frames": 692
+    },
+    {
+      "file": "kangning-033_mirror.npz",
+      "frames": 692
+    },
+    {
+      "file": "kangning-034.npz",
+      "frames": 742
+    },
+    {
+      "file": "kangning-034_mirror.npz",
+      "frames": 742
+    },
+    {
+      "file": "kangning-035.npz",
+      "frames": 1345
+    },
+    {
+      "file": "kangning-035_mirror.npz",
+      "frames": 1345
+    },
+    {
+      "file": "kangning-037.npz",
+      "frames": 1417
+    },
+    {
+      "file": "kangning-037_mirror.npz",
+      "frames": 1417
+    },
+    {
+      "file": "kangning-038.npz",
+      "frames": 795
+    },
+    {
+      "file": "kangning-038_mirror.npz",
+      "frames": 795
+    },
+    {
+      "file": "kangning-041.npz",
+      "frames": 1275
+    },
+    {
+      "file": "kangning-041_mirror.npz",
+      "frames": 1275
+    },
+    {
+      "file": "kangning-045.npz",
+      "frames": 1475
+    },
+    {
+      "file": "kangning-045_mirror.npz",
+      "frames": 1475
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "fps": 50,
+  "quaternion_order": "wxyz",
+  "clips": [
+    {
+      "file": "kangning-015.npz",
+      "frames": 970
+    },
+    {
+      "file": "kangning-015_mirror.npz",
+      "frames": 970
+    },
+    {
+      "file": "kangning-018.npz",
+      "frames": 605
+    },
+    {
+      "file": "kangning-018_mirror.npz",
+      "frames": 605
+    },
+    {
+      "file": "kangning-019.npz",
+      "frames": 554
+    },
+    {
+      "file": "kangning-019_mirror.npz",
+      "frames": 554
+    },
+    {
+      "file": "kangning-021.npz",
+      "frames": 597
+    },
+    {
+      "file": "kangning-021_mirror.npz",
+      "frames": 597
+    }
+  ]
+}
