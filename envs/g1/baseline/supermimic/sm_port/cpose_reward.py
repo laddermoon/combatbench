@@ -177,3 +177,28 @@ def cpose_physical_termination(
     "tilt_failure": tilt > threshold,
     "physical_tilt": tilt,
   }
+
+
+def cpose_failure_terms(
+  state: Tensor,
+  reference: dict[str, Tensor] | None = None,
+  *,
+  min_height: float = 0.35,
+  tilt_degrees: float = 70.0,
+) -> dict[str, Tensor]:
+  """Hard reference-free failure flags compatible with SuperMimicEnv.
+
+  ``reference`` is accepted only for signature compatibility and deliberately
+  unused.
+  """
+  del reference
+  gravity_z = quat_inverse_apply(state[..., 3:7], state.new_tensor([0.0, 0.0, -1.0]))[..., 2]
+  tilt = 1 + gravity_z
+  threshold = 1 - math.cos(math.radians(tilt_degrees))
+  height_error = (min_height - state[..., 2]).clamp_min(0)
+  return {
+    "height_error": height_error,
+    "tilt_error": tilt,
+    "height_failure": state[..., 2] < min_height,
+    "tilt_failure": tilt > threshold,
+  }

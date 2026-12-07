@@ -41,10 +41,18 @@ def main() -> None:
   @classmethod
   def cpose_training_config(cls, **kwargs):
     kwargs.setdefault("sampling", "uniform")
-    kwargs.setdefault("terminate_on_failure", False)
+    kwargs.setdefault("terminate_on_failure", True)
     return original_training(**kwargs)
 
   FoundationConfig.training = cpose_training_config
+
+  # Collection uses reference-free physical fall termination. Dense tracking
+  # reward may still be logged diagnostically by the env, but it does not drive
+  # resets, sampling, actor rewards, critic targets, or termination labels.
+  import src.tasks.supermimic.env as sm_env
+  from sm_port.cpose_reward import cpose_failure_terms
+
+  sm_env.failure_terms = cpose_failure_terms
 
   from sm_port.cpose_only_training import CPoseOnlyOnlineTrainer
 
