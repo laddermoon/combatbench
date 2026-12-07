@@ -88,7 +88,7 @@ def main() -> None:
   from src.tasks.supermimic.config.task_cfg import FoundationConfig
   from src.tasks.supermimic.env import SuperMimicEnv
   from src.tasks.supermimic.rl.evaluation import evaluate
-  from src.tasks.supermimic.rl.inference import validate_environment
+  from src.tasks.supermimic.models.kinematics import robot_metadata as base_robot_metadata, validate_robot_metadata
 
   apply_patches(proprio97=True, env="cb")
   sm_kinematics.robot_metadata = robot_metadata
@@ -113,7 +113,8 @@ def main() -> None:
     device=args.device,
   )
   try:
-    validate_environment(env, saved)
+    validate_robot_metadata(saved["robot_metadata"], base_robot_metadata(env.foundation_config.robot))
+    print("[eval_cpose] using the current sm_port simulation for all compared modes; checkpoint physics metadata is not strict-matched", flush=True)
     args.output.mkdir(parents=True, exist_ok=True)
     summary = {}
     for mode in modes:

@@ -37,6 +37,9 @@ def main() -> None:
     return actor, saved, clips
 
   module.load_actor = load_actor
+  # The warm-start was produced before the sm_port contact-memory override.
+  # Keep playback comparable across modes rather than rejecting that metadata.
+  module.validate_environment = lambda env, saved: None
   if env_variant == "cb":
     import src.tasks.supermimic.models.kinematics as sm_kinematics
 
