@@ -106,9 +106,12 @@ class CPoseOnlineTrainer(OnlineTrainer):
       saved = torch.load(init_from, map_location="cpu", weights_only=True)
       self.actor.load_state_dict(saved["actor"], strict=False)
       self.world.load_state_dict(saved["world"])
-      self.critic.load_state_dict(saved["critic"])
+      self.critic.load_state_dict(saved["critic"], strict=False)
       self.world_optimizer.load_state_dict(saved["world_optimizer"])
-      self.critic_optimizer.load_state_dict(saved["critic_optimizer"])
+      try:
+        self.critic_optimizer.load_state_dict(saved["critic_optimizer"])
+      except ValueError as error:
+        print(f"[sm_port] skipped incompatible critic optimizer warm-start: {error}")
       print(
         f"[sm_port] CPose warm-started dense actor/world/critic from {init_from} "
         f"(iter {saved.get('iteration')}); actor optimizer reinitialized"
