@@ -45,6 +45,15 @@ def make_policy(actor, mode: str):
     return dense_policy
   if mode == "cpose":
     return actor
+  if mode == "masked_cpose":
+    def masked_policy(history, reference):
+      # Strict CPose-only deployment probe: remove the six exact
+      # reference-anchor channels appended after the 97-dim proprio spec.
+      if history.shape[-1] > 97:
+        history = history.clone()
+        history[..., 97:] = 0
+      return actor(history, reference)
+    return masked_policy
   if mode == "zero":
     def zero_cpose_policy(history, reference):
       cpose = actor.cpose_from_reference(reference)
