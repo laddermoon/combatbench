@@ -191,7 +191,6 @@ def apply_imagination_fix() -> None:
       return _orig_update(self)
 
     def _wrapped_train_iter(self):
-      print("    [train_iteration probe]", flush=True)
       return _orig_train_iter(self)
 
     sm_training.OnlineTrainer.update_policy = _wrapped_update
