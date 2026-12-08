@@ -131,3 +131,30 @@ PPO 完全可行。原担心的是 CPU 观测构造，向量化后已消除。
 4. smoke：10 updates 验证 HP reward 非零 + 不自残式退化
 5. 评测对比 Plan A 版本 → 导出 ONNX（注意导出时拼回 1097 输入接口）
    → 替换 submission/assets/upper.onnx 即成新提交
+
+
+## M2/M3 完成记录（2025 实现）
+
+### 已实现
+- `planb/actor.py` / 后弃用：初版手写重建与 ONNX 差 1.9，定位出缺失 **ActorNormalizer**（观测归一化烘焙在导出 ONNX 内）。
+- **最终方案：直接复用原版训练类库**（mjlab venv 可 import holoboxing.training）：
+  - `actor_from_state` + `SphericalActorCritic` 加载 model_640.pt，`load_state_dict(strict=True)` 全键匹配
+  - `ActorNormalizer` 加载 `normalizers/actor_ego.*` 统计（count 2,067,252，已冻结）
+  - 归一化语义：history10×108 用 self 统计逐维归一化 clamp±10 + task 后 15 维 + 2 zeros → 1097
+  - **对拍验证：torch 链 vs upper.onnx 最大误差 2.4e-6**（5 组随机输入）
+- `planb/train.py`：完整 PPO 循环。rollout：recon.step → normalize → actor_mean → Normal(mean, std_ego.exp()) 采样 → execute=decoder(raw) → target225 → 向量化下位链 → env.step。GAE + 5 epochs × 4 minibatches 标准 PPO 更新。critic 全新（mjlab critic obs 339 维）。
+- **M2 行为验证通过**：确定性初始策略 200 步 rollout，双方 rootz 0.69-0.79m 全程站立动态拳击，step 80 出现有效命中 reward。
+
+### 关键架构事实（训练语义）
+- PPO 动作空间 = 32 维 latent；`execute(role, raw_action)` = decoder(raw) → 225 target pose
+- `LatentMeanActor.forward` 只返回 latent（PPO 用）；导出时 reconstructed SphericalActor 带 decoder
+- std = std_role.exp()，physical_scale 全 1 无影响
+- **exploration_rho=0.9**：原训练用时序相关条件探索（mode 0/1/2 状态机，conditional_distribution）。
+  **偏差账：Plan B v1 用独立高斯噪声，未复刻时序相关探索机**。若学习不稳定需回补。
+- 归一化后的 obs 才是 PPO 存储/训练输入（runner 在存储前归一化）
+
+### 训练运行参数（v1）
+- 128 envs × 24 steps × 300 updates，lr 1e-5，γ0.99 λ0.95 clip0.2 ent0.005 vf1.0
+- 对手：冻结初始策略（确定性 mean，无噪声）—— v1 简化，无对手池
+- 实测 ~4s/update → 300 updates ≈ 20min
+- 奖励：mjlab zero_sum_damage_a（HP 零和）
