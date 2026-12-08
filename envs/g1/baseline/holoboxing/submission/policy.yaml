@@ -1,0 +1,6 @@
+version: 1
+cls: "file:${DIR}/policy.py:HoloBoxingMigratedPolicy"
+config:
+  upper_model: "${DIR}/assets/upper.onnx"
+  lower_model: "${DIR}/assets/lower.onnx"
+  robot_xml: "${DIR}/assets/g1.xml"

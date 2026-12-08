@@ -1,0 +1,4 @@
+# large binary assets stay on disk but out of git (see PRODUCTION.md §5.5)
+lower.onnx
+upper.onnx
+meshes/

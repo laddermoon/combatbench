@@ -32,3 +32,16 @@
 
 - 对 ScriptedPunchPolicy / RoboStriker 迁移版跑对抗局测攻守
 - 若进攻/距离感不足：方案 B（mjlab 内 PPO 微调，复用本适配器）
+
+## 提交包装验收（2026-12-08，submission/）
+
+| 验收项 | 结果 |
+|---|---|
+| 接口形状/dtype（B=1/7） | PASS |
+| 确定性（两实例逐位一致） | PASS |
+| 行隔离（solo vs 嵌入 batch） | PASS |
+| zip 尺寸 ≤256MB | **FAIL：1.67GB（lower.onnx 1.6GB）——合同反馈** |
+| 平台 G1RoundRunner 自博弈实战 | PASS：1500 步打满，HP 99.70:99.41，hit 426:482 |
+
+视频：`runs/submission_selfmatch/round.mp4`。
+生产过程全文档：`PRODUCTION.md`。
