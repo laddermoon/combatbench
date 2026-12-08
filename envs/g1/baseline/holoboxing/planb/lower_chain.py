@@ -151,6 +151,7 @@ class VectorizedLowerChain:
         self.m2a_t = self.m2a.to(device)
         self.cache = torch.zeros((num_envs, 2, 1, 32, 4, 64), dtype=torch.float32)
         self.step_index = torch.zeros(num_envs, dtype=torch.long)
+        self._pool = None
         self.last_action = torch.zeros((num_envs, 29), dtype=torch.float32)
 
     def reset(self, mask):
@@ -254,14 +255,16 @@ class VectorizedLowerChain:
         )
         lower_obs = pack_link_actor_observation(proprio, command, include_error_terms=True)
 
-        # serial per-row ONNX inference
+        # threaded per-row ONNX inference (onnxruntime sessions are
+        # thread-safe and release the GIL during CUDA execution)
         obs_np = lower_obs.detach().cpu().numpy().astype(np.float32)
         cache_np = self.cache.numpy()
         step_np = self.step_index.numpy()
         actions = np.empty((B, 29), dtype=np.float32)
         newcache = np.empty_like(cache_np)
-        for i in range(B):
-            out = self.session.run(
+
+        def infer_row(i):
+            return i, self.session.run(
                 ["actions", "present_key_values"],
                 {
                     "obs": obs_np[i:i + 1],
@@ -269,6 +272,11 @@ class VectorizedLowerChain:
                     "step_idx": step_np[i:i + 1].astype(np.int64),
                 },
             )
+
+        if self._pool is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self._pool = ThreadPoolExecutor(8)
+        for i, out in self._pool.map(infer_row, range(B)):
             actions[i] = out[0].reshape(29)
             newcache[i] = out[1][0]
         self.cache = torch.from_numpy(newcache)

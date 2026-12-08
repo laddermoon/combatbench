@@ -150,6 +150,8 @@ def main():
     ap.add_argument("--out", default="runs/planb_v1")
     ap.add_argument("--lr", type=float, default=1e-5)
     ap.add_argument("--save-every", type=int, default=25)
+    ap.add_argument("--opp-refresh", type=int, default=100,
+                    help="refresh frozen opponent from current ego every N updates (0=never)")
     args = ap.parse_args()
 
     dev = args.device
@@ -282,6 +284,11 @@ def main():
                 torch.nn.utils.clip_grad_norm_(trainable, 1.0)
                 opt.step()
                 pl, vl, ent = pg_loss.item(), v_loss.item(), entropy.item()
+
+        if args.opp_refresh and update > 0 and update % args.opp_refresh == 0:
+            sac.taskpolicy_opponent.latent_policy.load_state_dict(
+                sac.taskpolicy_ego.latent_policy.state_dict())
+            print(f"update {update}: opponent refreshed from ego", flush=True)
 
         line = (f"update {update}: reward {rewards.mean().item():.4f} ret {returns.mean().item():.3f} "
                 f"pg {pl:.4f} vf {vl:.4f} ent {ent:.2f} wall {time.time() - t0:.1f}s")
