@@ -167,6 +167,8 @@ class RowChain:
         self.shared = shared
         self.reset()
 
+    _probe = None
+
     def reset(self):
         self.yaw = 0.0
         self.pos_xy = np.zeros(2)
@@ -225,6 +227,8 @@ class RowChain:
         remaining = torch.tensor([[max(0.0, float(obs[151])) * 30.0]])
         hp_diff = torch.tensor([[(float(obs[149]) - float(obs[150])) * 10.0]])
         upper_obs = torch.cat((state["history"], other, remaining, hp_diff), -1).numpy().astype(np.float32)
+        if self._probe is not None:
+            self._probe("upper_obs", upper_obs.copy())
 
         output = s.upper.run(["target_pose"], {"obs": upper_obs})[0]
         output, _stats = hb_sanitize.sanitize_target_pose(output)
