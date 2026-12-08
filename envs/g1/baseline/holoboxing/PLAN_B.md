@@ -86,3 +86,48 @@ mjlab env.step (GPU, num_envs 并行)
 上位 actor checkpoint：`runs/paper/boxing-rl-long/model_640.pt`，
 架构 1097→[256,128]→225（config.json 同目录）。PPO 实现可参考
 holoboxing 训练代码（`holoboxing/training/`）。
+
+## 调研补充 2（2026-12-08 晚，M1 完成后）
+
+### M1 已验证通过 ✅
+`scripts/validate_m1.py`：向量化重建 vs 部署逐行链，120 帧 live 数据
+**max abs diff 1.7e-6**。两个关键修复：
+1. entity-local vs scene-global 索引：`find_bodies` 返回 entity 局部索引
+   （用于 body_link_pose_w），但 `raw.cvel/subtree_com` 是全局 scene 数组，
+   需 `robot.indexing.body_ids[local]` 映射
+2. IMU site 偏移：`imu_in_pelvis` site pos="0.04525 0 -0.08339"（距 pelvis
+   原点 ~9.5cm），velocimeter 测的是 site 速度非根速度。部署链把它当根速度
+   用，误差均匀传播到所有关键点线速度。向量化版必须用修正项精确复制：
+   `v_root_err = lin_vel_w_est - rel_rot @ root_lin_vel_true`，
+   `kp_vel += v_root_err`（adapter.py 已实现）
+
+### 下位吞吐远超预期 ✅
+实测 lower ONNX batch-1 串行推理 **0.39ms/row**（4090）。
+128envs × 24steps × 0.39ms ≈ **1.2s/update**（下位成本）——无需多流并行，
+PPO 完全可行。原担心的是 CPU 观测构造，向量化后已消除。
+
+### 上位架构（model_640.pt 逆向）
+- `SphericalActor`（holoboxing/training/spherical_actor.py）：
+  `latent_policy = mlp(1095→32, hidden=[256,128])` + unit_vector 归一化
+  + **frozen MotionDecoder**（带 reference_mean/reference_scale buffer）→ 225
+- **关键：latent 只用 obs 前 1095 维**（history1080 + opponent15），
+  剩余时间/分差输入被丢弃——hp_diff 标定系数实际无关紧要
+- checkpoint 结构：`ckpt['policy']` 含 `taskpolicy_ego.*`/`taskpolicy_opponent.*`
+  权重 + `std_ego/std_opponent` + critic_ego；`ckpt['policy_spec']` 有构造 spec；
+  `ckpt['opponent_pool']` selfplay 快照池状态
+- 构造路径：用 holoboxing 训练代码原样实例化（load_prior 拿 decoder +
+  spec），再 load_state_dict——**不要自己重写网络**
+- PPO 超参全在 `runs/paper/boxing-rl-long/config.json`
+
+### M2/M3 待做清单（接手提示）
+1. 向量化的链路剩余件：reference decode torch 移植（to_targets 逻辑，
+   rotation_from_xz）、14 连杆 local 姿态内部系变换（同 M1 刚体恒等式，
+   扩展到 14 连杆）、下位 obs1378 batch 构造（build_link_observation 本身
+   batch-native）、KV cache per-env 管理、动作逆变换 batch 化
+2. rollout loop：mjlab num_envs=64/128 + 上两条链（A/B 两侧复用同一 actor，
+   或 frozen 对手池）→ transitions buffer
+3. PPO：参考 holoboxing/training 的 rsl_rl 变体或写标准实现，
+   注意 std_ego 是 exploration noise 参数（init_noise_std 0.2, exploration_rho 0.9）
+4. smoke：10 updates 验证 HP reward 非零 + 不自残式退化
+5. 评测对比 Plan A 版本 → 导出 ONNX（注意导出时拼回 1097 输入接口）
+   → 替换 submission/assets/upper.onnx 即成新提交
