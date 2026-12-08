@@ -158,3 +158,28 @@ PPO 完全可行。原担心的是 CPU 观测构造，向量化后已消除。
 - 对手：冻结初始策略（确定性 mean，无噪声）—— v1 简化，无对手池
 - 实测 ~4s/update → 300 updates ≈ 20min
 - 奖励：mjlab zero_sum_damage_a（HP 零和）
+
+
+## M4 首训结果（v1, 300 updates）
+
+### 训练曲线
+- 128 envs × 24 steps × 300 updates，4s/update，总计 ~20min（符合吞吐预算）
+- mean return: -0.024 (u0-29) → +0.035 → +0.049 (u90-119) → 结尾 ~0.097
+- update ~223 出现 reward 尖峰 0.0078（10-20×基线）+ vf_loss 0.51 —— 学会打高伤害命中后奖励分布突变
+
+### 部署等价评估（finetuned robot_a vs frozen original robot_b, 30s round）
+| 指标 | 基线镜像局(u640 vs u640) | finetuned u300 vs frozen |
+|---|---|---|
+| winner | robot_b (镜像噪声) | **robot_a (finetuned)** |
+| HP | 99.30 : 99.46 | **99.71 : 98.39** |
+| damage dealt/taken | 0.54/0.70 | **1.61 / 0.29 (5.5:1)** |
+| hits taken | 529/519 | 339/379 |
+| reward_sum a-centric | -0.16 | **+1.32** |
+
+解读：微调后策略伤害输出 3× 于基线（1.61 vs 0.54），受伤减半（0.29 vs 0.70）。
+视频确认是正常近身拳击行为，非 exploit。PPO 在 mjlab HP 规则下的适配有效。
+
+### 注意事项
+- 对手是冻结初始策略——存在对固定对手过拟合的可能；真selfplay/对手池未实现（v1 简化）
+- exploration_rho 0.9 时序探索未复刻（独立高斯替代）
+- 单 seed 单局评估，未做统计显著性
