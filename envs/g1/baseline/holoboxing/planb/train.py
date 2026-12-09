@@ -151,7 +151,12 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-5)
     ap.add_argument("--save-every", type=int, default=25)
     ap.add_argument("--opp-refresh", type=int, default=100,
-                    help="refresh frozen opponent from current ego every N updates (0=never)")
+                    help="snapshot ego into opponent pool every N updates (0=never)")
+    ap.add_argument("--resume", default=None,
+                    help="resume ego+critic from a planb checkpoint")
+    ap.add_argument("--entropy-coef", type=float, default=0.005)
+    ap.add_argument("--pool-size", type=int, default=4,
+                    help="max lagged ego snapshots in opponent pool (original always included)")
     args = ap.parse_args()
 
     dev = args.device
@@ -171,6 +176,12 @@ def main():
         torch.nn.Linear(256, 128), torch.nn.ELU(),
         torch.nn.Linear(128, 1),
     ).to(dev)
+    if args.resume:
+        res = torch.load(args.resume, map_location="cpu", weights_only=False)
+        sac.load_state_dict(res["policy"], strict=True)
+        critic.load_state_dict(res["critic_mjlab"])
+        print(f"resumed ego+critic from {args.resume} (update {res.get('update')})", flush=True)
+
     trainable = list(sac.taskpolicy_ego.latent_policy.parameters()) + [sac.std_ego] + list(critic.parameters())
     opt = torch.optim.Adam(trainable, lr=args.lr)
     # freeze everything else
@@ -187,9 +198,15 @@ def main():
     chain_a = ChainState(B, dev, lower_session)
     chain_b = ChainState(B, dev, lower_session)
 
+    # opponent pool: index 0 is ALWAYS the original initial policy (contact pressure);
+    # lagged ego snapshots appended every opp-refresh updates.
+    import copy
+    opp_pool = [copy.deepcopy(sac.taskpolicy_opponent.latent_policy.state_dict())]
+    opp_current = 0
+
     gamma, lam, clip = 0.99, 0.95, 0.2
     epochs, minibatches = 5, 4
-    entropy_coef, vf_coef = 0.005, 1.0
+    entropy_coef, vf_coef = args.entropy_coef, 1.0
 
     log_path = out / "train.log"
     t_start = time.time()
@@ -286,11 +303,17 @@ def main():
                 pl, vl, ent = pg_loss.item(), v_loss.item(), entropy.item()
 
         if args.opp_refresh and update > 0 and update % args.opp_refresh == 0:
-            sac.taskpolicy_opponent.latent_policy.load_state_dict(
-                sac.taskpolicy_ego.latent_policy.state_dict())
-            print(f"update {update}: opponent refreshed from ego", flush=True)
+            snap = copy.deepcopy(sac.taskpolicy_ego.latent_policy.state_dict())
+            opp_pool.append(snap)
+            if len(opp_pool) > 1 + args.pool_size:
+                opp_pool.pop(1)  # drop oldest lagged snapshot, keep original at 0
+            print(f"update {update}: ego snapshot added to pool (size {len(opp_pool)})", flush=True)
 
-        line = (f"update {update}: reward {rewards.mean().item():.4f} ret {returns.mean().item():.3f} "
+        # sample this update's opponent uniformly from pool
+        opp_current = int(torch.randint(len(opp_pool), (1,)).item())
+        sac.taskpolicy_opponent.latent_policy.load_state_dict(opp_pool[opp_current])
+
+        line = (f"update {update} [opp{opp_current}]: reward {rewards.mean().item():.4f} ret {returns.mean().item():.3f} "
                 f"pg {pl:.4f} vf {vl:.4f} ent {ent:.2f} wall {time.time() - t0:.1f}s")
         print(line, flush=True)
         with open(log_path, "a") as f:
@@ -305,6 +328,7 @@ def main():
                 "config": saved["config"],
                 "policy_spec": saved["policy_spec"],
                 "format": saved["format"],
+                "opp_pool_size": len(opp_pool),
             }, out / f"model_{update + 1}.pt")
 
     print(f"done in {time.time() - t_start:.0f}s, checkpoints in {out}", flush=True)
