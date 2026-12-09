@@ -59,8 +59,9 @@ def hand_speed(d):
         np.linalg.norm(np.diff(pos[:, RW], axis=0), axis=-1)) * FPS
     return np.concatenate([v, v[-1:]])
 
-def segment_window(d, cat):
-    """峰值中心原子切分:局部最大值->向两侧谷扩展。返回 [(f0,f1,peak)]。"""
+def segment_window(d, cat, guard_jp):
+    """站姿回归切割:速度峰值定位动作,guard 距离最小值定边界。
+    段=相邻最小值之间,含完整动作+收势回防。"""
     hv = hand_speed(d)
     T = len(hv)
     pos = d['body_pos_w']
@@ -69,13 +70,15 @@ def segment_window(d, cat):
     is_punch = cat.split('_')[0] in ('lead', 'rear')
     sig = hv if is_punch else np.maximum(hv, tv * 1.5)
 
-    # 特殊类别:整窗为一段
     if cat in ('idle', 'step_forward', 'step_back', 'step_left', 'turn'):
         return [(0, T - 1, float(sig.max()))]
 
-    # 峰值检测:阈值+最小间距
+    # guard 距离曲线
+    gd = np.linalg.norm(d['joint_pos'] - guard_jp[None, :], axis=1)
+
+    # 速度峰值检测
     th = 0.9 if is_punch else 0.6
-    min_sep = 15
+    min_sep = 20
     peaks = []
     for t in range(2, T - 2):
         if sig[t] > th and sig[t] == max(sig[max(0,t-4):t+5]):
@@ -83,22 +86,36 @@ def segment_window(d, cat):
                 peaks.append(t)
             elif sig[t] > sig[peaks[-1]]:
                 peaks[-1] = t
-    # 每个峰值向两侧扩展到谷(sig < 0.45 或半宽 20 帧)
+    if not peaks:
+        return []
+    # 切点:相邻峰之间 guard 距离的最小值位置
+    cuts = [0]
+    for i in range(len(peaks) - 1):
+        a, b = peaks[i], peaks[i+1]
+        lo = a + (b - a) // 4   # 峰后 1/4 处开始找(避开动作本身)
+        hi = b - (b - a) // 4
+        if hi <= lo: lo, hi = a, b
+        cuts.append(int(lo + np.argmin(gd[lo:hi])))
+    cuts.append(T - 1)
+    # 段:每段恰好包含一个峰
     segs = []
     for i, pk in enumerate(peaks):
-        lo, hi = pk, pk
-        while lo > 0 and sig[lo] > 0.45 and pk - lo < 25: lo -= 1
-        while hi < T - 1 and sig[hi] > 0.45 and hi - pk < 30: hi += 1
-        # 相邻峰之间中点为界
-        if i + 1 < len(peaks):
-            hi = min(hi, (pk + peaks[i+1]) // 2)
-        if i > 0:
-            lo = max(lo, (peaks[i-1] + pk) // 2)
-        segs.append((lo, hi, float(sig[pk])))
-    return segs
+        # 找 pk 所属的 cut 区间
+        s0 = max(c for c in cuts if c <= pk)
+        s1 = min(c for c in cuts if c > pk)
+        segs.append((s0, s1, float(sig[pk])))
+    # 去重合并
+    uniq = []
+    for s in segs:
+        if not uniq or (s[0], s[1]) != (uniq[-1][0], uniq[-1][1]):
+            uniq.append(s)
+    return uniq
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    # guard 参考姿态:idle 窗均值
+    d_idle = np.load(SRC / 'kangning-001.npz')
+    guard_jp = d_idle['joint_pos'][int(2*FPS):int(4*FPS)].mean(0)
     lib = []  # {cat, clip, mirror, f0, f1, nframes, peak}
     for cat, wins in WINDOWS.items():
         for clip, t0, t1 in wins:
@@ -109,7 +126,7 @@ def main():
                 d = np.load(f)
                 f0, f1 = int(t0 * FPS), int(t1 * FPS)
                 sub = {k: d[k][f0:f1] if d[k].ndim > 0 and d[k].shape[0] == d['joint_pos'].shape[0] else d[k] for k in d.files}
-                segs = segment_window(sub, cat)
+                segs = segment_window(sub, cat, guard_jp)
                 for s0, s1, pk in segs:
                     nf = s1 - s0
                     if nf >= 12:

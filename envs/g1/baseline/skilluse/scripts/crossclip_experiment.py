@@ -160,8 +160,9 @@ def main():
         jp_d = float((ref_tgt['joint_pos'] - ref_cur['joint_pos']).norm(dim=-1)[0])
         jv_d = float((ref_tgt['joint_vel'] - ref_cur['joint_vel']).norm(dim=-1)[0])
         # 执行跳转 + 重锚定
-        robot_xy = env.robot.data.root_pos_w[e:e+1, :2]
-        robot_yaw = yaw_of_quat_torch(env.robot.data.root_quat_w[e:e+1])
+        _st = env.read_state()
+        robot_xy = _st[e:e+1, :2]
+        robot_yaw = yaw_of_quat_torch(_st[e:e+1, 3:7])
         anchored.anchor_at_jump(
           torch.as_tensor([e], device=args.device),
           torch.as_tensor([target_motion], device=args.device),

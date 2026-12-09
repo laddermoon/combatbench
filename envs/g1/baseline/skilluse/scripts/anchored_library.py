@@ -96,7 +96,7 @@ class AnchoredLibrary:
         # positions: [B, ..., 3]
         pos = ref['body_pos_w']
         y = self._bcast(yaw, pos[..., 0])
-        o = self._bcast(off, pos[..., :2])
+        o = off.view(-1, *([1] * (pos.dim() - 2)), 2)
         xy = rot_z(pos[..., :2], y) + o
         out['body_pos_w'] = torch.cat((xy, pos[..., 2:3]), dim=-1)
 
