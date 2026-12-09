@@ -55,3 +55,49 @@ TrackerErrorModel's role is thereby reframed from load-bearing to optimization
 - conditioning (direction/speed/style) — combat needs controllability
 - boxing data into segment cache + retrain
 - TrackerErrorModel v0 (seed data: noise probe + generation rollouts)
+
+---
+
+# Shot E2: Iterative-Optimization IDEA Validation (Q1/Q2)
+
+> Core question: does the generator+tracker+error-model iterative loop rest on
+> truthful mechanics? Decomposed: Q1 can tracking error be predicted;
+> Q2 do error-model gradients produce REAL improvement.
+
+## Q1: TrackerErrorModel v0 is trainable
+
+- labeling machine: batch rollout harness, 40k trajectories labeled in **67s**
+  (mjwarp 1024-parallel, 45-step horizon) — data is industrially cheap
+- dataset composition insight: smooth noise in TRAJECTORY space largely cancels
+  under re-anchoring (relative xy/yaw channels) — trajectory-space robustness of
+  the tracker is even stronger than instruction-space (probe was the latter)
+- ErrMLP v0 (1100-d flattened input): term separation 0.50, z_err MAE 1.1cm
+
+## Q2: gradient surgery verdict — truthful locally, false globally
+
+512 hardest diffusion samples (by error-model cost), input-space optimization,
+then REAL rollout re-labeling:
+
+| group | term% | z_err | xy_err | error-model says |
+|---|---|---|---|---|
+| base | 42.2% | 0.095 | 0.78 | 1.37 |
+| trust-region (0.15σ) | **34.4%** | 0.090 | **0.61** | better — TRUE |
+| placebo (random, matched magnitude) | 37.5% | 0.097 | 0.71 | — |
+| unconstrained | 58.0% | 0.117 | 0.76 | −1.5 — **LIE** |
+
+- unconstrained = textbook exploitation: model extrapolates to impossible
+  negative cost ~5σ outside its valid region, reality gets worse
+- trust-region gradients beat placebo 2.5x on xy and are the only signal
+  improving z/termination — **directional information is real**
+- placebo improvement partially a dilution artifact (noise shrinks aggressive
+  instructions); placebo control is mandatory in future iterations
+
+**IDEA verdict: viable with the architecture the Shot design already assumes —
+trust-region-constrained surrogate gradients + real-rollout outer-loop refit.
+Unconstrained end-to-end training would collapse.**
+
+## Infrastructure cost measurements (for loop design)
+
+- rollout labeling: ~600 trajectories/sec/GPU at 45-step horizon
+- error model training: 20k steps in ~30s
+- a full outer-loop iteration (generate→label→refit→optimize) is minutes-scale
