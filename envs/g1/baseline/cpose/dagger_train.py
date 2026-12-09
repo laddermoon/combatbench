@@ -48,6 +48,7 @@ flatten_cpose_clip = _cpose.flatten_cpose_clip
 
 class StudentMLP(nn.Module):
     def __init__(self, hidden=(512, 256, 128), in_dim=207, out_dim=29):
+        # hidden widths are passed explicitly from main()
         super().__init__()
         layers, prev = [], in_dim
         for width in hidden:
@@ -91,22 +92,25 @@ def student_inputs(record, mdp, motion, a_prev):
     return torch.cat((proprio, flatten_cpose_clip(clip)), dim=-1)
 
 
-def train_student(x, y, device, epochs=40, batch=8192, lr=3e-4, init=None):
-    model = StudentMLP().to(device)
+def train_student(x, y, device, epochs=40, batch=8192, lr=3e-4, init=None, hidden=(512, 256, 128)):
+    model = StudentMLP(tuple(hidden)).to(device)
     if init is not None:
         model.load_state_dict(init)
     mean = x.mean(0)
     std = x.std(0).clamp_min(1e-6)
-    xn = (x - mean) / std
+    xh = x.half()  # fp16 storage halves the dominant memory term; per-batch renorm in fp32
+    yh = y.half()
+    del x, y
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-5)
-    n = xn.shape[0]
+    n = xh.shape[0]
     steps = ((n + batch - 1) // batch) * epochs
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps)
     for _ in range(epochs):
         perm = torch.randperm(n, device=device)
         for start in range(0, n, batch):
             idx = perm[start : start + batch]
-            loss = torch.nn.functional.mse_loss(model(xn[idx]), y[idx])
+            xb = (xh[idx].float() - mean) / std
+            loss = torch.nn.functional.mse_loss(model(xb), yh[idx].float())
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
@@ -183,9 +187,11 @@ def main() -> None:
     parser.add_argument("--init", type=Path, default=None, help="BC-initialized student blob")
     parser.add_argument("--rounds", type=int, default=8)
     parser.add_argument("--epochs", type=int, default=40)
+    parser.add_argument("--hidden", type=str, default="512,256,128")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
+    hidden = tuple(int(w) for w in args.hidden.split(","))
     device = torch.device("cuda")
     env = make_eval_env(args.run_dir, backend="mjwarp", num_envs=430, default_num_envs=16384)
     mdp = env.supermimic_mdp
@@ -200,7 +206,7 @@ def main() -> None:
 
     if args.init:
         blob = torch.load(args.init, map_location=device, weights_only=True)
-        model = StudentMLP(tuple(blob["hidden"]), blob["in_dim"], blob["out_dim"]).to(device)
+        model = StudentMLP(hidden, blob["in_dim"], blob["out_dim"]).to(device)
         model.load_state_dict(blob["model"])
         x_mean, x_std = blob["x_mean"].to(device), blob["x_std"].to(device)
     else:
@@ -214,7 +220,7 @@ def main() -> None:
             # cold start: train round-0 student on offline data only
             x = xs_all[0].to(device)
             y = ys_all[0].to(device)
-            model, x_mean, x_std = train_student(x, y, device, epochs=args.epochs)
+            model, x_mean, x_std = train_student(x, y, device, epochs=args.epochs, hidden=hidden)
         x_new, y_new, stats = rollout_round(
                 env, mdp, motion, teacher_runner, model, x_mean, x_std, device
             )
@@ -224,8 +230,14 @@ def main() -> None:
         y = torch.cat(ys_all).to(device)
         # retrain from scratch on the aggregated dataset (DAgger canonical)
         init_state = None
-        model, x_mean, x_std = train_student(x, y, device, epochs=args.epochs, init=init_state)
-        train_mse = torch.nn.functional.mse_loss(model((x - x_mean) / x_std), y).item()
+        model, x_mean, x_std = train_student(x, y, device, epochs=args.epochs, init=init_state, hidden=hidden)
+        with torch.no_grad():
+            se, cnt = 0.0, 0
+            for start in range(0, x.shape[0], 65536):
+                xb = (x[start:start+65536].half().float() - x_mean) / x_std
+                se += torch.nn.functional.mse_loss(model(xb), y[start:start+65536], reduction="sum").item()
+                cnt += xb.shape[0]
+            train_mse = se / cnt
         row = {
             "round": rnd,
             "rollout_norm_return": stats["norm_return"],
@@ -240,7 +252,7 @@ def main() -> None:
         torch.save(
             {
                 "model": model.state_dict(),
-                "hidden": (512, 256, 128),
+                "hidden": hidden,
                 "x_mean": x_mean.cpu(),
                 "x_std": x_std.cpu(),
                 "in_dim": 207,
