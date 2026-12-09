@@ -65,6 +65,10 @@ def main():
     same_clip = clip_id[:, None] == clip_id[None, :]
     near_time = np.abs(t_in[:, None] - t_in[None, :]) <= EXCL_RADIUS
     jump_mask = ~(same_clip & near_time)
+    # 接入点约束(v3):tracker future_length=10,末 9 帧不可作为跳跃目标,
+    # 只作稠密参考窗口的 padding。列(目标)维度上加掩码。
+    is_entry = t_in <= (nf - 10)
+    jump_mask &= is_entry[None, :]
 
     D_jump = np.where(jump_mask, D, np.inf)
     # ---- 多样性感知边选择 ----
@@ -154,6 +158,12 @@ def main():
     ncomp, labels = sparse.csgraph.connected_components(P, directed=True, connection='strong')
     sizes = np.bincount(labels)
     print(f"[prior] strongly connected components: {ncomp}, largest={sizes.max()}/{N} ({sizes.max()/N*100:.0f}%)")
+
+    # 动作索引映射:policy 输出 2048 维,每维对应一个有效接入帧
+    entry_fids = np.where(is_entry)[0].astype(np.int64)
+    assert len(entry_fids) == 2048, f'entry points {len(entry_fids)} != 2048'
+    np.save(LIB / 'entry_frames.npy', entry_fids)
+    print(f"[out] entry_frames.npy: action dim {len(entry_fids)}")
 
     np.savez_compressed(LIB / 'prior_matrix.npz',
         data=P.data, indices=P.indices, indptr=P.indptr, shape=P.shape,
