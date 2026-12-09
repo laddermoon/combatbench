@@ -198,6 +198,8 @@ def main() -> None:
     parser.add_argument("--slice-frac", type=float, default=0.25)
     parser.add_argument("--num-envs", type=int, default=4096)
     parser.add_argument("--hidden", type=str, default="512,256,128")
+    parser.add_argument("--train-clips", type=Path, default=None,
+                        help="json with train_idx list; slices restricted to these clips (holdout experiments)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -226,6 +228,12 @@ def main() -> None:
     # slice length-diverse
     num_clips_total = len(motion.names)
     clip_order_full = motion.clip_len.argsort(descending=True, stable=True)
+    if args.train_clips is not None:
+        keep = torch.tensor(json.loads(Path(args.train_clips).read_text())["train_idx"], dtype=torch.long)
+        keep_set = torch.zeros(num_clips_total, dtype=torch.bool)
+        keep_set[keep] = True
+        clip_order_full = clip_order_full[keep_set.to(clip_order_full.device)[clip_order_full]]
+        print(f"holdout active: training restricted to {len(clip_order_full)}/{num_clips_total} clips", flush=True)
     n_slices = max(1, round(1.0 / args.slice_frac))
     slices = [clip_order_full[k::n_slices] for k in range(n_slices)]
     print(f"{num_clips_total} clips in {n_slices} slices of ~{len(slices[0])}", flush=True)
