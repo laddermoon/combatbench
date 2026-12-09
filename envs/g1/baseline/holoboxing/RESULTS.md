@@ -45,3 +45,14 @@
 
 视频：`runs/submission_selfmatch/round.mp4`。
 生产过程全文档：`PRODUCTION.md`。
+
+
+## 最终决策（2026-12-09）：采用方案 A
+
+方案 B（mjlab 内 PPO 微调）经三轮实验（v1/v2/v3，累计 6800 updates）证伪：
+纯 HP 零和奖励在 mjlab 环境因奖励稀疏 + 被动均衡吸引子 + 噪声腐蚀而无法
+支撑战斗策略训练，详见 `PLAN_B.md` 顶部总结。基础设施（向量化重建、训练链、
+吞吐）全部打通并保留在 `planb/`，未来若加稠密奖励塑形可直接复用。
+
+**交付物：方案 A 提交包装 `submission/`**（HoloBoxingMigratedPolicy）——
+零训练迁移，自博弈 30s 全程站立互搏，确定性/行隔离/数值冒烟全部 PASS。
