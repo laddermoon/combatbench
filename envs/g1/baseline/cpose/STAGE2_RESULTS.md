@@ -69,6 +69,26 @@ big student 在部署动力学环境（非训练的 mjwarp）中 **8/8 测试 cl
 视频见 `/data1/dev/unisupermimic_ws/skill_eval_v2*/`。
 r11 最终 checkpoint 相对 r6 明显改善：跑动 clip cmu_135_05 的 z 误差从 0.45m 降到 0.028m；原地格斗类保持厘米级 z 精度，xy 开环漂移与设计一致（spec §0：水平闭环属上层 replanner 职责）。
 
+## 4.5 泛化测量（train/val holdout 实验）
+
+**问题**：初版评测是训练集成绩——BC 数据覆盖全库且 DAgger 切片轮转在第 3 轮即滚完全部
+clips，0.735 含记忆成分，不代表对未见指令的泛化能力（部署时 planner 生成的是新指令）。
+
+**实验**：按 strip `_mirror` 的 base clip 名哈希切分（镜像对强制同侧防泄漏），90/10 划分
+（train 32,310 / val 3,610），BC 行过滤 + 12 轮 DAgger 全链路隔离后重训大模型。
+
+**结果（全库评测按 split 分组）**：
+
+| | mean | median | 失败率(<0.5) |
+|---|---|---|---|
+| train（见过） | 0.7378 | 0.8057 | 12.1% |
+| **val（从未见过）** | **0.7330** | **0.8052** | 12.7% |
+
+**泛化差距 ≈ 0.005，几乎为零**——学生学到的是 clip 条件映射本身而非记忆。
+且留出模型整体成绩（0.735）与无留出版本完全相同：10% 的数据隔离零成本。
+产物：`/data1/dev/unisupermimic_ws/dagger_runs/v3_big_holdout/student_r11.pt`（**部署应使用此版本**，
+性能相同但方法论干净）；切分定义 `/data1/dev/amass_full/split_v1.json`。
+
 ## 5. 已知遗留项
 
 - **36 个 WEIZMANN 巨型 clip**（60-80MB npz，单 clip 极长）retarget 未收尾，约占源数据 0.2%，
