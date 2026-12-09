@@ -107,7 +107,9 @@ def main():
     EPS_JUMP = 0.1
     rows, cols, vals = [], [], []
     for i in range(N):
-        has_temporal = t_in[i] + 1 < nf[i]
+        # 时间边 = "选择下一帧接入点"的特例;下一帧必须是合法接入点(t+1 <= nf-10)
+        # 否则该帧无顺播动作可选,padding 区结构上不可达,全部质量归跳跃边
+        has_temporal = (t_in[i] + 1 < nf[i]) and (t_in[i] + 1 <= nf[i] - 10)
         # 跳跃核权重
         ws, js = [], []
         for kk in range(K_JUMP):
