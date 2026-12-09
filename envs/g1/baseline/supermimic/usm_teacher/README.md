@@ -59,6 +59,40 @@ CUDA_VISIBLE_DEVICES=<N> uv run --no-sync unisupermimic-eval --run_dir runs/<nam
 4. HF 资产下载走直连即可（huggingface.co 未被完全阻断时）；若失败设
    `https_proxy=http://192.168.16.76:18000`。
 
+## 全库规模化（2026-12-09，amass_full_001）
+
+**数据**：本地 AMASS 全库 retarget——17,917 clips（失败 21，36 条 WEIZMANN 超长
+clip 因机器负载未等收尾，占 0.2%），加镜像 + 拳击 86 共 **35,920 clips /
+122.4 小时**，打包为 compact fp16 库（3.13GB，`amass_full_v1.pt`）。
+
+规模化管线（全部并行化，scripts 在 `data/amass/scripts/`）：
+- `retarget_full.py`：GMR/mink IK 30fps + 地面标定，150 workers 约 40min（含机器
+  争抢降速；干净时预计 20min）；clip_id 从相对路径自动生成，幂等
+- `build_full.py`：30→50Hz 重采样 + 镜像 + FK 速度，110 workers 不到 1min
+- `pack_compact.py`：直接打 compact fp16 库（**跳过 CSV 中间格式**）；速度用
+  有限差分复刻 MotionLib 非 compact 语义（与 CSV 管线数值差仅在 fp16 量化
+  噪声级，已验证）
+
+**teacher 训练**：`amass_full_001`，20000 迭代（lr_decay 同步 20000，v1 的
+8000 没走完 cosine），43min/4090，显存峰值 17.8GB。
+**全库确定性评测**（35920 clips 全覆盖，与 BC 数据生成同趟 rollout）：
+
+| 指标 | v1 (combat-only) | v2 (full AMASS) |
+|---|---|---|
+| norm return mean | 0.808 | **0.868** |
+| norm return median | — | **0.934** |
+| failed | 18/430 (4.2%) | 1362/35920 (**3.8%**) |
+
+顺带测得泛化差距：v1 combat-only teacher 在全库最长 32 clips 上只有 0.61——
+规模化补齐的正是这块。
+
+**DAgger v2 适配**（`dagger_train_v2.py`/`gen_bc_data_v2.py`，本目录）：
+- compact MotionLib 兼容（body_state/ref_state FK-on-demand）
+- **aliasing bug 修复**：`assigned` 必须 clone——`.to(device)` 同设备不复制，
+  rollout 中对 assigned 的原地 -1 写入会污染 clip_order，导致评测统计全零
+- fp16 全链路 + 分块 mean/std（全量 fp32 copy 在 22M 行时是 17GB，必 OOM）
+- 轮转 clip 切片（1/4 库/round）+ 固定训练步数，成本与数据增长解耦
+
 ## 已知限制 / 后续
 
 - teacher 训练在 UniSuperMimic 原生 mjwarp 动力学，**不等于 combat/skill-env 精确
