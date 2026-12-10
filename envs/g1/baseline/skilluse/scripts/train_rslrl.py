@@ -15,7 +15,7 @@ sys.path.insert(0, str(HERE))
 from rslrl_adapter import MacroCombatVecEnv  # noqa: E402
 from actor_categorical import CategoricalDistribution  # noqa: E402
 
-ROTATE_EVERY = 300
+ROTATE_EVERY = 200
 TOTAL_UPDATES = 10000
 
 
@@ -80,10 +80,10 @@ def main():
         chunk = min(rotate_every, total - done_updates)
         runner.learn(num_learning_iterations=chunk, init_at_random_ep_len=False)
         done_updates += chunk
-        # 轮换:当前学习者快照冻结为下一代对手
+        # 轮换:当前学习者快照入 FSP 对手池(10席 FIFO)
         gen += 1
         sd = {k: v.detach().clone() for k, v in runner.alg._raw_actor.state_dict().items()}
-        env.set_opponent(sd, gen)
+        env.add_opponent(sd)
         torch.save({'gen': gen, 'update': done_updates, 'actor': sd},
                    run_dir / f'opponent_gen{gen:03d}_u{done_updates}.pt')
         print(f'[train] gen{gen} opponent frozen at u{done_updates} '

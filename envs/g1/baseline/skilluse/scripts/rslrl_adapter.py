@@ -47,11 +47,12 @@ class MacroCombatVecEnv:
         obs = self._obs_all()
         self.num_obs = obs.shape[-1]
         self._obs_cache = obs
-        # 冻结对手:随机初始化(gen0)——结构与学习者一致
-        self.opponent = self._make_actor().to(device)
-        for p in self.opponent.parameters():
-            p.requires_grad_(False)
-        self.opponent_gen = 0
+        # FSP 对手池:gen0 = 随机初始化。每 env 分派一个对手,episode 内固定,
+        # reset 时重新均匀抽样;池上限 10,FIFO 淘汰。
+        self.opp_pool = []
+        self.opp_pool_size = 10
+        self._add_opponent(None)  # gen0 随机初始化
+        self.opp_assign = torch.zeros(num_envs, dtype=torch.long, device=device)
 
     def _make_actor(self):
         from rsl_rl.models import MLPModel
@@ -76,15 +77,34 @@ class MacroCombatVecEnv:
         return TensorDict({'policy': self._obs_cache}, batch_size=[self.num_envs])
 
     # ---------- 对手 ----------
-    def set_opponent(self, state_dict, gen):
-        self.opponent.load_state_dict(state_dict)
-        self.opponent.eval()
-        self.opponent_gen = gen
+    def _add_opponent(self, state_dict):
+        actor = self._make_actor().to(self.device)
+        if state_dict is not None:
+            actor.load_state_dict(state_dict)
+        for p in actor.parameters():
+            p.requires_grad_(False)
+        actor.eval()
+        self.opp_pool.append(actor)
+        if len(self.opp_pool) > self.opp_pool_size:
+            self.opp_pool.pop(0)  # FIFO 淘汰最老
+
+    def add_opponent(self, state_dict):
+        """训练轮换钩子:学习者快照入池。"""
+        self._add_opponent(state_dict)
 
     @torch.no_grad()
     def _opponent_anchors(self):
-        td = TensorDict({'policy': self._obs_b()}, batch_size=[self.num_envs])
-        return self.opponent(td).squeeze(-1).long()  # 确定性前向 = argmax
+        """按每 env 分派的对手推理,stochastic 采样(非 argmax)。"""
+        out = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        obs_b = self._obs_b()
+        for idx in range(len(self.opp_pool)):
+            mask = (self.opp_assign == idx).nonzero(as_tuple=False).squeeze(-1)
+            if len(mask) == 0:
+                continue
+            td = TensorDict({'policy': obs_b[mask]}, batch_size=[len(mask)])
+            logits = self.opp_pool[idx].mlp(self.opp_pool[idx].obs_normalizer(obs_b[mask]))
+            out[mask] = torch.distributions.Categorical(logits=logits).sample()
+        return out
 
     # ---------- 奖励状态量 ----------
     def _facing_error(self):
@@ -118,6 +138,8 @@ class MacroCombatVecEnv:
         if len(did):
             self.h.reset_envs_macro(did)
             self.episode_length_buf[did] = 0
+            # FSP:重开局的 env 重新均匀抽取对手
+            self.opp_assign[did] = torch.randint(len(self.opp_pool), (len(did),), device=self.device)
 
         self._obs_cache = self._obs_all()
         dones = done.clone().float()

@@ -125,3 +125,19 @@ envs/g1/baseline/skilluse/
   REWARD_SCHEME.md             # 奖励冻结文档
   TRAINING_PLAN.md             # 本文档
 ```
+
+
+## 10. v2 修订(2026-12-10,v1 策略坍缩后)
+
+v1(u3300 早停)暴露策略坍缩:熵 6.9→0.3,动作支持缩到 1-3 个循环。
+归因见会话分析:奖励对重复无惩罚 + entropy coef 与奖励量级失配 +
+冻结确定性对手无多样性压力。v2 按用户决策改三处:
+
+| 机制 | v1 | v2 |
+|---|---|---|
+| 对手池 | 仅最新快照(iterated best response) | **FSP 滑窗池:10 个历史策略**,episode reset 时逐 env 均匀重抽,FIFO 淘汰 |
+| 对手推理 | argmax 确定性 | **stochastic 采样**(categorical 直接采样) |
+| 代际长度 | 300 update | **200 update** |
+
+熵系数/奖励量级/反单调惩罚:v1 分析中识别但用户决策**本轮不改**,
+留作 v3 候选干预——v2 单独检验 FSP+stochastic 的多样性拉力是否足够。
