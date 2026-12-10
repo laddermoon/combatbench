@@ -51,8 +51,8 @@ def main():
                     continue
                 if beats[i, j] and beats[j, k] and beats[k, i]:
                     c = tuple(sorted((i, j, k)))
-                    if c not in cycles:
-                        cycles.append(c)
+                    if c not in [x[0] for x in cycles]:
+                        cycles.append((c, (i, j, k)))
 
     # ---- 3) 邻代对线:gen i vs gen i+1(v1 的训练对) ----
     adj = [(i, M[i + 1, i]) for i in range(n - 1)]  # 新一代打老一代的净伤害
@@ -115,9 +115,8 @@ def main():
     lines.append('')
     lines.append('## 4. 循环克制明细\n')
     if cycles:
-        for c in cycles[:20]:
-            i, j, k = c
-            lines.append(f'- gen{names[i]}>gen{names[j]}({M[i,j]:+.2f}) >gen{names[k]}({M[j,k]:+.2f}) >gen{names[i]}({M[k,i]:+.2f})')
+        for c, (i, j, k) in cycles[:20]:
+            lines.append(f'- gen{names[i]} 胜 gen{names[j]}({M[i,j]:+.2f}),gen{names[j]} 胜 gen{names[k]}({M[j,k]:+.2f}),gen{names[k]} 胜 gen{names[i]}({M[k,i]:+.2f})')
     else:
         lines.append('未检出三元循环。')
     lines.append('')
