@@ -192,6 +192,25 @@ class GraphHarness:
         self.history = torch.zeros(n, 2, HIST, OBS_DIM, device=device)
         self._torso_idx = {}
 
+        # ---- macro 锚点表(stride-5 时间抽象) ----
+        ainfo_path = LIB / 'anchor_info.json'
+        if ainfo_path.exists():
+            ainfo = json.load(open(ainfo_path))
+            self.macro_len = ainfo['stride']
+            self.a_motion = torch.as_tensor([a['clip'] for a in ainfo['anchors']], dtype=torch.long, device=device)
+            self.a_frame = torch.as_tensor([a['t'] for a in ainfo['anchors']], dtype=torch.long, device=device)
+            self.a_cont_of = torch.as_tensor(ainfo['continuation'], dtype=torch.long, device=device)
+            self.a_cats = [a['cat'] for a in ainfo['anchors']]
+            self.a_cat = torch.as_tensor([self.cat_index[c] for c in self.a_cats], dtype=torch.long, device=device)
+            self.n_anchors = len(self.a_cats)
+            # (motion,frame) -> anchor idx lookup
+            alut = torch.full_like(self.mf_lut, -1)
+            alut[self.a_motion, self.a_frame] = torch.arange(self.n_anchors, device=device)
+            self.a_lut = alut
+            self.a_idle = [k for k, c in enumerate(self.a_cats) if c == 'idle'][0]
+        else:
+            self.n_anchors = 0
+
     def _robot_state(self, which):
         ent = self.env.scene[which]
         pos = ent.data.body_link_pos_w[:, 0, :]
@@ -291,3 +310,92 @@ class GraphHarness:
         cur = self.current_entries(rb)
         cats = self.e_cat[cur]
         return torch.nn.functional.one_hot(cats, self.n_cats).float()
+
+    # ================= macro(stride-5)高层接口 =================
+
+    def reset_macro(self):
+        """初始化 macro 状态:全部锚定到 idle 锚点。"""
+        n = self.num_envs
+        allids = torch.arange(n, device=self.device)
+        e0 = torch.full((n,), self.a_idle, dtype=torch.long, device=self.device)
+        for rb in (0, 1):
+            self._jump_anchor(allids, rb, e0)
+        cur = self._make_obs()
+        self.history[:] = cur[:, :, None, :].expand(-1, -1, HIST, -1).clone()
+
+    def _jump_anchor(self, env_ids, rb, anchors):
+        m = self.a_motion[anchors]
+        f = self.a_frame[anchors]
+        which = 'robot_a' if rb == 0 else 'robot_b'
+        xy, yaw, _ = self._robot_state(which)
+        self.graph_lib.anchor_at_jump(env_ids, rb, m, f, xy[env_ids], yaw[env_ids])
+        self.motion_id[env_ids, rb] = m
+        self.frame_id[env_ids, rb] = f
+
+    def current_anchors(self, rb):
+        return self.a_lut[self.motion_id[:, rb], self.frame_id[:, rb]].clamp(min=0)
+
+    def reset_envs_macro(self, env_ids):
+        if len(env_ids) == 0:
+            return
+        e0 = torch.full((len(env_ids),), self.a_idle, dtype=torch.long, device=self.device)
+        for rb in (0, 1):
+            self._jump_anchor(env_ids, rb, e0)
+        cur = self._make_obs()
+        self.history[env_ids] = cur[env_ids][:, :, None, :].expand(-1, -1, HIST, -1).clone()
+
+    def pair_distance(self):
+        """双机器人 torso xy 距离 [nenv]"""
+        xa, _, _ = self._robot_state('robot_a')
+        xb, _, _ = self._robot_state('robot_b')
+        return (xa - xb).norm(dim=-1)
+
+    def cat_onehot_macro(self, rb):
+        cur = self.current_anchors(rb)
+        return torch.nn.functional.one_hot(self.a_cat[cur], self.n_cats).float()
+
+    def macro_step(self, anchors_a, anchors_b):
+        """执行一个 macro 决策(macro_len 个控制步)。
+
+        边界处:选中 continuation 锚点=无缝顺播;其他=跳转+重锚定。
+        返回 (obs, reward_sum, done, infos):reward 按控制步求和,done 为 macro 内是否终止。
+        """
+        n = self.num_envs
+        dev = self.device
+        allids = torch.arange(n, device=dev)
+        # 1) macro 边界决策
+        for rb, anchors in ((0, anchors_a), (1, anchors_b)):
+            cur = self.current_anchors(rb)
+            cont = self.a_cont_of[cur]
+            is_cont = (cont >= 0) & (anchors == cont.clamp(min=0))
+            jump_ids = allids[~is_cont]
+            if len(jump_ids):
+                self._jump_anchor(jump_ids, rb, anchors[~is_cont])
+            # 顺播的指针不动——macro 内逐帧推进天然经过;但注意顺播语义:
+            # continuation 锚点 = +5 帧处,而当前指针在上一 macro 末帧(= 该锚点帧)
+            # 无需额外操作——指针已在正确位置
+        # 2) macro_len 控制步
+        rew_sum = torch.zeros(n, device=dev)
+        done_any = torch.zeros(n, dtype=torch.bool, device=dev)
+        for _ in range(self.macro_len):
+            actions = torch.zeros(n, 2, 29, device=dev)
+            for rb in (0, 1):
+                ref = self.graph_lib.get_future(self.motion_id[:, rb], self.frame_id[:, rb], rb)
+                actions[:, rb] = self.policy(self.history[:, rb], ref)
+            joint_action = torch.cat((actions[:, 0], actions[:, 1]), dim=-1)
+            obs, reward, terminated, time_out, extras = self.env.step(joint_action)
+            self._last_obs = obs
+            rew_sum += reward
+            done_any |= (terminated | time_out).bool()
+            # 指针逐帧推进(不超过 clip 末——padding 物理上可播,且 clip 末锚点跳走是高层职责)
+            lengths = self.graph_lib.lengths()
+            for rb in (0, 1):
+                nf = self.frame_id[:, rb] + 1
+                maxlen = lengths[self.motion_id[:, rb]] - 1
+                self.frame_id[:, rb] = torch.minimum(nf, maxlen)
+            cur = self._make_obs()
+            self.history = torch.roll(self.history, -1, dims=2)
+            self.history[:, :, -1] = cur
+        done = done_any
+        return self._last_obs, rew_sum, done, {}
+
