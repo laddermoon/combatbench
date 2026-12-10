@@ -26,11 +26,17 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--checkpoint', type=Path, default=SM / 'runs/full86_warmstart/policy_best.pt')
     p.add_argument('--output', type=Path, default=ROOT / 'skilluse/outputs/macro_costs_v1')
+    p.add_argument('--lib', type=Path, default=LIB)
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--num-envs', type=int, default=4096)
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
 
+    import mjlab.utils.os as _os_utils
+    if not hasattr(_os_utils, 'update_assets'):
+        def update_assets(*a, **k):
+            raise RuntimeError('update_assets shim: supermimic env construction not supported under mjlab 1.6')
+        _os_utils.update_assets = update_assets
     from sm_port.metadata import robot_metadata
     from sm_port.patches import apply_patches
     import src.tasks.supermimic.models.kinematics as sm_kinematics
@@ -43,9 +49,16 @@ def main():
     apply_patches(proprio97=True, env='cb')
     sm_kinematics.robot_metadata = robot_metadata
 
-    manifest = LIB / 'padded_clips/manifest.json'
+    manifest = args.lib / 'padded_clips/manifest.json'
     actor, saved = load_actor(args.checkpoint, args.device)
     policy = make_policy(actor, 'dense')
+
+    import mjlab.envs.manager_based_rl_env as _mbre
+    _orig_reset_idx = _mbre.ManagerBasedRlEnv._reset_idx
+    def _patched_reset_idx(self, env_ids=None, **kw):
+        self.extras.setdefault('log', {})
+        return _orig_reset_idx(self, env_ids, **kw)
+    _mbre.ManagerBasedRlEnv._reset_idx = _patched_reset_idx
 
     env = SuperMimicEnv(
         FoundationConfig(
@@ -61,8 +74,7 @@ def main():
     env.library = anchored
 
     # 锚点表
-    info = json.load(open(LIB / 'anchor_info.json'))
-    owners = json.load(open(LIB / 'frame_owners.json'))
+    info = json.load(open(args.lib / 'anchor_info.json'))
     a_motion = torch.as_tensor([a['clip'] for a in info['anchors']], dtype=torch.long, device=args.device)
     a_frame = torch.as_tensor([a['t'] for a in info['anchors']], dtype=torch.long, device=args.device)
     NA = len(info['anchors'])
