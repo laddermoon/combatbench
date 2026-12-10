@@ -143,7 +143,8 @@ class MotionGraphLibrary:
 
 class GraphHarness:
     def __init__(self, num_envs, device='cuda:0', checkpoint=None,
-                 padded_manifest=None, seed=0, auto_reset=False, lib=None):
+                 padded_manifest=None, seed=0, auto_reset=False, lib=None,
+                 render_mode=None):
         from mjlab_combat import make_g1_combat_env
         sys.path.insert(0, str(SM / 'scripts'))
         from eval_cpose import load_actor, make_policy
@@ -166,7 +167,9 @@ class GraphHarness:
             from measure_transition_costs import build_padded_manifest
             build_padded_manifest(LIB / 'padded_clips')
         self.graph_lib = MotionGraphLibrary(padded_manifest, num_envs, device)
-        self.env = make_g1_combat_env(num_envs=num_envs, device=device, seed=seed, auto_reset=auto_reset)
+        self.env = make_g1_combat_env(num_envs=num_envs, device=device, seed=seed, auto_reset=auto_reset,
+                                      render_mode=render_mode)
+        self.render_hook = None
 
         n = num_envs
         self.motion_id = torch.zeros(n, 2, dtype=torch.long, device=device)
@@ -407,6 +410,8 @@ class GraphHarness:
             joint_action = torch.cat((actions[:, 0], actions[:, 1]), dim=-1)
             obs, reward, terminated, time_out, extras = self.env.step(joint_action)
             self._last_obs = obs
+            if self.render_hook is not None:
+                self.render_hook()
             rew_sum += reward
             dmg_a_sum += damage_step(dmg, 'a')
             dmg_b_sum += damage_step(dmg, 'b')
