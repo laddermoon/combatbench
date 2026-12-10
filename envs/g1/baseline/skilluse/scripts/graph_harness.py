@@ -175,33 +175,6 @@ class GraphHarness:
         self.motion_id = torch.zeros(n, 2, dtype=torch.long, device=device)
         self.frame_id = torch.zeros(n, 2, dtype=torch.long, device=device)
 
-        owners = json.load(open(libdir / 'frame_owners.json'))
-        self.entry_fids = np.load(libdir / 'entry_frames.npy')
-        self.e_motion = torch.as_tensor([owners[int(f)]['clip_idx'] for f in self.entry_fids], dtype=torch.long, device=device)
-        self.e_frame = torch.as_tensor([owners[int(f)]['t'] for f in self.entry_fids], dtype=torch.long, device=device)
-        self.entry_cats = [owners[int(f)]['cat'] for f in self.entry_fids]
-        cats_sorted = sorted(set(self.entry_cats))
-        self.cat_index = {c: i for i, c in enumerate(cats_sorted)}
-        self.n_cats = len(cats_sorted)
-        e_cat_idx = [self.cat_index[c] for c in self.entry_cats]
-        self.e_cat = torch.as_tensor(e_cat_idx, dtype=torch.long, device=device)
-
-        # fid -> entry 映射(顺播判定)
-        fid_to_eidx = {int(f): k for k, f in enumerate(self.entry_fids)}
-        cont = np.full(len(self.entry_fids), -1, dtype=np.int64)
-        for k, f in enumerate(self.entry_fids):
-            nxt = fid_to_eidx.get(int(f) + 1, -1)
-            if nxt >= 0 and owners[int(self.entry_fids[nxt])]['clip_idx'] == owners[int(f)]['clip_idx']:
-                cont[k] = nxt
-        self.cont_of = torch.as_tensor(cont, dtype=torch.long, device=device)
-        # (motion,frame) -> entry idx 哈希 + 向量化 lookup 表
-        self._mf_to_entry = {(int(self.e_motion[k]), int(self.e_frame[k])): k for k in range(len(self.entry_fids))}
-        n_motions = int(self.e_motion.max().item()) + 1
-        maxlen = int(max(self.graph_lib.lengths()).item()) + 1
-        lut = torch.full((n_motions, maxlen + 1), -1, dtype=torch.long, device=device)
-        lut[self.e_motion, self.e_frame] = torch.arange(len(self.entry_fids), device=device)
-        self.mf_lut = lut
-
         self.history = torch.zeros(n, 2, HIST, OBS_DIM, device=device)
         self._torso_idx = {}
 
@@ -214,10 +187,15 @@ class GraphHarness:
             self.a_frame = torch.as_tensor([a['t'] for a in ainfo['anchors']], dtype=torch.long, device=device)
             self.a_cont_of = torch.as_tensor(ainfo['continuation'], dtype=torch.long, device=device)
             self.a_cats = [a['cat'] for a in ainfo['anchors']]
+            cats_sorted = sorted(set(self.a_cats))
+            self.cat_index = {c: i for i, c in enumerate(cats_sorted)}
+            self.n_cats = len(cats_sorted)
             self.a_cat = torch.as_tensor([self.cat_index[c] for c in self.a_cats], dtype=torch.long, device=device)
             self.n_anchors = len(self.a_cats)
             # (motion,frame) -> anchor idx lookup
-            alut = torch.full_like(self.mf_lut, -1)
+            n_motions = int(self.a_motion.max().item()) + 1
+            maxlen = int(max(self.graph_lib.lengths()).item()) + 2
+            alut = torch.full((n_motions, maxlen), -1, dtype=torch.long, device=device)
             alut[self.a_motion, self.a_frame] = torch.arange(self.n_anchors, device=device)
             self.a_lut = alut
             idles = [k for k, c in enumerate(self.a_cats) if c == 'idle']
@@ -238,43 +216,10 @@ class GraphHarness:
         torso_quat = ent.data.body_link_quat_w[:, self._torso_idx[which], :]
         return pos[:, :2], yaw_of_quat_torch(quat), torso_quat
 
-    def _jump(self, env_ids, rb, entries):
-        m = self.e_motion[entries]
-        f = self.e_frame[entries]
-        which = 'robot_a' if rb == 0 else 'robot_b'
-        xy, yaw, _ = self._robot_state(which)
-        self.graph_lib.anchor_at_jump(env_ids, rb, m, f, xy[env_ids], yaw[env_ids])
-        self.motion_id[env_ids, rb] = m
-        self.frame_id[env_ids, rb] = f
-
     def reset(self):
         obs, _ = self.env.reset()
         self._last_obs = obs
-        n = self.num_envs
-        idle_entries = [k for k, c in enumerate(self.entry_cats) if c == 'idle']
-        if idle_entries:
-            self.idle_entry = idle_entries[0]
-        else:
-            nm = [k for k, c in enumerate(self.entry_cats) if 'mirror' not in c]
-            self.idle_entry = nm[0] if nm else 0
-        e0 = torch.full((n,), self.idle_entry, dtype=torch.long, device=self.device)
-        allids = torch.arange(n, device=self.device)
-        for rb in (0, 1):
-            self._jump(allids, rb, e0)
-        cur = self._make_obs()
-        self.history[:] = cur[:, :, None, :].expand(-1, -1, HIST, -1).clone()
         return obs
-
-    def reset_envs(self, env_ids):
-        """auto_reset 后修复指定 env 的图状态:重锚定到 idle + 重置历史。"""
-        n = len(env_ids)
-        if n == 0:
-            return
-        e0 = torch.full((n,), self.idle_entry, dtype=torch.long, device=self.device)
-        for rb in (0, 1):
-            self._jump(env_ids, rb, e0)
-        cur = self._make_obs()
-        self.history[env_ids] = cur[env_ids][:, :, None, :].expand(-1, -1, HIST, -1).clone()
 
     def _make_obs(self):
         obs_a = self._last_obs['actor_a'][:, :97]
@@ -286,54 +231,6 @@ class GraphHarness:
             ori6 = anchor_ori_feature(torso_q, ref['body_quat_w'][:, ANCHOR_IDX, :])
             outs.append(torch.cat((obsx, ori6), dim=-1))
         return torch.stack(outs, dim=1)
-
-    def current_entries(self, rb):
-        idx = self.mf_lut[self.motion_id[:, rb], self.frame_id[:, rb]]
-        return idx.clamp(min=0)
-
-    def step(self, entries_a, entries_b):
-        """高层动作语义:选择下一步参考窗的起点 entry。
-
-        时序对齐(与 supermimic 训练一致):本步参考窗从当前指针开始(机器人
-        当前帧),物理步进后指针才推进——顺播 = 指针 +1(自然对齐),
-        跳转 = 重锚定并覆写指针。
-        """
-        n = self.num_envs
-        dev = self.device
-        allids = torch.arange(n, device=dev)
-        # 1) 用当前指针对齐的参考窗计算动作
-        actions = torch.zeros(n, 2, 29, device=dev)
-        for rb in (0, 1):
-            ref = self.graph_lib.get_future(self.motion_id[:, rb], self.frame_id[:, rb], rb)
-            actions[:, rb] = self.policy(self.history[:, rb], ref)
-        # 2) 物理步进
-        joint_action = torch.cat((actions[:, 0], actions[:, 1]), dim=-1)
-        obs, reward, terminated, time_out, extras = self.env.step(joint_action)
-        self._last_obs = obs
-        # 3) 应用高层决策:顺播推进 / 跳转重锚定
-        for rb, entries in ((0, entries_a), (1, entries_b)):
-            cur = self.current_entries(rb)
-            cont = self.cont_of[cur]
-            is_cont = (cont >= 0) & (entries == cont.clamp(min=0))
-            jump_ids = allids[~is_cont]
-            if len(jump_ids):
-                self._jump(jump_ids, rb, entries[~is_cont])
-            adv = allids[is_cont]
-            if len(adv):
-                self.frame_id[adv, rb] += 1
-        # 4) 更新观测历史
-        cur = self._make_obs()
-        self.history = torch.roll(self.history, -1, dims=2)
-        self.history[:, :, -1] = cur
-        return obs, reward, terminated, time_out, extras
-
-    def cat_onehot(self, rb):
-        """当前帧类别 onehot [nenv, n_cats]"""
-        cur = self.current_entries(rb)
-        cats = self.e_cat[cur]
-        return torch.nn.functional.one_hot(cats, self.n_cats).float()
-
-    # ================= macro(stride-5)高层接口 =================
 
     def reset_macro(self):
         """初始化 macro 状态:全部锚定到 idle 锚点。"""
