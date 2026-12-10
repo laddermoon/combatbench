@@ -52,8 +52,8 @@ def main():
     p.add_argument('--lr', type=float, default=3e-4)
     p.add_argument('--prior-scale', type=float, default=1.0)
     p.add_argument('--ent-coef', type=float, default=0.0)
-    p.add_argument('--shape-w', type=float, default=0.05, help='距离接近 shaping 权重(每 macro 步 × 距离缩短量)')
-    p.add_argument('--cont-bonus', type=float, default=1.0,
+    p.add_argument('--shape-w', type=float, default=0.0, help='距离接近 shaping 权重(每 macro 步 × 距离缩短量)')
+    p.add_argument('--cont-bonus', type=float, default=0.0,
                    help='顺播加成初始值(训练轮),随 decay-iters 线性衰减到 0')
     p.add_argument('--cont-decay-iters', type=int, default=300)
     p.add_argument('--device', default='cuda:0')
