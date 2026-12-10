@@ -22,6 +22,22 @@ from graph_harness import GraphHarness  # noqa: E402
 V4 = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v4'
 
 
+def rank_geometric_sample(logits, ratio=0.5):
+    """排名几何采样:丢弃 softmax 原始值,按概率排名赋几何权重 ratio^k。
+
+    rank1=ratio, rank2=ratio^2, ... 归一化后采样。
+    熵为状态无关常数(ratio=0.5 时 ~1.39 nats ~ 4 个有效动作)。
+    """
+    probs = torch.softmax(logits, dim=-1)
+    order = probs.argsort(dim=-1, descending=True)      # [B,K] 排名位置
+    k = logits.shape[-1]
+    w = ratio ** torch.arange(1, k + 1, dtype=torch.float32, device=logits.device)
+    w = w / w.sum()
+    ranked = torch.zeros_like(probs)
+    ranked.scatter_(1, order, w.expand(probs.shape[0], -1))
+    return torch.distributions.Categorical(probs=ranked).sample()
+
+
 class MacroCombatVecEnv:
     """rsl-rl VecEnv 鸭子接口实现。"""
 
@@ -101,9 +117,8 @@ class MacroCombatVecEnv:
             mask = (self.opp_assign == idx).nonzero(as_tuple=False).squeeze(-1)
             if len(mask) == 0:
                 continue
-            td = TensorDict({'policy': obs_b[mask]}, batch_size=[len(mask)])
             logits = self.opp_pool[idx].mlp(self.opp_pool[idx].obs_normalizer(obs_b[mask]))
-            out[mask] = torch.distributions.Categorical(logits=logits).sample()
+            out[mask] = rank_geometric_sample(logits)
         return out
 
     # ---------- 奖励状态量 ----------

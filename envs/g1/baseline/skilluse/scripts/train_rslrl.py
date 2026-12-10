@@ -27,7 +27,7 @@ def make_cfg(num_steps=32):
             'num_learning_epochs': 5,
             'num_mini_batches': 4,
             'value_loss_coef': 1.0,
-            'entropy_coef': 0.01,
+            'entropy_coef': 0.03,
             'gamma': 0.99,
             'lam': 0.95,
             'max_grad_norm': 1.0,
