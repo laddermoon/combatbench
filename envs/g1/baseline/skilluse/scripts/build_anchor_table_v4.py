@@ -20,7 +20,7 @@ for c in man['clips']:
     acc += c['frames']
 
 anchors = []
-frame_owners = {}
+frame_owners = [None] * acc
 for m in sorted(meta, key=lambda x: clip_order[x['name']]):
     name = m['name']
     ci = clip_order[name]
@@ -33,7 +33,7 @@ for m in sorted(meta, key=lambda x: clip_order[x['name']]):
     # frame_owners: 全部帧(含 padding)
     nf = m['nframes']
     for t in range(nf):
-        frame_owners[str(offsets[name] + t)] = {'clip_idx': ci, 't': t, 'cat': base}
+        frame_owners[offsets[name] + t] = {'clip_idx': ci, 't': t, 'cat': base}
 
 # continuation: (c,t) -> (c,t+5)
 aset = {(a['clip'], a['t']): i for i, a in enumerate(anchors)}

@@ -19,7 +19,7 @@ sys.path.insert(0, str(SM))
 sys.path.insert(0, str(ROOT.parent))  # envs/g1
 sys.path.insert(0, str(Path(__file__).parent))
 
-LIB = ROOT / "skilluse/data/frame_library_v0"
+LIB = ROOT / "skilluse/data/frame_library_v4"
 
 
 def _shim_mjlab_compat():
@@ -69,6 +69,14 @@ def yaw_of_quat_torch(q):
 def rot_z(xy, yaw):
     c, s = torch.cos(yaw), torch.sin(yaw)
     return torch.stack((xy[..., 0]*c - xy[..., 1]*s, xy[..., 0]*s + xy[..., 1]*c), dim=-1)
+
+def damage_step(dmg, rb):
+    for attr in (f'damage_taken_{rb}_step',):
+        v = getattr(dmg, attr, None)
+        if v is not None:
+            return v.squeeze(-1) if v.dim() > 1 else v
+    return 0.0
+
 
 def anchor_ori_feature(robot_quat, motion_quat):
     rotation = quat_mul_torch(quat_conj(robot_quat), motion_quat)
@@ -135,7 +143,7 @@ class MotionGraphLibrary:
 
 class GraphHarness:
     def __init__(self, num_envs, device='cuda:0', checkpoint=None,
-                 padded_manifest=None, seed=0, auto_reset=False):
+                 padded_manifest=None, seed=0, auto_reset=False, lib=None):
         from mjlab_combat import make_g1_combat_env
         sys.path.insert(0, str(SM / 'scripts'))
         from eval_cpose import load_actor, make_policy
@@ -151,7 +159,9 @@ class GraphHarness:
         self.actor, saved = load_actor(checkpoint, device)
         self.policy = make_policy(self.actor, 'dense')
 
-        padded_manifest = padded_manifest or (LIB / 'padded_clips/manifest.json')
+        libdir = Path(lib) if lib else LIB
+        self.libdir = libdir
+        padded_manifest = padded_manifest or (libdir / 'padded_clips/manifest.json')
         if not Path(padded_manifest).exists():
             from measure_transition_costs import build_padded_manifest
             build_padded_manifest(LIB / 'padded_clips')
@@ -162,8 +172,8 @@ class GraphHarness:
         self.motion_id = torch.zeros(n, 2, dtype=torch.long, device=device)
         self.frame_id = torch.zeros(n, 2, dtype=torch.long, device=device)
 
-        owners = json.load(open(LIB / 'frame_owners.json'))
-        self.entry_fids = np.load(LIB / 'entry_frames.npy')
+        owners = json.load(open(libdir / 'frame_owners.json'))
+        self.entry_fids = np.load(libdir / 'entry_frames.npy')
         self.e_motion = torch.as_tensor([owners[int(f)]['clip_idx'] for f in self.entry_fids], dtype=torch.long, device=device)
         self.e_frame = torch.as_tensor([owners[int(f)]['t'] for f in self.entry_fids], dtype=torch.long, device=device)
         self.entry_cats = [owners[int(f)]['cat'] for f in self.entry_fids]
@@ -193,7 +203,7 @@ class GraphHarness:
         self._torso_idx = {}
 
         # ---- macro 锚点表(stride-5 时间抽象) ----
-        ainfo_path = LIB / 'anchor_info.json'
+        ainfo_path = libdir / 'anchor_info.json'
         if ainfo_path.exists():
             ainfo = json.load(open(ainfo_path))
             self.macro_len = ainfo['stride']
@@ -207,7 +217,12 @@ class GraphHarness:
             alut = torch.full_like(self.mf_lut, -1)
             alut[self.a_motion, self.a_frame] = torch.arange(self.n_anchors, device=device)
             self.a_lut = alut
-            self.a_idle = [k for k, c in enumerate(self.a_cats) if c == 'idle'][0]
+            idles = [k for k, c in enumerate(self.a_cats) if c == 'idle']
+            if idles:
+                self.a_idle = idles[0]
+            else:
+                nonmirror = [k for k, c in enumerate(self.a_cats) if 'mirror' not in c]
+                self.a_idle = nonmirror[0] if nonmirror else 0
         else:
             self.n_anchors = 0
 
@@ -234,7 +249,11 @@ class GraphHarness:
         self._last_obs = obs
         n = self.num_envs
         idle_entries = [k for k, c in enumerate(self.entry_cats) if c == 'idle']
-        self.idle_entry = idle_entries[0]
+        if idle_entries:
+            self.idle_entry = idle_entries[0]
+        else:
+            nm = [k for k, c in enumerate(self.entry_cats) if 'mirror' not in c]
+            self.idle_entry = nm[0] if nm else 0
         e0 = torch.full((n,), self.idle_entry, dtype=torch.long, device=self.device)
         allids = torch.arange(n, device=self.device)
         for rb in (0, 1):
@@ -377,6 +396,9 @@ class GraphHarness:
         # 2) macro_len 控制步
         rew_sum = torch.zeros(n, device=dev)
         done_any = torch.zeros(n, dtype=torch.bool, device=dev)
+        dmg = self.env.scene['combat_damage']
+        dmg_a_sum = torch.zeros(n, device=dev)  # robot_a 受到的伤害
+        dmg_b_sum = torch.zeros(n, device=dev)  # robot_b 受到的伤害(a 输出)
         for _ in range(self.macro_len):
             actions = torch.zeros(n, 2, 29, device=dev)
             for rb in (0, 1):
@@ -386,6 +408,8 @@ class GraphHarness:
             obs, reward, terminated, time_out, extras = self.env.step(joint_action)
             self._last_obs = obs
             rew_sum += reward
+            dmg_a_sum += damage_step(dmg, 'a')
+            dmg_b_sum += damage_step(dmg, 'b')
             done_any |= (terminated | time_out).bool()
             # 指针逐帧推进(不超过 clip 末——padding 物理上可播,且 clip 末锚点跳走是高层职责)
             lengths = self.graph_lib.lengths()
@@ -397,5 +421,5 @@ class GraphHarness:
             self.history = torch.roll(self.history, -1, dims=2)
             self.history[:, :, -1] = cur
         done = done_any
-        return self._last_obs, rew_sum, done, {}
+        return self._last_obs, rew_sum, done, {'dmg_dealt': dmg_b_sum, 'dmg_taken': dmg_a_sum}
 

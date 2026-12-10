@@ -1,0 +1,135 @@
+"""rsl-rl VecEnv 适配器:macro harness + 奖励方案 v1 + 冻结对手轮换。
+
+奖励(REWARD_SCHEME.md):
+  R = w_hit*(dmg_dealt - dmg_taken) - w_face*max(0,θ-30°) - w_dist*max(0,d-0.7)
+  shaping 在 macro 结束后评估;打击/被击为 5 个控制步的伤害量累积。
+
+对手:同构 MLPModel(含 categorical 分布),确定性(argmax)推理。
+gen0 = 随机初始化冻结;每 300 update 训练循环快照学习者 → set_opponent。
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import torch
+from tensordict import TensorDict
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+from graph_harness import GraphHarness  # noqa: E402
+
+V4 = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v4'
+
+
+class MacroCombatVecEnv:
+    """rsl-rl VecEnv 鸭子接口实现。"""
+
+    def __init__(self, num_envs=512, device='cuda:0', seed=0,
+                 w_hit=100.0, w_face=0.05, w_dist=0.02,
+                 theta_free=0.524, d_free=0.7, d_cap=2.5):
+        self.num_envs = num_envs
+        self.device = device
+        self.num_actions = 1  # 离散标量动作(1024 选 1)——storage 形状 (steps,nenv,1)
+        self.n_choices = 1024
+        self.h = GraphHarness(num_envs=num_envs, device=device, seed=seed,
+                              auto_reset=True, lib=V4)
+        self.h.reset()
+        self.h.reset_macro()
+        # 奖励权重
+        self.w_hit, self.w_face, self.w_dist = w_hit, w_face, w_dist
+        self.theta_free, self.d_free = theta_free, d_free
+        self.d_excess_cap = d_cap - d_free
+        # rsl-rl 接口需要的属性
+        self.max_episode_length = 300  # macro 步 = 30s
+        self.episode_length_buf = torch.zeros(num_envs, device=device, dtype=torch.long)
+        self.cfg = {}
+        # 观测维度
+        obs = self._obs_all()
+        self.num_obs = obs.shape[-1]
+        self._obs_cache = obs
+        # 冻结对手:随机初始化(gen0)——结构与学习者一致
+        self.opponent = self._make_actor().to(device)
+        for p in self.opponent.parameters():
+            p.requires_grad_(False)
+        self.opponent_gen = 0
+
+    def _make_actor(self):
+        from rsl_rl.models import MLPModel
+        from actor_categorical import CategoricalDistribution
+        dummy = TensorDict({'policy': torch.zeros(1, self.num_obs, device=self.device)},
+                           batch_size=[1])
+        return MLPModel(dummy, {'actor': ['policy']}, 'actor', self.num_actions,
+                        hidden_dims=(512, 512),
+                        distribution_cfg={'class_name': CategoricalDistribution,
+                                          'n_choices': self.n_choices})
+
+    # ---------- 观测 ----------
+    def _obs_all(self):
+        h = self.h
+        return torch.cat((h._last_obs['actor_a'], h.cat_onehot_macro(0)), dim=-1)
+
+    def _obs_b(self):
+        h = self.h
+        return torch.cat((h._last_obs['actor_b'], h.cat_onehot_macro(1)), dim=-1)
+
+    def get_observations(self):
+        return TensorDict({'policy': self._obs_cache}, batch_size=[self.num_envs])
+
+    # ---------- 对手 ----------
+    def set_opponent(self, state_dict, gen):
+        self.opponent.load_state_dict(state_dict)
+        self.opponent.eval()
+        self.opponent_gen = gen
+
+    @torch.no_grad()
+    def _opponent_anchors(self):
+        td = TensorDict({'policy': self._obs_b()}, batch_size=[self.num_envs])
+        return self.opponent(td).squeeze(-1).long()  # 确定性前向 = argmax
+
+    # ---------- 奖励状态量 ----------
+    def _facing_error(self):
+        """robot_a 朝向与指向 robot_b 方向的夹角 |wrap| ∈ [0,π]"""
+        h = self.h
+        xa, ya, _ = h._robot_state('robot_a')
+        xb, _, _ = h._robot_state('robot_b')
+        dxy = xb - xa
+        ang = torch.atan2(dxy[:, 1], dxy[:, 0])
+        diff = (ya - ang + torch.pi) % (2 * torch.pi) - torch.pi
+        return diff.abs()
+
+    # ---------- 主接口 ----------
+    def step(self, actions):
+        act_a = actions.squeeze(-1).long()
+        act_b = self._opponent_anchors()
+        _obs, _rew_env, done, extras = self.h.macro_step(act_a, act_b)
+        self.episode_length_buf += 1
+
+        # ---- 奖励方案 v1 ----
+        dmg_dealt = extras['dmg_dealt']
+        dmg_taken = extras['dmg_taken']
+        theta = self._facing_error()
+        d = self.h.pair_distance()
+        p_face = self.w_face * (theta - self.theta_free).clamp(min=0)
+        p_dist = self.w_dist * (d - self.d_free).clamp(min=0).clamp(max=self.d_excess_cap)
+        rew = self.w_hit * (dmg_dealt - dmg_taken) - p_face - p_dist
+
+        # ---- done / reset ----
+        did = done.nonzero(as_tuple=False).squeeze(-1)
+        if len(did):
+            self.h.reset_envs_macro(did)
+            self.episode_length_buf[did] = 0
+
+        self._obs_cache = self._obs_all()
+        dones = done.clone().float()
+        ex = {'time_outs': torch.zeros_like(dones),
+              'dmg_dealt': dmg_dealt, 'dmg_taken': dmg_taken,
+              'p_face': p_face, 'p_dist': p_dist}
+        return self.get_observations(), rew, dones, ex
+
+    def reset(self):
+        self.h.reset()
+        self.h.reset_macro()
+        self.episode_length_buf.zero_()
+        self._obs_cache = self._obs_all()
+        return self.get_observations()

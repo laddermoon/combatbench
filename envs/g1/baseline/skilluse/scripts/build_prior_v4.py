@@ -17,11 +17,19 @@ C_CONT, J_TOTAL = 4.0, 1.0
 
 
 def main():
-    cost = np.load(OUT / 'cost_matrix_macro.npy')
+    import torch
+    raw_meas = torch.load(OUT / 'curves_raw.pt', weights_only=False)
+    cnt = raw_meas['pair_count'].clamp(min=1).float()
+    mean_curve = (raw_meas['curve_sum'] / cnt[:, :, None]).numpy()
+    baseline = (raw_meas['baseline_sum'] / cnt).numpy()
+    # 增量成本: 跳后 3 步奖励相对跳前稳态基线的下降(可为负=跳转反而改善跟踪)
+    cost = (baseline[:, :, None] - mean_curve[:, :, :3]).mean(axis=2)
+    np.save(OUT / 'cost_matrix_incremental.npy', cost)
+    print('增量成本已重算(baseline-relative)')
     info = json.load(open(V4 / 'anchor_info.json'))
     acont = np.array(info['continuation'])
     NA = cost.shape[0]
-    print('cost matrix:', cost.shape)
+    print('cost matrix:', cost.shape, 'min %.4f max %.4f neg_frac %.3f' % (cost.min(), cost.max(), (cost < 0).mean()))
 
     # --- raw 核权重 ---
     raw = np.exp(-cost / TAU)

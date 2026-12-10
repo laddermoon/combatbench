@@ -17,7 +17,7 @@ sys.path.insert(0, str(VENDOR))
 sys.path.insert(0, str(SM))
 sys.path.insert(0, str(Path(__file__).parent))
 
-LIB = ROOT / "skilluse/data/frame_library_v0"
+LIB = ROOT / "skilluse/data/frame_library_v4"
 MEASURE_STEPS = 10
 MACRO_LEN = 5
 
