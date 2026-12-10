@@ -135,7 +135,7 @@ class MotionGraphLibrary:
 
 class GraphHarness:
     def __init__(self, num_envs, device='cuda:0', checkpoint=None,
-                 padded_manifest=None, seed=0):
+                 padded_manifest=None, seed=0, auto_reset=False):
         from mjlab_combat import make_g1_combat_env
         sys.path.insert(0, str(SM / 'scripts'))
         from eval_cpose import load_actor, make_policy
@@ -156,7 +156,7 @@ class GraphHarness:
             from measure_transition_costs import build_padded_manifest
             build_padded_manifest(LIB / 'padded_clips')
         self.graph_lib = MotionGraphLibrary(padded_manifest, num_envs, device)
-        self.env = make_g1_combat_env(num_envs=num_envs, device=device, seed=seed, auto_reset=False)
+        self.env = make_g1_combat_env(num_envs=num_envs, device=device, seed=seed, auto_reset=auto_reset)
 
         n = num_envs
         self.motion_id = torch.zeros(n, 2, dtype=torch.long, device=device)
@@ -181,8 +181,13 @@ class GraphHarness:
             if nxt >= 0 and owners[int(self.entry_fids[nxt])]['clip_idx'] == owners[int(f)]['clip_idx']:
                 cont[k] = nxt
         self.cont_of = torch.as_tensor(cont, dtype=torch.long, device=device)
-        # (motion,frame) -> entry idx 哈希
+        # (motion,frame) -> entry idx 哈希 + 向量化 lookup 表
         self._mf_to_entry = {(int(self.e_motion[k]), int(self.e_frame[k])): k for k in range(len(self.entry_fids))}
+        n_motions = int(self.e_motion.max().item()) + 1
+        maxlen = int(max(self.graph_lib.lengths()).item()) + 1
+        lut = torch.full((n_motions, maxlen + 1), -1, dtype=torch.long, device=device)
+        lut[self.e_motion, self.e_frame] = torch.arange(len(self.entry_fids), device=device)
+        self.mf_lut = lut
 
         self.history = torch.zeros(n, 2, HIST, OBS_DIM, device=device)
         self._torso_idx = {}
@@ -210,13 +215,25 @@ class GraphHarness:
         self._last_obs = obs
         n = self.num_envs
         idle_entries = [k for k, c in enumerate(self.entry_cats) if c == 'idle']
-        e0 = torch.full((n,), idle_entries[0], dtype=torch.long, device=self.device)
+        self.idle_entry = idle_entries[0]
+        e0 = torch.full((n,), self.idle_entry, dtype=torch.long, device=self.device)
         allids = torch.arange(n, device=self.device)
         for rb in (0, 1):
             self._jump(allids, rb, e0)
         cur = self._make_obs()
         self.history[:] = cur[:, :, None, :].expand(-1, -1, HIST, -1).clone()
         return obs
+
+    def reset_envs(self, env_ids):
+        """auto_reset 后修复指定 env 的图状态:重锚定到 idle + 重置历史。"""
+        n = len(env_ids)
+        if n == 0:
+            return
+        e0 = torch.full((n,), self.idle_entry, dtype=torch.long, device=self.device)
+        for rb in (0, 1):
+            self._jump(env_ids, rb, e0)
+        cur = self._make_obs()
+        self.history[env_ids] = cur[env_ids][:, :, None, :].expand(-1, -1, HIST, -1).clone()
 
     def _make_obs(self):
         obs_a = self._last_obs['actor_a'][:, :97]
@@ -230,10 +247,8 @@ class GraphHarness:
         return torch.stack(outs, dim=1)
 
     def current_entries(self, rb):
-        n = self.num_envs
-        keys = torch.stack((self.motion_id[:, rb], self.frame_id[:, rb]), dim=1).cpu().numpy()
-        return torch.as_tensor([self._mf_to_entry.get((int(m), int(f)), 0) for m, f in keys],
-                               dtype=torch.long, device=self.device)
+        idx = self.mf_lut[self.motion_id[:, rb], self.frame_id[:, rb]]
+        return idx.clamp(min=0)
 
     def step(self, entries_a, entries_b):
         """高层动作语义:选择下一步参考窗的起点 entry。
