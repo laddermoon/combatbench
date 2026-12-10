@@ -27,7 +27,7 @@ class MacroCombatVecEnv:
 
     def __init__(self, num_envs=512, device='cuda:0', seed=0,
                  w_hit=100.0, w_face=0.05, w_dist=0.02,
-                 theta_free=0.524, d_free=0.7, d_cap=2.5):
+                 theta_free=0.524, d_free=0.7):
         self.num_envs = num_envs
         self.device = device
         self.num_actions = 1  # 离散标量动作(1024 选 1)——storage 形状 (steps,nenv,1)
@@ -39,7 +39,6 @@ class MacroCombatVecEnv:
         # 奖励权重
         self.w_hit, self.w_face, self.w_dist = w_hit, w_face, w_dist
         self.theta_free, self.d_free = theta_free, d_free
-        self.d_excess_cap = d_cap - d_free
         # rsl-rl 接口需要的属性
         self.max_episode_length = 300  # macro 步 = 30s
         self.episode_length_buf = torch.zeros(num_envs, device=device, dtype=torch.long)
@@ -111,7 +110,7 @@ class MacroCombatVecEnv:
         theta = self._facing_error()
         d = self.h.pair_distance()
         p_face = self.w_face * (theta - self.theta_free).clamp(min=0)
-        p_dist = self.w_dist * (d - self.d_free).clamp(min=0).clamp(max=self.d_excess_cap)
+        p_dist = self.w_dist * (d - self.d_free).clamp(min=0)
         rew = self.w_hit * (dmg_dealt - dmg_taken) - p_face - p_dist
 
         # ---- done / reset ----
