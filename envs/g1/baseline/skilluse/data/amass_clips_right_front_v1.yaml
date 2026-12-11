@@ -1,0 +1,436 @@
+meta:
+  name: amass_combat_right_front_v1
+  stance: 单面抱架,右手在前(right-lead orthodox)。不做镜像——所有clip保持原始单手位
+  source: AMASS/ACCAD retargeted npz in supermimic amass_core_v1
+  npz_dir: envs/g1/baseline/supermimic/data/motions/amass_core_v1
+  handwritten_spec: data/amassdata_right_front.md
+  generated: '2026-12-11 (rev3: single-sided, no mirror)'
+  notes:
+  - 单面版:所有攻击动作按右前架语义选取(jab=右前手,cross=左后手等)
+  - seconds 为截取后有效时长;trim_start/trim_end 为原clip秒区间,None端=到头/尾
+  - 相对rev2的变化:防守恢复全部12条,bounce恢复(截取前2s),jab/backfist/body_jab换为right版,roundhouse_leading/push_kick换为right版
+stats:
+  clips: 40
+  seconds_raw_full: 135.1
+  seconds_final: 106.2
+categories:
+  movement:
+    desc: 移动,转身,姿态准备
+    count: 8
+    seconds: 22.1
+    entries:
+    - id: accad_m2ma_stances_d1_stand_to_ready
+      npz: accad_m2ma_stances_d1_stand_to_ready.npz
+      seconds_full: 2.92
+      trim_start: 0.0
+      trim_end: 2.92
+      seconds: 2.92
+      fps: 50
+      mirror: false
+      subtype: stance
+      user_note: 站姿到抱架
+    - id: accad_mawt_e9_side_step_left
+      npz: accad_mawt_e9_side_step_left.npz
+      seconds_full: 2.24
+      trim_start: 0.0
+      trim_end: 2.24
+      seconds: 2.24
+      fps: 50
+      mirror: false
+      subtype: sidestep
+      user_note: 左右移动
+    - id: accad_mawt_e10_side_step_right
+      npz: accad_mawt_e10_side_step_right.npz
+      seconds_full: 1.88
+      trim_start: 0.0
+      trim_end: 1.88
+      seconds: 1.88
+      fps: 50
+      mirror: false
+      subtype: sidestep
+      user_note: 左右移动
+    - id: accad_mawt_e1_turn_around_right
+      npz: accad_mawt_e1_turn_around_right.npz
+      seconds_full: 14.32
+      trim_start: 0
+      trim_end: 2.5
+      seconds: 2.5
+      fps: 50
+      mirror: false
+      subtype: turn
+      user_note: 内转外转,取前2.5秒
+    - id: accad_mawt_e2_turn_around_left
+      npz: accad_mawt_e2_turn_around_left.npz
+      seconds_full: 13.04
+      trim_start: 0
+      trim_end: 2.5
+      seconds: 2.5
+      fps: 50
+      mirror: false
+      subtype: turn
+      user_note: 内转外转,取前2.5秒
+    - id: accad_mawt_e4_quick_advance
+      npz: accad_mawt_e4_quick_advance.npz
+      seconds_full: 3.72
+      trim_start: 0.0
+      trim_end: 3.72
+      seconds: 3.72
+      fps: 50
+      mirror: false
+      subtype: advance
+      user_note: 抱架下前进
+    - id: accad_mawt_e6_quick_retreat
+      npz: accad_mawt_e6_quick_retreat.npz
+      seconds_full: 5.32
+      trim_start: 1.0
+      trim_end: 5.32
+      seconds: 4.32
+      fps: 50
+      mirror: false
+      subtype: retreat
+      user_note: 抱架下后退,取第1秒开始到最后
+    - id: accad_mawt_e8_bounce
+      npz: accad_mawt_e8_bounce.npz
+      seconds_full: 7.52
+      trim_start: 0
+      trim_end: 2.0
+      seconds: 2.0
+      fps: 50
+      mirror: false
+      subtype: bounce
+      user_note: 原地跳步,取前两秒
+  defense:
+    desc: 防守:格挡/闪避/下蹲
+    count: 12
+    seconds: 31.5
+    entries:
+    - id: accad_mawt_e11_block_left_high
+      npz: accad_mawt_e11_block_left_high.npz
+      seconds_full: 2.64
+      trim_start: 0.0
+      trim_end: 2.64
+      seconds: 2.64
+      fps: 50
+      mirror: false
+      subtype: block
+      user_note: 防守
+    - id: accad_mawt_e13_block_right_high
+      npz: accad_mawt_e13_block_right_high.npz
+      seconds_full: 3.04
+      trim_start: 0.0
+      trim_end: 3.04
+      seconds: 3.04
+      fps: 50
+      mirror: false
+      subtype: block
+      user_note: 防守
+    - id: accad_mawt_e15_block_left_middle
+      npz: accad_mawt_e15_block_left_middle.npz
+      seconds_full: 2.28
+      trim_start: 0.0
+      trim_end: 2.28
+      seconds: 2.28
+      fps: 50
+      mirror: false
+      subtype: block
+      user_note: 防守
+    - id: accad_mawt_e16_block_right_middle
+      npz: accad_mawt_e16_block_right_middle.npz
+      seconds_full: 2.48
+      trim_start: 0.0
+      trim_end: 2.48
+      seconds: 2.48
+      fps: 50
+      mirror: false
+      subtype: block
+      user_note: 防守
+    - id: accad_mawt_e19_dodge_left_t2
+      npz: accad_mawt_e19_dodge_left_t2.npz
+      seconds_full: 2.54
+      trim_start: 0.0
+      trim_end: 2.54
+      seconds: 2.54
+      fps: 50
+      mirror: false
+      subtype: dodge
+      user_note: 防守
+    - id: accad_mawt_e19_dodge_left
+      npz: accad_mawt_e19_dodge_left.npz
+      seconds_full: 2.18
+      trim_start: 0.0
+      trim_end: 2.18
+      seconds: 2.18
+      fps: 50
+      mirror: false
+      subtype: dodge
+      user_note: 防守
+    - id: accad_mawt_e20_dodge_right
+      npz: accad_mawt_e20_dodge_right.npz
+      seconds_full: 2.74
+      trim_start: 0.0
+      trim_end: 2.74
+      seconds: 2.74
+      fps: 50
+      mirror: false
+      subtype: dodge
+      user_note: 防守
+    - id: accad_mawt_e21_duck_left
+      npz: accad_mawt_e21_duck_left.npz
+      seconds_full: 2.72
+      trim_start: 0.0
+      trim_end: 2.72
+      seconds: 2.72
+      fps: 50
+      mirror: false
+      subtype: duck
+      user_note: 防守
+    - id: accad_mawt_e22_duck_right
+      npz: accad_mawt_e22_duck_right.npz
+      seconds_full: 2.52
+      trim_start: 0.0
+      trim_end: 2.52
+      seconds: 2.52
+      fps: 50
+      mirror: false
+      subtype: duck
+      user_note: 防守
+    - id: accad_mawt_e14_block_right_low
+      npz: accad_mawt_e14_block_right_low.npz
+      seconds_full: 2.92
+      trim_start: 0.0
+      trim_end: 2.92
+      seconds: 2.92
+      fps: 50
+      mirror: false
+      subtype: block
+      user_note: 防守
+    - id: accad_mawt_e17_block_middle_high
+      npz: accad_mawt_e17_block_middle_high.npz
+      seconds_full: 2.52
+      trim_start: 0.0
+      trim_end: 2.52
+      seconds: 2.52
+      fps: 50
+      mirror: false
+      subtype: block
+      user_note: 防守
+    - id: accad_mawt_e18_block_middle_low
+      npz: accad_mawt_e18_block_middle_low.npz
+      seconds_full: 2.94
+      trim_start: 0.0
+      trim_end: 2.94
+      seconds: 2.94
+      fps: 50
+      mirror: false
+      subtype: block
+      user_note: 防守
+  kicks:
+    desc: 攻击:腿法
+    count: 10
+    seconds: 27.3
+    entries:
+    - id: accad_m2ma_kicks_g3_front_kick
+      npz: accad_m2ma_kicks_g3_front_kick.npz
+      seconds_full: 2.28
+      trim_start: 0.0
+      trim_end: 2.28
+      seconds: 2.28
+      fps: 50
+      mirror: false
+      subtype: front_kick
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g3_sidekick_leading_right
+      npz: accad_m2ma_kicks_g3_sidekick_leading_right.npz
+      seconds_full: 1.94
+      trim_start: 0.0
+      trim_end: 1.94
+      seconds: 1.94
+      fps: 50
+      mirror: false
+      subtype: sidekick
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g4_spinning_back_kick
+      npz: accad_m2ma_kicks_g4_spinning_back_kick.npz
+      seconds_full: 2.72
+      trim_start: 0.0
+      trim_end: 2.72
+      seconds: 2.72
+      fps: 50
+      mirror: false
+      subtype: spinning_back_kick
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g5_back_kick
+      npz: accad_m2ma_kicks_g5_back_kick.npz
+      seconds_full: 2.24
+      trim_start: 0.0
+      trim_end: 2.24
+      seconds: 2.24
+      fps: 50
+      mirror: false
+      subtype: back_kick
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g8_roundhouse_left
+      npz: accad_m2ma_kicks_g8_roundhouse_left.npz
+      seconds_full: 2.52
+      trim_start: 0.0
+      trim_end: 2.52
+      seconds: 2.52
+      fps: 50
+      mirror: false
+      subtype: roundhouse
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g11_roundhouse_leading_right
+      npz: accad_m2ma_kicks_g11_roundhouse_leading_right.npz
+      seconds_full: 3.32
+      trim_start: 0.0
+      trim_end: 3.32
+      seconds: 3.32
+      fps: 50
+      mirror: false
+      subtype: roundhouse
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g16_double_kick
+      npz: accad_m2ma_kicks_g16_double_kick.npz
+      seconds_full: 3.94
+      trim_start: 0.0
+      trim_end: 3.94
+      seconds: 3.94
+      fps: 50
+      mirror: false
+      subtype: double_kick
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g7_capoera
+      npz: accad_m2ma_kicks_g7_capoera.npz
+      seconds_full: 2.3
+      trim_start: 0.0
+      trim_end: 2.3
+      seconds: 2.3
+      fps: 50
+      mirror: false
+      subtype: capoeira
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g18_push_kick_right
+      npz: accad_m2ma_kicks_g18_push_kick_right.npz
+      seconds_full: 2.84
+      trim_start: 0.0
+      trim_end: 2.84
+      seconds: 2.84
+      fps: 50
+      mirror: false
+      subtype: push_kick
+      user_note: 腿法
+    - id: accad_m2ma_kicks_g19_reverse_spin_cresent_left
+      npz: accad_m2ma_kicks_g19_reverse_spin_cresent_left.npz
+      seconds_full: 3.22
+      trim_start: 0.0
+      trim_end: 3.22
+      seconds: 3.22
+      fps: 50
+      mirror: false
+      subtype: crescent_kick
+      user_note: 腿法
+  punches:
+    desc: 攻击:拳法
+    count: 10
+    seconds: 25.3
+    entries:
+    - id: accad_m2ma_punches_e2_jab_right
+      npz: accad_m2ma_punches_e2_jab_right.npz
+      seconds_full: 2.82
+      trim_start: 0.0
+      trim_end: 2.82
+      seconds: 2.82
+      fps: 50
+      mirror: false
+      subtype: jab
+      user_note: 拳法
+    - id: accad_m2ma_punches_e3_cross_left
+      npz: accad_m2ma_punches_e3_cross_left.npz
+      seconds_full: 3.24
+      trim_start: 0.0
+      trim_end: 3.24
+      seconds: 3.24
+      fps: 50
+      mirror: false
+      subtype: cross
+      user_note: 拳法
+    - id: accad_m2ma_punches_e5_hook_left
+      npz: accad_m2ma_punches_e5_hook_left.npz
+      seconds_full: 2.68
+      trim_start: 0.0
+      trim_end: 2.68
+      seconds: 2.68
+      fps: 50
+      mirror: false
+      subtype: hook
+      user_note: 拳法
+    - id: accad_m2ma_punches_e6_hook_right
+      npz: accad_m2ma_punches_e6_hook_right.npz
+      seconds_full: 2.54
+      trim_start: 0.0
+      trim_end: 2.54
+      seconds: 2.54
+      fps: 50
+      mirror: false
+      subtype: hook
+      user_note: 拳法
+    - id: accad_m2ma_punches_e7_uppercut_left
+      npz: accad_m2ma_punches_e7_uppercut_left.npz
+      seconds_full: 2.54
+      trim_start: 0.0
+      trim_end: 2.54
+      seconds: 2.54
+      fps: 50
+      mirror: false
+      subtype: uppercut
+      user_note: 拳法
+    - id: accad_m2ma_punches_e8_uppercut_right
+      npz: accad_m2ma_punches_e8_uppercut_right.npz
+      seconds_full: 2.54
+      trim_start: 0.0
+      trim_end: 2.54
+      seconds: 2.54
+      fps: 50
+      mirror: false
+      subtype: uppercut
+      user_note: 拳法
+    - id: accad_m2ma_punches_e9_body_hook_left
+      npz: accad_m2ma_punches_e9_body_hook_left.npz
+      seconds_full: 2.72
+      trim_start: 0.0
+      trim_end: 2.72
+      seconds: 2.72
+      fps: 50
+      mirror: false
+      subtype: hook
+      user_note: 拳法
+    - id: accad_m2ma_punches_e12_backfist_right
+      npz: accad_m2ma_punches_e12_backfist_right.npz
+      seconds_full: 2.42
+      trim_start: 0.0
+      trim_end: 2.42
+      seconds: 2.42
+      fps: 50
+      mirror: false
+      subtype: backfist
+      user_note: 拳法
+    - id: accad_m2ma_punches_e14_body_cross_left_t2
+      npz: accad_m2ma_punches_e14_body_cross_left_t2.npz
+      seconds_full: 2.14
+      trim_start: 0.0
+      trim_end: 2.14
+      seconds: 2.14
+      fps: 50
+      mirror: false
+      subtype: cross
+      user_note: 拳法
+    - id: accad_m2ma_punches_e15_body_jab_right
+      npz: accad_m2ma_punches_e15_body_jab_right.npz
+      seconds_full: 1.68
+      trim_start: 0.0
+      trim_end: 1.68
+      seconds: 1.68
+      fps: 50
+      mirror: false
+      subtype: jab
+      user_note: 拳法
