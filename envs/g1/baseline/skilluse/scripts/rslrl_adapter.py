@@ -43,8 +43,8 @@ class MacroCombatVecEnv:
     """rsl-rl VecEnv 鸭子接口实现。"""
 
     def __init__(self, num_envs=512, device='cuda:0', seed=0,
-                 w_hit=100.0, w_face=0.05, w_dist=0.02,
-                 theta_free=0.524, d_free=0.7, lib=V4):
+                 w_hit=100.0, w_face=0.05, w_dist=0.02, w_fall=50.0, w_fall_opp=10.0,
+                 theta_free=1.0472, d_free=0.7, lib=V4):
         self.num_envs = num_envs
         self.device = device
         self.num_actions = 1  # 离散标量动作(n_choices 选 1)——storage 形状 (steps,nenv,1)
@@ -54,7 +54,7 @@ class MacroCombatVecEnv:
         self.h.reset()
         self.h.reset_macro()
         # 奖励权重
-        self.w_hit, self.w_face, self.w_dist = w_hit, w_face, w_dist
+        self.w_hit, self.w_face, self.w_dist, self.w_fall, self.w_fall_opp = w_hit, w_face, w_dist, w_fall, w_fall_opp
         self.theta_free, self.d_free = theta_free, d_free
         # rsl-rl 接口需要的属性
         self.max_episode_length = 300  # macro 步 = 30s
@@ -111,7 +111,7 @@ class MacroCombatVecEnv:
 
     @torch.no_grad()
     def _opponent_anchors(self):
-        """按每 env 分派的对手推理,stochastic 采样(非 argmax)。"""
+        """按每 env 分派的对手推理,原生概率采样(非 argmax)。"""
         out = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         obs_b = self._obs_b()
         for idx in range(len(self.opp_pool)):
@@ -119,7 +119,7 @@ class MacroCombatVecEnv:
             if len(mask) == 0:
                 continue
             logits = self.opp_pool[idx].mlp(self.opp_pool[idx].obs_normalizer(obs_b[mask]))
-            out[mask] = rank_geometric_sample(logits)
+            out[mask] = torch.distributions.Categorical(logits=logits).sample()
         return out
 
     # ---------- 奖励状态量 ----------
@@ -140,14 +140,16 @@ class MacroCombatVecEnv:
         _obs, _rew_env, done, extras = self.h.macro_step(act_a, act_b)
         self.episode_length_buf += 1
 
-        # ---- 奖励方案 v1 ----
+        # ---- 奖励方案 v1 + 倒地惩罚 ----
         dmg_dealt = extras['dmg_dealt']
         dmg_taken = extras['dmg_taken']
+        fell_a = extras['fell_a']
         theta = self._facing_error()
         d = self.h.pair_distance()
         p_face = self.w_face * (theta - self.theta_free).clamp(min=0)
         p_dist = self.w_dist * (d - self.d_free).clamp(min=0)
-        rew = self.w_hit * (dmg_dealt - dmg_taken) - p_face - p_dist
+        p_fall = self.w_fall * fell_a.float() - self.w_fall_opp * extras['fell_b'].float()
+        rew = self.w_hit * (dmg_dealt - dmg_taken) - p_face - p_dist - p_fall
 
         # ---- done / reset ----
         did = done.nonzero(as_tuple=False).squeeze(-1)
@@ -161,7 +163,8 @@ class MacroCombatVecEnv:
         dones = done.clone().float()
         ex = {'time_outs': torch.zeros_like(dones),
               'dmg_dealt': dmg_dealt, 'dmg_taken': dmg_taken,
-              'p_face': p_face, 'p_dist': p_dist}
+              'p_face': p_face, 'p_dist': p_dist, 'p_fall': p_fall,
+              'fell_a': fell_a.float(), 'fell_b': extras['fell_b'].float()}
         return self.get_observations(), rew, dones, ex
 
     def reset(self):

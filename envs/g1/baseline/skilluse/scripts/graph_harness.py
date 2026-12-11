@@ -144,7 +144,7 @@ class MotionGraphLibrary:
 class GraphHarness:
     def __init__(self, num_envs, device='cuda:0', checkpoint=None,
                  padded_manifest=None, seed=0, auto_reset=False, lib=None,
-                 render_mode=None):
+                 render_mode=None, fall_height=0.45):
         from mjlab_combat import make_g1_combat_env
         sys.path.insert(0, str(SM / 'scripts'))
         from eval_cpose import load_actor, make_policy
@@ -156,6 +156,9 @@ class GraphHarness:
 
         self.device = device
         self.num_envs = num_envs
+        self.fall_height = fall_height
+        self.down_a = torch.zeros(num_envs, dtype=torch.bool, device=device)
+        self.down_b = torch.zeros(num_envs, dtype=torch.bool, device=device)
         checkpoint = checkpoint or SM / 'runs/full86_warmstart/policy_best.pt'
         self.actor, saved = load_actor(checkpoint, device)
         self.policy = make_policy(self.actor, 'dense')
@@ -296,6 +299,9 @@ class GraphHarness:
         # 2) macro_len 控制步
         rew_sum = torch.zeros(n, device=dev)
         done_any = torch.zeros(n, dtype=torch.bool, device=dev)
+        env_term = torch.zeros(n, dtype=torch.bool, device=dev)  # env 层终止(自动物理重置)
+        fall_evt_a = torch.zeros(n, dtype=torch.bool, device=dev)  # 本 macro 内 a 摔倒事件(站→倒边沿)
+        fall_evt_b = torch.zeros(n, dtype=torch.bool, device=dev)
         dmg = self.env.scene['combat_damage']
         dmg_a_sum = torch.zeros(n, device=dev)  # robot_a 受到的伤害
         dmg_b_sum = torch.zeros(n, device=dev)  # robot_b 受到的伤害(a 输出)
@@ -312,7 +318,18 @@ class GraphHarness:
             rew_sum += reward
             dmg_a_sum += damage_step(dmg, 'a')
             dmg_b_sum += damage_step(dmg, 'b')
+            env_term |= (terminated | time_out).bool()
             done_any |= (terminated | time_out).bool()
+            # 倒地状态跟踪(不终止):骨盆高度低于阈值记为 down,站→倒边沿记摔倒事件
+            # (倒地后一般 <0.3,duck 类最低 ~0.55;倒地后仍可攻击,跟踪器有机会自行站起)
+            za = self.env.scene['robot_a'].data.body_link_pos_w[:, 0, 2]
+            zb = self.env.scene['robot_b'].data.body_link_pos_w[:, 0, 2]
+            down_a = za < self.fall_height
+            down_b = zb < self.fall_height
+            fall_evt_a |= down_a & ~self.down_a
+            fall_evt_b |= down_b & ~self.down_b
+            self.down_a = down_a
+            self.down_b = down_b
             # 指针逐帧推进(不超过 clip 末——padding 物理上可播,且 clip 末锚点跳走是高层职责)
             lengths = self.graph_lib.lengths()
             for rb in (0, 1):
@@ -323,5 +340,7 @@ class GraphHarness:
             self.history = torch.roll(self.history, -1, dims=2)
             self.history[:, :, -1] = cur
         done = done_any
-        return self._last_obs, rew_sum, done, {'dmg_dealt': dmg_b_sum, 'dmg_taken': dmg_a_sum}
+        return self._last_obs, rew_sum, done, {'dmg_dealt': dmg_b_sum, 'dmg_taken': dmg_a_sum,
+                                               'fell_a': fall_evt_a, 'fell_b': fall_evt_b,
+                                               'env_term': env_term}
 
