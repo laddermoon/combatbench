@@ -159,7 +159,7 @@ class GraphHarness:
         self.fall_height = fall_height
         self.down_a = torch.zeros(num_envs, dtype=torch.bool, device=device)
         self.down_b = torch.zeros(num_envs, dtype=torch.bool, device=device)
-        checkpoint = checkpoint or SM / 'runs/full86_warmstart/policy_best.pt'
+        checkpoint = checkpoint or SM / 'runs/amass344/policy_best.pt'
         self.actor, saved = load_actor(checkpoint, device)
         self.policy = make_policy(self.actor, 'dense')
 
