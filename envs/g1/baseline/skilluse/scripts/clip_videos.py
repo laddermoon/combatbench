@@ -22,18 +22,19 @@ from graph_harness import (MotionGraphLibrary, anchor_ori_feature, yaw_of_quat_t
                            TRACKED_BODIES, ANCHOR_IDX, FUTURE, HIST, OBS_DIM, SM, ROOT)  # noqa: E402
 
 V4 = ROOT / 'skilluse/data/frame_library_v4'
+LIBDIR = V4  # 可由 --lib 覆盖
 sys.path.insert(0, str(ROOT.parent))  # envs/g1
 
 
-def build_v4_manifest():
+def build_manifest():
     """v4 clips 已含 +9 padding,manifest 直接列文件。"""
-    man_dir = V4 / 'padded_clips'
+    man_dir = LIBDIR / 'padded_clips'
     man_dir.mkdir(parents=True, exist_ok=True)
     man_path = man_dir / 'manifest.json'
     if man_path.exists():
         return man_path
     clips = []
-    for f in sorted((V4 / 'clips').glob('*.npz')):
+    for f in sorted((LIBDIR / 'clips').glob('*.npz')):
         d = np.load(f)
         # 复制到 padded_clips 目录(manifest 相对路径解析)
         dst = man_dir / f.name
@@ -63,7 +64,7 @@ def render_ref(clip_name, out_path, device='cuda:0', stride=1, env=None):
     if own:
         env = make_env(device)
         env.reset()
-    d = np.load(V4 / 'clips' / f'{clip_name}.npz')
+    d = np.load(LIBDIR / 'clips' / f'{clip_name}.npz')
     ent = env.scene['robot']
     import imageio.v2 as imageio
     writer = imageio.get_writer(out_path, fps=int(50 / stride), codec='libx264', quality=8)
@@ -101,7 +102,7 @@ def render_track(clip_name, out_path, device='cuda:0', stride=1, checkpoint=None
     actor, _ = load_actor(checkpoint, device)
     policy = make_policy(actor, 'dense')
 
-    man_path = build_v4_manifest()
+    man_path = build_manifest()
     glib = MotionGraphLibrary(man_path, 1, device)
     mi = clip_index(man_path, clip_name)
     nframes = json.load(open(man_path))['clips'][mi]['frames']
@@ -167,12 +168,17 @@ def main():
     p.add_argument('--out', default=None)
     p.add_argument('--outdir', default=None)
     p.add_argument('--device', default='cuda:0')
+    p.add_argument('--lib', default='v4', choices=['v4', 'amass_rf'])
+    p.add_argument('--checkpoint', default=None)
     args = p.parse_args()
 
+    global LIBDIR
+    if args.lib == 'amass_rf':
+        LIBDIR = ROOT / 'skilluse/data/frame_library_amass_rf'
     if args.mode == 'all':
-        outdir = Path(args.outdir or V4 / 'videos')
+        outdir = Path(args.outdir or LIBDIR / 'videos')
         outdir.mkdir(parents=True, exist_ok=True)
-        meta = json.load(open(V4 / 'clips_meta.json'))
+        meta = json.load(open(LIBDIR / 'clips_meta.json'))
         results = []
         env_ref = make_env(args.device)
         env_ref.reset()
@@ -181,7 +187,7 @@ def main():
             cn = m['name']
             print('=== %s' % cn, flush=True)
             render_ref(cn, str(outdir / f'{cn}_ref.mp4'), args.device, env=env_ref)
-            r = render_track(cn, str(outdir / f'{cn}_track.mp4'), args.device, env=env_track)
+            r = render_track(cn, str(outdir / f'{cn}_track.mp4'), args.device, checkpoint=args.checkpoint, env=env_track)
             results.append({'clip': cn, **r})
             print('   track: fell=%s rootz_min=%.2f final=%.2f' % (r['fell'], r['rootz_min'], r['rootz_final']), flush=True)
         json.dump(results, open(outdir / 'track_report.json', 'w'), indent=1)
