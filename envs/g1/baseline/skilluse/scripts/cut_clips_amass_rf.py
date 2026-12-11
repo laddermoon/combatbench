@@ -1,7 +1,7 @@
 """按 amass_clips_right_front_v1.yaml 切单面右前架 AMASS clips → frame_library_amass_rf/clips/
 独立新库,不覆盖 frame_library_v4。无镜像。锚点 stride=5帧(0.1s)@50fps。
 切割规则(用户指定):
-  - 尾锚点后必须有 >4 帧(>=5)真实数据 —— AMASS 尾部多为抱架静止段,自然满足
+  - 尾锚点后必须有 >=4 帧真实数据 —— AMASS 尾部多为抱架静止段,自然满足
   - 数据要求尾锚点后有 13 帧: 不足部分用尾帧复制 padding(nf = na*5+9, 与 v4 同形)
 """
 import math
@@ -17,7 +17,7 @@ YAML = Path('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/amass
 FPS = 50.0
 FRAME_KEYS = ['joint_pos', 'joint_vel', 'body_pos_w', 'body_quat_w', 'body_lin_vel_w', 'body_ang_vel_w']
 TAIL_AFTER_ANCHOR = 13   # 数据要求: 尾锚点后总帧数(含 padding)
-MIN_REAL_AFTER = 5       # 切割要求: 尾锚点后真实帧数下限(>4)
+MIN_REAL_AFTER = 4       # 切割要求: 尾锚点后真实帧数下限(>=4)
 
 
 def main():
