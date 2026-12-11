@@ -241,9 +241,8 @@ def track_clip(clip_name, out_path, tracker, device='cuda:0', env=None):
         idx = np.minimum(t + np.array([1, 2, 3, 4, 5]), nf - 1)
         ref_pos = kp_pos_all[idx]    # (5,5,3)
         ref_quat = kp_quat_all[idx]  # (5,5,4)
-        # root ref: xy 用机器人当前, z 用 clip 当前帧目标高度
-        rp = pos.copy()
-        rp[2] = root_pos_all[min(t, nf - 1), 2]
+        # root ref: 当前时刻 clip 参考骨盆位置(含 xy!——语义是参考系锚点,不是机器人位置)
+        rp = root_pos_all[min(t, nf - 1)].copy()
 
         raw = tracker.step(pos, quat, jp, jv, avb, ref_pos, ref_quat, rp)
         act = torch.tensor(raw, dtype=torch.float32, device=device)[None]
