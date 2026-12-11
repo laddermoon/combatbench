@@ -30,6 +30,28 @@ from general_motion_retargeting import GeneralMotionRetargeting as GMR  # noqa: 
 from general_motion_retargeting.utils.smpl import (  # noqa: E402
     get_smplx_data_offline_fast, load_smplx_file)
 
+def prealign_root(rt, frame):
+    """Initialize the root to the frame-0 pelvis target before burn-in.
+
+    Without this, clips whose initial pelvis orientation is far from the
+    upright zero pose fail to converge: the feet are anchored in world at
+    position cost 100, so the large rotation cannot complete without
+    transiently violating the anchors — a least-squares trap with pelvis
+    orientation error stuck at ~2.1 rad. The spine3 task then compensates
+    by pinning waist_pitch at the BACKWARD limit for the whole clip
+    (observed: e12_backfist_right torso arched backward throughout).
+    Pre-aligning the free joint collapses frame-0 errors to ~0.1 rad and
+    the waist stays near zero. Verified: converges to the same fixed point
+    even after 2000 iterations without pre-alignment; converges cleanly
+    in ~200 iterations with it.
+    """
+    rt.update_targets(rt.to_numpy(frame))
+    tgt = rt.human_body_to_task1['pelvis'].transform_target_to_world
+    q = rt.configuration.q.copy()
+    q[0:3] = tgt.translation()
+    q[3:7] = tgt.rotation().parameters()
+    rt.configuration.update(q)
+
 MOCAP_AMASS = COMBATBENCH / 'mocap' / 'amass'
 AMASS_ROOTS = [MOCAP_AMASS / 'smplx_gender_specific',
                MOCAP_AMASS / 'smplx_from_smplh']
@@ -132,6 +154,7 @@ def retarget_one(npz_path):
     frames, fps = get_smplx_data_offline_fast(
         smplx_data, body_model, smplx_output, tgt_fps=TGT_FPS)
     rt = GMR(actual_human_height=h, src_human='smplx', tgt_robot='unitree_g1')
+    prealign_root(rt, frames[0])
     for _ in range(BURN_IN):
         rt.retarget(frames[0])
     qpos = np.asarray([rt.retarget(f) for f in frames], np.float32)
