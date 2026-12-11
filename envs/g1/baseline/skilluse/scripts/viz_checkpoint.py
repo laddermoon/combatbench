@@ -40,17 +40,19 @@ def main():
     p.add_argument('--out', default=None)
     p.add_argument('--steps', type=int, default=300, help='macro 步数(300=30s)')
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--lib', default='amass_rf', choices=['v4', 'amass_rf'])
     args = p.parse_args()
 
     ckpt = Path(args.ckpt) if args.ckpt else latest_ckpt(args.run_dir)
     out = args.out or str(ckpt.parent / f'viz_{ckpt.stem}.mp4')
 
     from graph_harness import GraphHarness
-    from rslrl_adapter import MacroCombatVecEnv  # noqa: F401  (复用其 _make_actor 构造)
+    from rslrl_adapter import MacroCombatVecEnv, V4, AMASS_RF  # noqa: F401  (复用其 _make_actor 构造)
 
     dev = 'cuda:0'
+    lib = AMASS_RF if args.lib == 'amass_rf' else V4
     h = GraphHarness(num_envs=1, device=dev, seed=args.seed,
-                     auto_reset=False, render_mode='rgb_array')
+                     auto_reset=False, render_mode='rgb_array', lib=lib)
     h.reset()
     h.reset_macro()
 
@@ -58,7 +60,7 @@ def main():
     env_shell = MacroCombatVecEnv.__new__(MacroCombatVecEnv)  # 仅借构造器,不起环境
     env_shell.num_obs = h._last_obs['actor_a'].shape[-1] + h.cat_onehot_macro(0).shape[-1]
     env_shell.num_actions = 1
-    env_shell.n_choices = 1024
+    env_shell.n_choices = h.n_anchors
     env_shell.device = dev
     actor = env_shell._make_actor().to(dev)
     actor.load_state_dict(load_sd(ckpt))

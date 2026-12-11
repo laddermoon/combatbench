@@ -56,8 +56,9 @@ def main():
                     out[k] = np.concatenate([arr, np.broadcast_to(tail, padshape).copy()], axis=0)
                 else:
                     out[k] = arr
-            out['fps'] = d['fps']
-            out['joint_names'] = d['joint_names']
+            for k in d.keys():  # 非标量元数据字段全量保留(body_names/quaternion_order/...)
+                if k not in FRAME_KEYS and k not in out:
+                    out[k] = d[k]
             np.savez(OUT / 'clips' / f'{name}.npz', **out)
             meta.append({'name': name, 'category': cat, 'subtype': e['subtype'],
                          'src': name, 'f0': f0, 'nframes': nf, 'n_anchor': na,

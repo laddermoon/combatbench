@@ -12,7 +12,7 @@ import torch
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from rslrl_adapter import MacroCombatVecEnv  # noqa: E402
+from rslrl_adapter import MacroCombatVecEnv, V4, AMASS_RF  # noqa: E402
 from actor_categorical import CategoricalDistribution  # noqa: E402
 
 ROTATE_EVERY = 200
@@ -59,16 +59,20 @@ def main():
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--smoke', action='store_true')
+    p.add_argument('--lib', default='amass_rf', choices=['v4', 'amass_rf'])
     args = p.parse_args()
 
     run_dir = Path(args.run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    env = MacroCombatVecEnv(num_envs=args.num_envs, device=args.device, seed=args.seed)
+    lib = AMASS_RF if args.lib == 'amass_rf' else V4
+    env = MacroCombatVecEnv(num_envs=args.num_envs, device=args.device, seed=args.seed, lib=lib)
     print(f'[train] env ready: obs_dim={env.num_obs} nenv={args.num_envs}', flush=True)
 
     from rsl_rl.runners.on_policy_runner import OnPolicyRunner
     cfg = make_cfg()
+    cfg['actor']['distribution_cfg']['n_choices'] = env.n_choices
+    print(f'[train] lib={lib} n_choices={env.n_choices}', flush=True)
     runner = OnPolicyRunner(env, cfg, log_dir=str(run_dir), device=args.device)
 
     rotate_every = 2 if args.smoke else ROTATE_EVERY

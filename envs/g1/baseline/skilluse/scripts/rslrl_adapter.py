@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE))
 from graph_harness import GraphHarness  # noqa: E402
 
 V4 = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v4'
+AMASS_RF = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_amass_rf'
 
 
 def rank_geometric_sample(logits, ratio=0.5):
@@ -43,13 +44,13 @@ class MacroCombatVecEnv:
 
     def __init__(self, num_envs=512, device='cuda:0', seed=0,
                  w_hit=100.0, w_face=0.05, w_dist=0.02,
-                 theta_free=0.524, d_free=0.7):
+                 theta_free=0.524, d_free=0.7, lib=V4):
         self.num_envs = num_envs
         self.device = device
-        self.num_actions = 1  # 离散标量动作(1024 选 1)——storage 形状 (steps,nenv,1)
-        self.n_choices = 1024
+        self.num_actions = 1  # 离散标量动作(n_choices 选 1)——storage 形状 (steps,nenv,1)
         self.h = GraphHarness(num_envs=num_envs, device=device, seed=seed,
-                              auto_reset=True, lib=V4)
+                              auto_reset=True, lib=lib)
+        self.n_choices = self.h.n_anchors
         self.h.reset()
         self.h.reset_macro()
         # 奖励权重
