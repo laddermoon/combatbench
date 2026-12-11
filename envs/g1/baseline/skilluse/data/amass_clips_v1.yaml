@@ -1,0 +1,557 @@
+meta:
+  name: amass_combat_v1
+  source: AMASS/ACCAD retargeted npz, mirrored variants pre-generated in supermimic amass_core_v1
+  npz_dir: envs/g1/baseline/supermimic/data/motions/amass_core_v1
+  handwritten_spec: data/amassdata.md
+  generated: '2026-12-11'
+  notes:
+  - mirror=true 的clip需同时收入原版与_mirror版(镜像npz已存在)
+  - trim=true 的clip含冗余段落(尤其turn_around两条13-14s),切clip时需人工框选有效区间
+  - optional=true 是用户标注可选项(bounce)
+  - sidestep c24/c25 已天然成对(左/右),无需镜像
+stats:
+  clips: 47
+  seconds_raw: 158.5
+  seconds_with_mirror: 304.0
+categories:
+  movement:
+    desc: 移动,转身,姿态准备
+    count: 12
+    seconds_raw: 64.0
+    seconds_with_mirror: 115.0
+    entries:
+    - id: accad_m2ma_stances_d1_stand_to_ready
+      npz: accad_m2ma_stances_d1_stand_to_ready.npz
+      mirror_npz: accad_m2ma_stances_d1_stand_to_ready_mirror.npz
+      seconds: 2.92
+      fps: 50
+      frames: 146
+      mirror: true
+      trim: false
+      optional: false
+      subtype: stance
+      user_note: 站姿有抱架，需要镜像
+    - id: accad_m2ma_stances_d16_switch_stance_and_bounce
+      npz: accad_m2ma_stances_d16_switch_stance_and_bounce.npz
+      mirror_npz: null
+      seconds: 4.88
+      fps: 50
+      frames: 244
+      mirror: false
+      trim: false
+      optional: false
+      subtype: stance
+      user_note: 切换抱架，不需要镜像
+    - id: accad_m2r_c24_quick_sidestep_left
+      npz: accad_m2r_c24_quick_sidestep_left.npz
+      mirror_npz: null
+      seconds: 1.98
+      fps: 50
+      frames: 99
+      mirror: false
+      trim: false
+      optional: false
+      subtype: sidestep
+      user_note: 平身左右跨步
+    - id: accad_m2r_c25_quick_sidestep_right
+      npz: accad_m2r_c25_quick_sidestep_right.npz
+      mirror_npz: null
+      seconds: 1.98
+      fps: 50
+      frames: 99
+      mirror: false
+      trim: false
+      optional: false
+      subtype: sidestep
+      user_note: 平身左右跨步
+    - id: accad_mawt_e9_side_step_left
+      npz: accad_mawt_e9_side_step_left.npz
+      mirror_npz: accad_mawt_e9_side_step_left_mirror.npz
+      seconds: 2.24
+      fps: 50
+      frames: 112
+      mirror: true
+      trim: false
+      optional: false
+      subtype: other
+      user_note: 抱架下左右移动，需要镜像
+    - id: accad_mawt_e10_side_step_right
+      npz: accad_mawt_e10_side_step_right.npz
+      mirror_npz: accad_mawt_e10_side_step_right_mirror.npz
+      seconds: 1.88
+      fps: 50
+      frames: 94
+      mirror: true
+      trim: false
+      optional: false
+      subtype: other
+      user_note: 抱架下左右移动，需要镜像
+    - id: accad_mawt_e1_turn_around_right
+      npz: accad_mawt_e1_turn_around_right.npz
+      mirror_npz: accad_mawt_e1_turn_around_right_mirror.npz
+      seconds: 14.32
+      fps: 50
+      frames: 716
+      mirror: true
+      trim: true
+      optional: false
+      subtype: turn
+      user_note: 抱架下内转外转，需要截取和镜像
+    - id: accad_mawt_e2_turn_around_left
+      npz: accad_mawt_e2_turn_around_left.npz
+      mirror_npz: accad_mawt_e2_turn_around_left_mirror.npz
+      seconds: 13.04
+      fps: 50
+      frames: 652
+      mirror: true
+      trim: true
+      optional: false
+      subtype: turn
+      user_note: 抱架下内转外转，需要截取和镜像
+    - id: accad_mawt_e4_quick_advance
+      npz: accad_mawt_e4_quick_advance.npz
+      mirror_npz: accad_mawt_e4_quick_advance_mirror.npz
+      seconds: 3.72
+      fps: 50
+      frames: 186
+      mirror: true
+      trim: false
+      optional: false
+      subtype: advance
+      user_note: 抱架下前进，后退，需要镜像
+    - id: accad_mawt_e6_quick_retreat
+      npz: accad_mawt_e6_quick_retreat.npz
+      mirror_npz: accad_mawt_e6_quick_retreat_mirror.npz
+      seconds: 5.32
+      fps: 50
+      frames: 266
+      mirror: true
+      trim: false
+      optional: false
+      subtype: retreat
+      user_note: 抱架下前进，后退，需要镜像
+    - id: accad_mawt_e7_super_fast_advance
+      npz: accad_mawt_e7_super_fast_advance.npz
+      mirror_npz: null
+      seconds: 4.22
+      fps: 50
+      frames: 211
+      mirror: false
+      trim: false
+      optional: false
+      subtype: advance
+      user_note: 换抱架前进
+    - id: accad_mawt_e8_bounce
+      npz: accad_mawt_e8_bounce.npz
+      mirror_npz: accad_mawt_e8_bounce_mirror.npz
+      seconds: 7.52
+      fps: 50
+      frames: 376
+      mirror: true
+      trim: true
+      optional: true
+      subtype: bounce
+      user_note: 原地跳步，需要截取和镜像（可以不要）
+  defense:
+    desc: 防守:格挡/闪避/下蹲
+    count: 12
+    seconds_raw: 31.5
+    seconds_with_mirror: 63.0
+    entries:
+    - id: accad_mawt_e11_block_left_high
+      npz: accad_mawt_e11_block_left_high.npz
+      mirror_npz: accad_mawt_e11_block_left_high_mirror.npz
+      seconds: 2.64
+      fps: 50
+      frames: 132
+      mirror: true
+      trim: false
+      optional: false
+      subtype: block
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e13_block_right_high
+      npz: accad_mawt_e13_block_right_high.npz
+      mirror_npz: accad_mawt_e13_block_right_high_mirror.npz
+      seconds: 3.04
+      fps: 50
+      frames: 152
+      mirror: true
+      trim: false
+      optional: false
+      subtype: block
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e14_block_right_low
+      npz: accad_mawt_e14_block_right_low.npz
+      mirror_npz: accad_mawt_e14_block_right_low_mirror.npz
+      seconds: 2.92
+      fps: 50
+      frames: 146
+      mirror: true
+      trim: false
+      optional: false
+      subtype: block
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e15_block_left_middle
+      npz: accad_mawt_e15_block_left_middle.npz
+      mirror_npz: accad_mawt_e15_block_left_middle_mirror.npz
+      seconds: 2.28
+      fps: 50
+      frames: 114
+      mirror: true
+      trim: false
+      optional: false
+      subtype: block
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e16_block_right_middle
+      npz: accad_mawt_e16_block_right_middle.npz
+      mirror_npz: accad_mawt_e16_block_right_middle_mirror.npz
+      seconds: 2.48
+      fps: 50
+      frames: 124
+      mirror: true
+      trim: false
+      optional: false
+      subtype: block
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e17_block_middle_high
+      npz: accad_mawt_e17_block_middle_high.npz
+      mirror_npz: accad_mawt_e17_block_middle_high_mirror.npz
+      seconds: 2.52
+      fps: 50
+      frames: 126
+      mirror: true
+      trim: false
+      optional: false
+      subtype: block
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e18_block_middle_low
+      npz: accad_mawt_e18_block_middle_low.npz
+      mirror_npz: accad_mawt_e18_block_middle_low_mirror.npz
+      seconds: 2.94
+      fps: 50
+      frames: 147
+      mirror: true
+      trim: false
+      optional: false
+      subtype: block
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e19_dodge_left_t2
+      npz: accad_mawt_e19_dodge_left_t2.npz
+      mirror_npz: accad_mawt_e19_dodge_left_t2_mirror.npz
+      seconds: 2.54
+      fps: 50
+      frames: 127
+      mirror: true
+      trim: false
+      optional: false
+      subtype: dodge
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e19_dodge_left
+      npz: accad_mawt_e19_dodge_left.npz
+      mirror_npz: accad_mawt_e19_dodge_left_mirror.npz
+      seconds: 2.18
+      fps: 50
+      frames: 109
+      mirror: true
+      trim: false
+      optional: false
+      subtype: dodge
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e20_dodge_right
+      npz: accad_mawt_e20_dodge_right.npz
+      mirror_npz: accad_mawt_e20_dodge_right_mirror.npz
+      seconds: 2.74
+      fps: 50
+      frames: 137
+      mirror: true
+      trim: false
+      optional: false
+      subtype: dodge
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e21_duck_left
+      npz: accad_mawt_e21_duck_left.npz
+      mirror_npz: accad_mawt_e21_duck_left_mirror.npz
+      seconds: 2.72
+      fps: 50
+      frames: 136
+      mirror: true
+      trim: false
+      optional: false
+      subtype: duck
+      user_note: 防守，都需要镜像：
+    - id: accad_mawt_e22_duck_right
+      npz: accad_mawt_e22_duck_right.npz
+      mirror_npz: accad_mawt_e22_duck_right_mirror.npz
+      seconds: 2.52
+      fps: 50
+      frames: 126
+      mirror: true
+      trim: false
+      optional: false
+      subtype: duck
+      user_note: 防守，都需要镜像：
+  kicks:
+    desc: 攻击:腿法
+    count: 13
+    seconds_raw: 36.5
+    seconds_with_mirror: 73.0
+    entries:
+    - id: accad_m2ma_kicks_g3_front_kick
+      npz: accad_m2ma_kicks_g3_front_kick.npz
+      mirror_npz: accad_m2ma_kicks_g3_front_kick_mirror.npz
+      seconds: 2.28
+      fps: 50
+      frames: 114
+      mirror: true
+      trim: false
+      optional: false
+      subtype: front_kick
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g3_sidekick_leading_right
+      npz: accad_m2ma_kicks_g3_sidekick_leading_right.npz
+      mirror_npz: accad_m2ma_kicks_g3_sidekick_leading_right_mirror.npz
+      seconds: 1.94
+      fps: 50
+      frames: 97
+      mirror: true
+      trim: false
+      optional: false
+      subtype: sidekick
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g4_spinning_back_kick
+      npz: accad_m2ma_kicks_g4_spinning_back_kick.npz
+      mirror_npz: accad_m2ma_kicks_g4_spinning_back_kick_mirror.npz
+      seconds: 2.72
+      fps: 50
+      frames: 136
+      mirror: true
+      trim: false
+      optional: false
+      subtype: spinning_back_kick
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g5_back_kick
+      npz: accad_m2ma_kicks_g5_back_kick.npz
+      mirror_npz: accad_m2ma_kicks_g5_back_kick_mirror.npz
+      seconds: 2.24
+      fps: 50
+      frames: 112
+      mirror: true
+      trim: false
+      optional: false
+      subtype: back_kick
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g6_axe_kick
+      npz: accad_m2ma_kicks_g6_axe_kick.npz
+      mirror_npz: accad_m2ma_kicks_g6_axe_kick_mirror.npz
+      seconds: 2.84
+      fps: 50
+      frames: 142
+      mirror: true
+      trim: false
+      optional: false
+      subtype: axe_kick
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g8_roundhouse_left
+      npz: accad_m2ma_kicks_g8_roundhouse_left.npz
+      mirror_npz: accad_m2ma_kicks_g8_roundhouse_left_mirror.npz
+      seconds: 2.52
+      fps: 50
+      frames: 126
+      mirror: true
+      trim: false
+      optional: false
+      subtype: roundhouse
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g10_roundhouse_leading_left
+      npz: accad_m2ma_kicks_g10_roundhouse_leading_left.npz
+      mirror_npz: accad_m2ma_kicks_g10_roundhouse_leading_left_mirror.npz
+      seconds: 2.58
+      fps: 50
+      frames: 129
+      mirror: true
+      trim: false
+      optional: false
+      subtype: roundhouse
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g14_roundhouse_body_left
+      npz: accad_m2ma_kicks_g14_roundhouse_body_left.npz
+      mirror_npz: accad_m2ma_kicks_g14_roundhouse_body_left_mirror.npz
+      seconds: 2.68
+      fps: 50
+      frames: 134
+      mirror: true
+      trim: false
+      optional: false
+      subtype: roundhouse
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g16_double_kick
+      npz: accad_m2ma_kicks_g16_double_kick.npz
+      mirror_npz: accad_m2ma_kicks_g16_double_kick_mirror.npz
+      seconds: 3.94
+      fps: 50
+      frames: 197
+      mirror: true
+      trim: false
+      optional: false
+      subtype: double_kick
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g7_capoera
+      npz: accad_m2ma_kicks_g7_capoera.npz
+      mirror_npz: accad_m2ma_kicks_g7_capoera_mirror.npz
+      seconds: 2.3
+      fps: 50
+      frames: 115
+      mirror: true
+      trim: false
+      optional: false
+      subtype: capoeira
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g12_cresent_left
+      npz: accad_m2ma_kicks_g12_cresent_left.npz
+      mirror_npz: accad_m2ma_kicks_g12_cresent_left_mirror.npz
+      seconds: 2.72
+      fps: 50
+      frames: 136
+      mirror: true
+      trim: false
+      optional: false
+      subtype: crescent_kick
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g17_push_kick_left
+      npz: accad_m2ma_kicks_g17_push_kick_left.npz
+      mirror_npz: accad_m2ma_kicks_g17_push_kick_left_mirror.npz
+      seconds: 4.52
+      fps: 50
+      frames: 226
+      mirror: true
+      trim: false
+      optional: false
+      subtype: push_kick
+      user_note: 腿法，需要镜像
+    - id: accad_m2ma_kicks_g19_reverse_spin_cresent_left
+      npz: accad_m2ma_kicks_g19_reverse_spin_cresent_left.npz
+      mirror_npz: accad_m2ma_kicks_g19_reverse_spin_cresent_left_mirror.npz
+      seconds: 3.22
+      fps: 50
+      frames: 161
+      mirror: true
+      trim: false
+      optional: false
+      subtype: crescent_kick
+      user_note: 腿法，需要镜像
+  punches:
+    desc: 攻击:拳法
+    count: 10
+    seconds_raw: 26.5
+    seconds_with_mirror: 53.0
+    entries:
+    - id: accad_m2ma_punches_e1_jab_left
+      npz: accad_m2ma_punches_e1_jab_left.npz
+      mirror_npz: accad_m2ma_punches_e1_jab_left_mirror.npz
+      seconds: 3.28
+      fps: 50
+      frames: 164
+      mirror: true
+      trim: false
+      optional: false
+      subtype: jab
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e3_cross_left
+      npz: accad_m2ma_punches_e3_cross_left.npz
+      mirror_npz: accad_m2ma_punches_e3_cross_left_mirror.npz
+      seconds: 3.24
+      fps: 50
+      frames: 162
+      mirror: true
+      trim: false
+      optional: false
+      subtype: cross
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e5_hook_left
+      npz: accad_m2ma_punches_e5_hook_left.npz
+      mirror_npz: accad_m2ma_punches_e5_hook_left_mirror.npz
+      seconds: 2.68
+      fps: 50
+      frames: 134
+      mirror: true
+      trim: false
+      optional: false
+      subtype: hook
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e6_hook_right
+      npz: accad_m2ma_punches_e6_hook_right.npz
+      mirror_npz: accad_m2ma_punches_e6_hook_right_mirror.npz
+      seconds: 2.54
+      fps: 50
+      frames: 127
+      mirror: true
+      trim: false
+      optional: false
+      subtype: hook
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e7_uppercut_left
+      npz: accad_m2ma_punches_e7_uppercut_left.npz
+      mirror_npz: accad_m2ma_punches_e7_uppercut_left_mirror.npz
+      seconds: 2.54
+      fps: 50
+      frames: 127
+      mirror: true
+      trim: false
+      optional: false
+      subtype: uppercut
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e8_uppercut_right
+      npz: accad_m2ma_punches_e8_uppercut_right.npz
+      mirror_npz: accad_m2ma_punches_e8_uppercut_right_mirror.npz
+      seconds: 2.54
+      fps: 50
+      frames: 127
+      mirror: true
+      trim: false
+      optional: false
+      subtype: uppercut
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e9_body_hook_left
+      npz: accad_m2ma_punches_e9_body_hook_left.npz
+      mirror_npz: accad_m2ma_punches_e9_body_hook_left_mirror.npz
+      seconds: 2.72
+      fps: 50
+      frames: 136
+      mirror: true
+      trim: false
+      optional: false
+      subtype: hook
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e11_backfist_left
+      npz: accad_m2ma_punches_e11_backfist_left.npz
+      mirror_npz: accad_m2ma_punches_e11_backfist_left_mirror.npz
+      seconds: 2.3
+      fps: 50
+      frames: 115
+      mirror: true
+      trim: false
+      optional: false
+      subtype: backfist
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e14_body_cross_left_t2
+      npz: accad_m2ma_punches_e14_body_cross_left_t2.npz
+      mirror_npz: accad_m2ma_punches_e14_body_cross_left_t2_mirror.npz
+      seconds: 2.14
+      fps: 50
+      frames: 107
+      mirror: true
+      trim: false
+      optional: false
+      subtype: cross
+      user_note: 拳法，需要镜像
+    - id: accad_m2ma_punches_e16_body_jab_left
+      npz: accad_m2ma_punches_e16_body_jab_left.npz
+      mirror_npz: accad_m2ma_punches_e16_body_jab_left_mirror.npz
+      seconds: 2.52
+      fps: 50
+      frames: 126
+      mirror: true
+      trim: false
+      optional: false
+      subtype: jab
+      user_note: 拳法，需要镜像
