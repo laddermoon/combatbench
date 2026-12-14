@@ -122,6 +122,10 @@ class MacroCombatVecEnv:
             out[mask] = torch.distributions.Categorical(logits=logits).sample()
         return out
 
+    def _reassign_opponents(self, did):
+        """episode 结束时重抽对手。默认均匀;子类可覆盖实现加权/角色编排。"""
+        self.opp_assign[did] = torch.randint(len(self.opp_pool), (len(did),), device=self.device)
+
     # ---------- 奖励状态量 ----------
     def _facing_error(self):
         """robot_a 朝向与指向 robot_b 方向的夹角 |wrap| ∈ [0,π]"""
@@ -156,8 +160,7 @@ class MacroCombatVecEnv:
         if len(did):
             self.h.reset_envs_macro(did)
             self.episode_length_buf[did] = 0
-            # FSP:重开局的 env 重新均匀抽取对手
-            self.opp_assign[did] = torch.randint(len(self.opp_pool), (len(did),), device=self.device)
+            self._reassign_opponents(did)
 
         self._obs_cache = self._obs_all()
         dones = done.clone().float()
