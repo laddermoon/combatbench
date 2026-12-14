@@ -166,6 +166,8 @@ def main():
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--total-updates', type=int, default=TOTAL_UPDATES)
     p.add_argument('--smoke', action='store_true')
+    p.add_argument('--w-dist', type=float, default=None)
+    p.add_argument('--d-free', type=float, default=None)
     args = p.parse_args()
 
     masks, n_attack = build_masks()
@@ -179,9 +181,13 @@ def main():
     sync_dir.mkdir(parents=True, exist_ok=True)
 
     seed = args.seed + args.agent_id * 101
+    # 角色相关奖励:防守专员收紧交战距离(后退避税数学上不成立),攻击专员保持默认
+    is_defender = args.agent_id == n_attack
+    w_dist = args.w_dist if args.w_dist is not None else (0.2 if is_defender else 0.02)
+    d_free = args.d_free if args.d_free is not None else (0.7 if is_defender else 0.7)
     env = SpecialistVecEnv(num_envs=args.num_envs, device=args.device, seed=seed, lib=AMASS_RF,
                            masks=masks, agent_id=args.agent_id, n_attack=n_attack,
-                           sync_dir=sync_dir)
+                           sync_dir=sync_dir, w_dist=w_dist, d_free=d_free)
     print(f'[spec{args.agent_id}|{role}] env ready: legal={len(legal)} nenv={args.num_envs}',
           flush=True)
 
