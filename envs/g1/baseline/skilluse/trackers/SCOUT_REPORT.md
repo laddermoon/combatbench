@@ -84,11 +84,11 @@ MotionChallenge runtime 证明各 tracker reference 语义差异很大：
 
 关节顺序、默认姿态、action scale、clip、kp/kd 全部不能复用；必须以各 `policy.json`/checkpoint metadata 为准。
 
-## 4. 已下载权重
+## 4. 已备物料
 
-已验证下载约 779MB，全部在 `/data1/dev/tracker_scout/weights/`，精确路径、bytes、SHA-256 见 `WEIGHTS_MANIFEST.md`。覆盖：PinTracker-S、SONIC original/v1.1/low-latency、ScaleBFM-M、HEFT、Humanoid-GPT、GRIT、MimicLite、TeleopIT、ProtoMotions、MOSAIC、GMT、TWIST2、UFO、PMT。
+第一阶段的约 779MB 权重已扩展为完整物料库：`/data1/dev/tracker_scout/materials/`，共 **263 个文件、21,408,552,810 bytes**（约 19.94 GiB），并且每个文件都在 `/data1/dev/tracker_scout/evidence/materials_complete_manifest.json` 中记录了实际 bytes 与 SHA-256。覆盖三个实施批次：PinTracker-S/L、SONIC original/v1.1/low-latency、ScaleBFM-M/XL、HEFT、Humanoid-GPT、GRIT、MimicLite、TeleopIT、ProtoMotions、HoloMotion v1.3.1–v2.0.0；另备齐 MOSAIC/GMT、TWIST1/2、BFM-Zero、UFO、PMT、Any2Track-v2、OmniXtreme、TextOp 等对照物料。
 
-HoloMotion v2 已在 monorepo 本地存在（`envs/g1/baseline/holoboxing/submission/assets/lower.onnx`），不重复下载；SuperMimic 为现有本地基线。
+详细分组、关键 artifact、upstream 源码路径和第一轮下载 errata 见 `MATERIALS.md`。早期第一-pass 权重表仍在 `WEIGHTS_MANIFEST.md`，但后续接入应以 `MATERIALS.md` 与 machine-readable manifest 为准。
 
 ## 5. 推荐实施计划
 

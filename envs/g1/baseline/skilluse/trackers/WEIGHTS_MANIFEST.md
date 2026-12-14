@@ -1,5 +1,7 @@
 # 已下载 tracker 权重清单
 
+> **状态说明：本文件是第一阶段权重下载清单。** 后续已完成三批物料集中化；最新权威索引见 `MATERIALS.md`，完整逐文件 SHA-256 manifest 在 GPU 服务器 `/data1/dev/tracker_scout/evidence/materials_complete_manifest.json`，物料根目录为 `/data1/dev/tracker_scout/materials/`。
+
 根目录：`/data1/dev/tracker_scout/weights`（scratch workspace，不进 git）
 
 | 文件 | bytes | SHA-256 |
