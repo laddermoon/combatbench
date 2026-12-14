@@ -44,7 +44,7 @@ class MacroCombatVecEnv:
 
     def __init__(self, num_envs=512, device='cuda:0', seed=0,
                  w_hit=100.0, w_face=0.05, w_dist=0.02, w_fall=50.0, w_fall_opp=10.0,
-                 theta_free=1.0472, d_free=0.7, lib=V4):
+                 theta_lo=0.5236, theta_hi=1.5708, d_free=0.7, lib=V4):
         self.num_envs = num_envs
         self.device = device
         self.num_actions = 1  # 离散标量动作(n_choices 选 1)——storage 形状 (steps,nenv,1)
@@ -55,7 +55,7 @@ class MacroCombatVecEnv:
         self.h.reset_macro()
         # 奖励权重
         self.w_hit, self.w_face, self.w_dist, self.w_fall, self.w_fall_opp = w_hit, w_face, w_dist, w_fall, w_fall_opp
-        self.theta_free, self.d_free = theta_free, d_free
+        self.theta_lo, self.theta_hi, self.d_free = theta_lo, theta_hi, d_free
         # rsl-rl 接口需要的属性
         self.max_episode_length = 300  # macro 步 = 30s
         self.episode_length_buf = torch.zeros(num_envs, device=device, dtype=torch.long)
@@ -128,14 +128,19 @@ class MacroCombatVecEnv:
 
     # ---------- 奖励状态量 ----------
     def _facing_error(self):
-        """robot_a 朝向与指向 robot_b 方向的夹角 |wrap| ∈ [0,π]"""
+        """对手相对方位角(右侧为正)落在豁免带 [theta_lo, theta_hi] 之外的偏离量。
+
+        抱架统一右手在前,正确面向 = 对手在右前方 30°~90°(正右侧)扇区内。
+        yaw CCW 为正 ⇒ rel = wrap(ang - ya) 正值为左侧;b = -rel 正值为右侧。
+        """
         h = self.h
         xa, ya, _ = h._robot_state('robot_a')
         xb, _, _ = h._robot_state('robot_b')
         dxy = xb - xa
         ang = torch.atan2(dxy[:, 1], dxy[:, 0])
-        diff = (ya - ang + torch.pi) % (2 * torch.pi) - torch.pi
-        return diff.abs()
+        rel = (ang - ya + torch.pi) % (2 * torch.pi) - torch.pi
+        b = -rel
+        return (self.theta_lo - b).clamp(min=0) + (b - self.theta_hi).clamp(min=0)
 
     # ---------- 主接口 ----------
     def step(self, actions):
@@ -150,7 +155,7 @@ class MacroCombatVecEnv:
         fell_a = extras['fell_a']
         theta = self._facing_error()
         d = self.h.pair_distance()
-        p_face = self.w_face * (theta - self.theta_free).clamp(min=0)
+        p_face = self.w_face * theta
         p_dist = self.w_dist * (d - self.d_free).clamp(min=0)
         p_fall = self.w_fall * fell_a.float() - self.w_fall_opp * extras['fell_b'].float()
         rew = self.w_hit * (dmg_dealt - dmg_taken) - p_face - p_dist - p_fall

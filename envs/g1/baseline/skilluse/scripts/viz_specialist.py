@@ -25,6 +25,7 @@ def main():
     p.add_argument('--out', required=True)
     p.add_argument('--steps', type=int, default=300)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--defender', default=None, help='override defender policy path')
     args = p.parse_args()
 
     root = Path(args.run_root)
@@ -37,7 +38,7 @@ def main():
     num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats
 
     atk, blob = load_masked_actor(root / f'agent{args.seat}' / 'final_policy.pt', num_obs, h.n_anchors, dev)
-    dfd, _ = load_masked_actor(root / 'agent20' / 'final_policy.pt', num_obs, h.n_anchors, dev)
+    dfd, _ = load_masked_actor(args.defender or (root / 'agent20' / 'final_policy.pt'), num_obs, h.n_anchors, dev)
     role = blob.get('role', f'agent{args.seat}')
     print(f'[viz] {role} vs defender')
 
