@@ -1,125 +1,58 @@
-# 动作库 v4 数据处理方案（1024 锚点版）
+# 动作库数据处理方案(当前版:amass_combat_right_front_v1)
 
-## 1. 目标与总预算
+> **版本说明**:本文档描述当前实际使用的动作库。早期 v4 方案(kangning/robostriker
+> 数据 + 镜像扩增,1024 锚点)已被取代——因为抱架语义不统一,见 §1。
+> 历史版本见 git 历史。起身 clips 的入库记录保留在文末 §10。
+
+## 1. 当前库总览
 
 | 项 | 值 |
 |---|---|
-| 动作空间（锚点总数） | **1024** |
-| 锚点间距 | 5 帧（50fps 下 0.1s，即 macro 决策周期） |
-| 总帧数预算 | 1024 × 5 = 5120 帧 = 102s |
-| 非镜像数据预算 | 512 锚点 = 51.2s |
-| 镜像 | 每个 clip 生成镜像版本，镜像计入 1024 总预算 |
+| 库名 | `amass_combat_right_front_v1` |
+| 构建规格 | `amass_clips_right_front_v1.yaml`(rev3,2026-12-11) |
+| 人工选段规格 | `amassdata_right_front.md`(手写,含逐 clip 截取说明) |
+| clips | **40**(movement 8 / defense 12 / kicks 10 / punches 10) |
+| 有效时长 | 106.2s(原始截取前 135.1s) |
+| 锚点总数 | **1044**(间距 5 帧 = 0.1s = macro 决策周期) |
+| 帧库产物 | `frame_library_amass_rf/`(clips/padded_clips/anchor_frames/anchor_info/clips_meta/frame_owners/videos) |
 
-**预算分配结论（已核算）**:
-- 18 个非缓冲标注段合计 **442 锚点**（见第 3 节明细表）
-- kangning-044 作为缓冲 clip，容量 = 512 − 442 = **70 锚点（7.0s）**
-- 其标注段原长 8.59s（86 锚点），需削减 16 锚点
-- 512 × 2（镜像）= **1024，恰好打满**
+## 2. 关键设计决策:单面抱架,不做镜像
 
-## 2. 数据源
+**所有 clip 保持右前架(right-lead):右手在前,不做镜像扩增。**
+
+原因:攻击动作的语义依赖抱架手位——右前架下 jab=右前手快拳、cross=左后手重拳。
+v4 时代的镜像扩增把同一动作镜像成两种手位,导致"抱架语义混乱":
+策略学到的动作与身体朝向的对应关系不一致,面向 shaping 无从下手。
+单面化的直接后果之一就是现在的面向惩罚得以精确定义:
+对手应位于自己右前方 30°~90° 扇区(见 rslrl_adapter 的 theta_lo/theta_hi)。
+
+选段时按右前架语义选取:jab/backfist/body_jab 选 right 版,
+roundhouse_leading/push_kick 选 right 版(rev3 相对 rev2 的主要修订)。
+
+## 3. 数据源
 
 | 数据 | 路径 | 说明 |
 |---|---|---|
-| 标注 | `skilluse/data/annotations.json` | 19 段，秒级 start/end，人工标注 |
-| 运动数据 | `baseline/data/robostriker/motions_mjcf/boxing_20251226/kangning-XXX.npz` | **真正要切的数据**，50fps，keys: fps/joint_pos/joint_vel/body_pos_w/body_quat_w/body_lin_vel_w/body_ang_vel_w |
-| 镜像运动数据 | 同目录 `kangning-XXX_mirror.npz` | 上游已生成，**无需自己做镜像变换** |
-| 回放视频 | `baseline/data/robostriker/videos/boxing_20251226/kangning-XXX.mp4` | 仅用于人工核对内容，不参与数据切分 |
+| 运动数据 | AMASS/ACCAD retargeted npz,`envs/g1/baseline/supermimic/data/motions/amass_core_v1/` | 50fps,mjlab_motion_npz_v1 schema(joint_pos/body_pos_w/...) |
+| 人工选段 | `data/amassdata_right_front.md` | 手写,逐 clip 标注截取区间(如"内转外转各取前2.5秒","bounce取前2秒") |
+| 核对视频 | `baseline/data/amass/videos/amass_core_v1/` | 仅人工核对内容用 |
+| 构建产物规格 | `data/amass_clips_right_front_v1.yaml` | 结构化版本:每 clip 的 trim_start/trim_end/fps/subtype/user_note |
 
-注意：标注的秒级时间对应**视频时间轴**，而视频与运动 npz 同 fps（50）同长——
-已验证 kangning-001: 视频 22.7s = npz 1135 帧 / 50fps。**帧号换算直接 ×50**。
+## 4. 类别构成(40 clips)
 
-## 3. 切分规则
+| 类别 | clips | 时长 | 内容 |
+|---|---|---|---|
+| movement | 8 | 22.1s | 站姿到抱架/侧移/内外转/前进后退/跳步 |
+| defense | 12 | 31.5s | 格挡高中低×左右/闪避左右/下蹲左右 |
+| kicks | 10 | 27.3s | roundhouse×2/double/push/crescent/front/side/spinning_back/back/capoeira |
+| punches | 10 | 25.3s | jab×2/cross×2/hook×3/uppercut×2/backfist |
 
-对每个标注段 `(start, end)`:
+## 5. 锚点构建
 
-```
-dur      = end - start                    # 秒
-n_anchor = ceil(dur / 0.1)                # 锚点数,0.1s 倍数向上取整
-n_frames = n_anchor × 5 + 9               # 截取帧数(+9 为尾部 padding)
-f0       = round(start × 50)              # 起始帧
-截取      = npz[f0 : f0 + n_frames]        # 对所有逐帧数组统一切片
-```
-
-+9 padding 的原因：tracker 需要 10 帧未来参考窗 + macro 播放 5 帧，
-末 9 帧不能作为锚点只作 padding（与 v0-v3 一致）。
-
-### 逐 clip 明细（已按规则计算）
-
-| clip | start | end | dur | 锚点 | 帧数 | 截止帧校验 |
-|---|---|---|---|---|---|---|
-| kangning-001 | 4.09 | 5.88 | 1.79 | 18 | 99 | 需 ≤1135 ✓ |
-| kangning-002 | 6.78 | 7.84 | 1.06 | 11 | 64 | ✓ |
-| kangning-003 | 0.00 | 2.98 | 2.98 | 30 | 159 | ✓ |
-| kangning-004 | 2.98 | 4.29 | 1.31 | 14 | 79 | ✓ |
-| kangning-005 | 2.67 | 4.15 | 1.49 | 15 | 84 | ✓ |
-| kangning-006 | 9.36 | 10.64 | 1.28 | 13 | 74 | ✓ |
-| kangning-007 | 1.40 | 2.71 | 1.31 | 14 | 79 | ✓ |
-| kangning-010 | 4.19 | 7.32 | 3.13 | 32 | 169 | ✓ |
-| kangning-011 | 2.46 | 6.57 | 4.11 | 42 | 219 | ✓ |
-| kangning-012 | 2.23 | 7.59 | 5.36 | 54 | 279 | ✓ |
-| kangning-013 | 2.18 | 4.50 | 2.32 | 24 | 129 | ✓ |
-| kangning-014 | 2.34 | 4.47 | 2.14 | 22 | 119 | ✓ |
-| kangning-015 | 2.64 | 4.93 | 2.29 | 23 | 124 | ✓ |
-| kangning-016 | 1.44 | 4.44 | 2.99 | 30 | 159 | ✓ |
-| kangning-017 | 2.65 | 3.87 | 1.22 | 13 | 74 | ✓ |
-| kangning-021 | 1.96 | 4.06 | 2.10 | 21 | 114 | ✓ |
-| kangning-028 | 11.17 | 15.93 | 4.75 | 48 | 249 | ✓ |
-| kangning-030 | 4.57 | 6.34 | 1.77 | 18 | 99 | ✓ |
-| **kangning-044** | 8.49 | **15.49** | **7.00** | **70** | **359** | 缓冲,见第 4 节 |
-| 合计 | | | | **512** | | |
-
-## 4. kangning-044 缓冲处理
-
-- 标注段 8.486–17.072s（86 锚点）超出容量 16 锚点
-- 按 70 锚点截取 = 7.0s = 359 帧
-- **默认方案：start 对齐**（8.486s 起，截到 15.49s）——标注起点通常是刻意选的动作起点
-- 备选：end 对齐（10.07–17.07s）或人工重新指定子区间
-- **待确认**：044 的内容是什么、砍头还是砍尾（或用标注工具再看一遍选 7s 最优子段）
-
-## 5. 镜像规则
-
-- 每个非镜像 clip 从 `kangning-XXX.npz` 切出后，用**相同帧区间**从 `kangning-XXX_mirror.npz` 再切一份
-- 镜像 clip 继承相同锚点数/帧数，计入总预算
-- 产出库中镜像成对命名：`<cat>_NNN` / `<cat>_NNN_mirror`（沿用 v0 惯例）
-- 无需自行做左右对称变换——上游 mirror npz 已生成好
-
-## 6. 类别标注
-
-每段需要语义类别（16 类词表：idle / step_forward/back/left/right /
-lead_straight/rear_straight/lead_hook/rear_hook/lead_uppercut/rear_uppercut /
-turn_left/turn_right / duck/pull/weave 等，沿用现有词表）。
-**当前 annotations.json 的 note 全为空——类别信息缺失，需要补标注或人工指定**。
-这是开工前唯一的阻塞项。
-
-## 7. 建库流水线（切分之后的步骤）
-
-```
-1. cut_clips.py        按本方案切 npz → clips/<cat>_NNN.npz + clips_mirror
-2. build_frame_library_v4.py
-   - padded_clips(沿用 v3 的 padding 逻辑)
-   - frame_index.npz / library_meta.json / entry_frames.npy
-3. build_macro_anchors.py   stride-5 锚点表 → anchor_info.json(应为 1024 个)
-4. measure_macro_costs.py   重测 1024² 转移成本矩阵(单 GPU 几分钟)
-5. 构建 macro 先验(行内重配: 顺播质量 4 : 跳跃总质量 1)
-6. 冒烟视频验证
-```
-
-## 8. 验证清单
-
-- [ ] 每 clip 帧数 = 锚点×5+9，末尾不超源视频长度
-- [ ] 非镜像锚点合计 = 512，含镜像 = 1024
-- [ ] 每个切出的 clip 渲染视频人工核对（与标注意图一致）
-- [ ] 镜像 clip 与原版镜像对称（抽帧对比）
-- [ ] 锚点表 continuation 覆盖率统计（clip 尾锚点无顺播是正常的）
-- [ ] macro 成本矩阵顺播成本 p50 ≈ 0.016 量级（与 v3 一致则协议正确）
-
-## 9. 待确认事项
-
-1. **044 砍头还是砍尾**（默认砍尾=start 对齐）
-2. **每段的语义类别**——annotations.json 无 note，需要补充
-3. kangning-003 的 start=0.0：clip 从视频第 0 帧开始，首帧即接入点——确认无初始过渡态问题
-
----
+- 每 clip 按 trim 区间截取后,以 5 帧间距布设锚点,总长 1044 锚点
+- `padded_clips/`:clip 尾部 padding,使任意锚点都能顺播至少一个完整决策窗口
+- `frame_owners.json`:锚点→clip/帧归属;`anchor_frames.npy`:锚点帧索引
+- 攻击专员掩码即按 clip 归属生成(见 specialist_common.build_masks)
 
 ## 10. 倒地起身 clips(getup,2026-12-15 入库)
 
