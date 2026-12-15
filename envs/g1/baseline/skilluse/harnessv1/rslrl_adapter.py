@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 from graph_harness import GraphHarness  # noqa: E402
 
 V4 = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v4'
-AMASS_RF = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_amass_rf'
+AMASS_RF = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2'
 
 
 def rank_geometric_sample(logits, ratio=0.5):

@@ -16,7 +16,7 @@ from tensordict import TensorDict
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
-LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_amass_rf'
+LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2'
 SPEC_ROOT = HERE / 'runs' / 'spec_v2'
 DEFAULT_MAIN = HERE / 'runs' / 'main_v1' / 'final_policy.pt'
 

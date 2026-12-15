@@ -13,9 +13,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-LIB = Path('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_amass_rf')
+LIB = Path('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2')
 
-MOVEMENT_CATS = ('advance', 'retreat', 'sidestep', 'turn', 'bounce', 'idle')
+MOVEMENT_CATS = ('advance', 'retreat', 'sidestep', 'turn', 'bounce', 'idle', 'getup')
 DEFENSE_CATS = ('block', 'dodge', 'duck')
 ATTACK_CATS = ('jab', 'cross', 'hook', 'uppercut', 'backfist',
                'front_kick', 'roundhouse', 'push_kick', 'sidekick', 'back_kick',
@@ -52,7 +52,8 @@ def build_masks(lib=LIB):
     for seat, cid in enumerate(clips):
         atk_idx = [i for i, x in enumerate(anchors) if x['clip'] == cid]
         masks[seat] = sorted(set(move_idx) | set(atk_idx))
-    masks[len(clips)] = sorted(set(move_idx) | set(def_idx))  # 防守专员席位
+    retreat_idx = {i for i, x in enumerate(anchors) if x['cat'] == 'retreat'}
+    masks[len(clips)] = sorted((set(move_idx) | set(def_idx)) - retreat_idx)  # 防守专员: 无 quick_retreat
     return masks, len(clips)
 
 

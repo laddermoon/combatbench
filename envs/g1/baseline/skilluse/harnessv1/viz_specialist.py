@@ -15,7 +15,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 from specialist_eval import load_masked_actor  # noqa: E402
 
-LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_amass_rf'
+LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2'
 
 
 def main():

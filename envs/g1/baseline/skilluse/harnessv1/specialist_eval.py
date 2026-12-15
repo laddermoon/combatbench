@@ -24,7 +24,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 from specialist_common import build_masks  # noqa: E402
 
-LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_amass_rf'
+LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2'
 
 
 def load_masked_actor(path, num_obs, n_choices, device):

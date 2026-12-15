@@ -229,6 +229,106 @@ class GraphHarness:
         else:
             self.n_anchors = 0
 
+        # ---- 随机 reset 状态池(移动+起身 clip 标注段帧) ----
+        self.reset_pool = None
+        self.arena_radius = 2.5   # 无物理围墙,战斗有效半径假设(可调)
+        self.reset_edge_margin = 0.8
+        self.reset_pair_dist = 1.0
+        if self.n_anchors:
+            self._build_reset_pool()
+
+    def _build_reset_pool(self):
+        """从移动+起身 clip 的标注段提取动力学状态帧池,yaw 规范化后缓存。"""
+        import numpy as np
+        POOL_CATS = ('advance', 'retreat', 'sidestep', 'turn', 'bounce', 'idle', 'getup')
+        meta = json.load(open(self.libdir / 'clips_meta.json'))
+        jp_l, jv_l, quat_l, z_l, lv_l, av_l = [], [], [], [], [], []
+        n_frames = 0
+        d = None
+        for m in meta:
+            cat = 'idle' if m['subtype'] == 'stance' else m['subtype']
+            if cat not in POOL_CATS:
+                continue
+            d = np.load(self.libdir / 'padded_clips' / f"{m['name']}.npz", allow_pickle=True)
+            L = m.get('L_annotated', m['nframes'])
+            jp = torch.as_tensor(np.array(d['joint_pos'][:L]), dtype=torch.float32)
+            jv = torch.as_tensor(np.array(d['joint_vel'][:L]), dtype=torch.float32)
+            rq = torch.as_tensor(np.array(d['body_quat_w'][:L, 0, :]), dtype=torch.float32)
+            rz = torch.as_tensor(np.array(d['body_pos_w'][:L, 0, 2]), dtype=torch.float32)
+            lv = torch.as_tensor(np.array(d['body_lin_vel_w'][:L, 0, :]), dtype=torch.float32)
+            av = torch.as_tensor(np.array(d['body_ang_vel_w'][:L, 0, :]), dtype=torch.float32)
+            yaw = torch.atan2(2.0 * (rq[:, 0] * rq[:, 3] + rq[:, 1] * rq[:, 2]),
+                              1.0 - 2.0 * (rq[:, 2] ** 2 + rq[:, 3] ** 2))
+            nq = quat_mul_torch(yaw_quat_torch(-yaw), rq)
+            lv_xy = rot_z(lv[:, :2], -yaw)
+            av_xy = rot_z(av[:, :2], -yaw)
+            lv = torch.cat([lv_xy, lv[:, 2:]], dim=-1)
+            av = torch.cat([av_xy, av[:, 2:]], dim=-1)
+            jp_l.append(jp); jv_l.append(jv); quat_l.append(nq)
+            z_l.append(rz); lv_l.append(lv); av_l.append(av)
+            n_frames += L
+        dev = self.device
+        self.reset_pool = {
+            'joint_pos': torch.cat(jp_l).to(dev), 'joint_vel': torch.cat(jv_l).to(dev),
+            'root_quat': torch.cat(quat_l).to(dev), 'root_z': torch.cat(z_l).to(dev),
+            'lin_vel': torch.cat(lv_l).to(dev), 'ang_vel': torch.cat(av_l).to(dev),
+            'joint_names': tuple(d['joint_names'].tolist()),
+        }
+        print(f'[harness] reset pool: {n_frames} frames')
+
+    def apply_random_init(self, env_ids):
+        """随机状态初始化: 池帧 + 随机位置(距边>=0.8m,间距>=1m) + 随机朝向。"""
+        if self.reset_pool is None or len(env_ids) == 0:
+            return
+        dev = self.device
+        n = len(env_ids)
+        env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=dev)
+        P = self.reset_pool['joint_pos'].shape[0]
+        R = self.arena_radius - self.reset_edge_margin
+        pos = torch.zeros(n, 2, 2, device=dev)
+        for rb in (0, 1):
+            r = R * torch.sqrt(torch.rand(n, device=dev))
+            th = 2 * torch.pi * torch.rand(n, device=dev)
+            pos[:, rb, 0] = r * torch.cos(th)
+            pos[:, rb, 1] = r * torch.sin(th)
+        for _ in range(20):
+            dd = (pos[:, 0] - pos[:, 1]).norm(dim=-1)
+            bad = dd < self.reset_pair_dist
+            if not bad.any():
+                break
+            k = int(bad.sum().item())
+            r = R * torch.sqrt(torch.rand(k, device=dev))
+            th = 2 * torch.pi * torch.rand(k, device=dev)
+            pos[bad, 1, 0] = r * torch.cos(th)
+            pos[bad, 1, 1] = r * torch.sin(th)
+        yaw = 2 * torch.pi * torch.rand(n, 2, device=dev)
+
+        for rb, which in ((0, 'robot_a'), (1, 'robot_b')):
+            sel = torch.randint(P, (n,), device=dev)
+            yq = yaw_quat_torch(yaw[:, rb])
+            quat = quat_mul_torch(yq, self.reset_pool['root_quat'][sel])
+            lv0 = self.reset_pool['lin_vel'][sel]
+            av0 = self.reset_pool['ang_vel'][sel]
+            lv_xy = rot_z(lv0[:, :2], yaw[:, rb])
+            av_xy = rot_z(av0[:, :2], yaw[:, rb])
+            lv = torch.cat([lv_xy, lv0[:, 2:]], dim=-1)
+            av = torch.cat([av_xy, av0[:, 2:]], dim=-1)
+            root_state = torch.cat([
+                torch.cat([pos[:, rb], self.reset_pool['root_z'][sel, None]], dim=-1),
+                quat, lv, av], dim=-1)
+            ent = self.env.scene[which]
+            ent.write_root_state_to_sim(root_state, env_ids)
+            if not hasattr(self, '_jmap'):
+                ent_names = list(ent.joint_names)
+                npz_names = list(self.reset_pool['joint_names'])
+                self._jmap = torch.as_tensor([npz_names.index(j) for j in ent_names],
+                                             dtype=torch.long, device=dev)
+            jp = self.reset_pool['joint_pos'][sel][:, self._jmap]
+            jv = self.reset_pool['joint_vel'][sel][:, self._jmap]
+            ent.write_joint_state_to_sim(jp, jv, env_ids=env_ids)
+        # 写入后刷新派生运动学,否则下一步观测是 reset 前的陈旧状态
+        self.env.sim.forward()
+
     def _robot_state(self, which):
         ent = self.env.scene[which]
         pos = ent.data.body_link_pos_w[:, 0, :]
@@ -240,6 +340,8 @@ class GraphHarness:
 
     def reset(self):
         obs, _ = self.env.reset()
+        allids = torch.arange(self.num_envs, device=self.device)
+        self.apply_random_init(allids)
         self._last_obs = obs
         return obs
 
@@ -258,6 +360,7 @@ class GraphHarness:
         """初始化 macro 状态:全部锚定到 idle 锚点。"""
         n = self.num_envs
         allids = torch.arange(n, device=self.device)
+        self.apply_random_init(allids)
         e0 = torch.full((n,), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(allids, rb, e0)
@@ -279,6 +382,7 @@ class GraphHarness:
     def reset_envs_macro(self, env_ids):
         if len(env_ids) == 0:
             return
+        self.apply_random_init(env_ids)
         e0 = torch.full((len(env_ids),), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(env_ids, rb, e0)
