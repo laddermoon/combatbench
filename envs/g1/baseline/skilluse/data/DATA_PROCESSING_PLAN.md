@@ -118,3 +118,40 @@ turn_left/turn_right / duck/pull/weave 等，沿用现有词表）。
 1. **044 砍头还是砍尾**（默认砍尾=start 对齐）
 2. **每段的语义类别**——annotations.json 无 note，需要补充
 3. kangning-003 的 start=0.0：clip 从视频第 0 帧开始，首帧即接入点——确认无初始过渡态问题
+
+---
+
+## 10. 倒地起身 clips(getup,2026-12-15 入库)
+
+### 来源
+
+| 项 | 值 |
+|---|---|
+| 原始数据 | AMASS CMU 140 子集,`baseline/data/amass/motions_mjcf/amass_core_v1/cmu_140_01.npz`(俯卧起身)、`cmu_140_08.npz`(仰卧起身),50fps,mjlab_motion_npz_v1 schema |
+| 内容核对视频 | `baseline/data/amass/videos/amass_core_v1/cmu_140_01.mp4` / `cmu_140_08.mp4` |
+| 人工标定时间窗 | cmu_140_01:**1.5s–5s**(俯卧起身);cmu_140_08:**1.0s–5s**(仰卧起身)。标定方式:人工看回放视频确定,帧号 = 秒 × 50 |
+| 截取验证 | 起点骨盆高度 0.11m/0.16m(贴地)→ 终点 0.74m/0.66m(站立),内容正确 |
+
+### 处理:2x 时间加速(决策:采用加速版)
+
+人工评审认为原速起身(3.5-4s)对格斗节奏太慢,做 2 倍加速:
+
+- **时间轴**:隔帧抽样 `[::2]`,fps 保持 50 → 时长减半(俯卧 1.76s,仰卧 2.0s)
+- **速度场**:`joint_vel / body_lin_vel_w / body_ang_vel_w` **×2**(时间压缩的物理一致性,速度信息不修正会导致参考运动失真)
+- 产物:`baseline/data/amass/motions_mjcf/getup_candidates_v1_2x/getup_{prone,supine}_cmu_140_{01,08}.npz`
+- (原速版保留在 `getup_candidates_v1/` 作对照,不入库)
+
+### SuperMimic 跟踪验收(复现版 checkpoint,xmlswap=我们动力学的 G1 XML)
+
+| clip | 原速 | 2x | 判定 |
+|---|---|---|---|
+| getup_prone(俯卧) | 0.788 | **0.662** | 可用(与 crawl 0.76 同档,地面动作本就是 tracker 弱项) |
+| getup_supine(仰卧) | 0.478 | 0.432 | **不及格**,暂不入库或待换素材 |
+
+跟踪视频:`/tmp/getup_clips/tracking_videos_2x/`(侧比,左实际右参考);渲染管线:
+`combatbench-research/learn/reproduce/supermimic/scripts/render_motion_tracking_xmlswap.py`
+
+### 备注
+
+- 起身 clip 入库后,T2(倒地起身机制)的 harness 侧改动才可开工:倒地不再终结,进入起身流程
+- 仰卧起身若需要,候选方向:(a) AMASS 其他仰卧起身素材重找;(b) 接受俯卧单侧起身(统一倒地姿态为俯卧);(c) 等 tracker 升级后再验
