@@ -166,6 +166,7 @@ def main():
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--total-updates', type=int, default=TOTAL_UPDATES)
     p.add_argument('--smoke', action='store_true')
+    p.add_argument('--resume-from', default=None, help='rsl-rl model_XXX.pt checkpoint for exact optimizer-state resume')
     p.add_argument('--w-dist', type=float, default=None)
     p.add_argument('--d-free', type=float, default=None)
     args = p.parse_args()
@@ -196,13 +197,19 @@ def main():
     runner = OnPolicyRunner(env, cfg, log_dir=str(run_dir), device=args.device)
     print(f'[spec{args.agent_id}|{role}] runner ready', flush=True)
 
-    sd0 = {k: v.detach().cpu().clone() for k, v in runner.alg._raw_actor.state_dict().items()}
-    write_snapshot(sync_dir, args.agent_id, 0, 0, sd0)
-
     rotate_every = 2 if args.smoke else ROTATE_EVERY
     total = 4 if args.smoke else args.total_updates
     done_updates = 0
     gen = 0
+    if args.resume_from:
+        runner.load(args.resume_from, map_location=args.device)
+        done_updates = int(runner.current_learning_iteration)
+        gen = done_updates // rotate_every
+        print(f'[spec{args.agent_id}|{role}] resumed {args.resume_from} at u{done_updates}', flush=True)
+    else:
+        sd0 = {k: v.detach().cpu().clone() for k, v in runner.alg._raw_actor.state_dict().items()}
+        write_snapshot(sync_dir, args.agent_id, 0, 0, sd0)
+
     t0 = time.time()
     while done_updates < total:
         loaded = env.refresh_opponents()
