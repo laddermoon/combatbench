@@ -1,0 +1,180 @@
+# Harness V1 —— 完整方案文档
+
+> 本目录是 Harness V1 的**完整收束**:代码 + 方案文档。多版 harness 并存时,
+> 本目录自包含,后续版本(harnessv2 原子技能版等)另行建目录,互不影响。
+>
+> 一句话定义: **v2 标注动作库 + 复现版 SuperMimic(GenCoord)tracker +
+> 专员→元策略两阶段训练 + 随机状态 reset + 防守者无 quick_retreat**。
+
+---
+
+## 1. 动作库
+
+**数据源**: `skilluse/data/atom_skill/pipeline/`(构建脚本 `build_clips.py`,可全量复现)
+
+```
+源头:    data/amass/motions_mjcf/amass_core_v1(AMASS smplx → retarget G1,50fps)
+标注:    atom_annotations.json 人工标注 skill/atom 起止帧(帧对齐视频上标注)
+截取:    [skill_start, skill_end] 闭区间,帧数据直接出自原始源(不经 v1 库中间加工)
+加速:    转身×2、起身×2(stride-2 抽样 + 速度场×2)
+padding: T = n_anchor*5 + 9(n_anchor=ceil(L/5)),空缺优先源后续帧,源耗尽重复末帧
+规模:    39 clips / 656 锚点(移动8 + 防守9 + 腿10 + 拳10 + 起身2)
+移除:    duck×2(蹲闪)+ dodge_left 原版(保留 _t2)
+台账:    data/atom_skill/SKILL_LIB.md(逐条源时间窗/加速/锚点数)
+```
+
+**与 v1 库的关系**: 严格替代。裁剪冗余 + 动作空间缩小(1044→656)+ 每锚点都在有效段内。
+
+**锚点语义**:
+- 每 clip 锚点位于帧 0,5,10,...,(n_anchor-1)×5,共 n_anchor 个
+- 尾部 +9 帧**不是锚点**,是 tracker 参考窗前瞻(10帧窗的最后一段)
+- 锚点跳转是**相对执行**: 以机器人当前 xy/yaw 为参考系接入动作(anchor_at_jump)
+- continuation: 锚点 a 的顺播后继 = 同 clip +5 帧处锚点(宏步内自然经过)
+
+**原子信息(本版不用)**: atom_window 已存于 MANIFEST.json,供 harnessv2 原子版使用。
+
+## 2. Tracker
+
+**复现版 SuperMimic(GenCoord)**,纯 torch 推理移植 `gencoord_tracker.py`:
+
+```
+checkpoint: combatbench-research/learn/supermimic/logs/SuperMimic-GenCoord-G1/
+            2026-12-11_20-19-29/actor.pt
+推理规格:   NUM_GOAL_FRAMES=10, GOAL_FRAME_STRIDE=5, 29关节, REP_STATE_DIM=68
+移植说明:   不 import mjlab_research(两代 mjlab 不能同进程共存),
+            按 trackers/supermimic/TASKSPEC.md 的张量构造逐比特移植,
+            已在复现环境对照验证
+```
+
+**入库验收(xmlswap)**: 新 clip 必须在 harness XML 动力学下测跟踪质量分,
+对照基线(front_kick 0.864 / roundhouse 0.686),退化超 0.05 不入库。
+跟踪分是 tracker 能力度量,不是数据质量判决。
+
+## 3. 环境与决策结构
+
+```
+物理:     combatbench harness XML(mjlab 1.6 系),双 G1 对战
+控制频率: 50Hz;macro 决策 = 5 控制步 = 0.1s
+回合:     300 macro 步 = 30s
+观测:     每帧 97d 基线 + 6d 锚点朝向特征(ori6)= 103d,含历史窗装配
+动作:     categorical(656 锚点),合法动作由角色掩码约束(训练与对手推理均施加)
+终止:     超时/击倒/出界;摔倒有惩罚
+```
+
+## 4. Reset 机制(本版改进点)
+
+**不再是固定站姿镜像开局**。每回合每个机器人独立:
+
+```
+状态采样: 从移动类 8 clips + 起身 2 clips 的标注段帧池均匀取一帧,
+          以该帧完整动力学状态(关节角+速度+根姿态+根速度)初始化
+          —— 抽到起身 clip 前段 = 躺/趴地开局,T2 倒地初始化自然实现
+空间安置: 根位置平移+偏航旋转到随机位置/朝向:
+          - 距场地边缘 ≥ 0.8m
+          - 两机器人间距 ≥ 1m
+采样细节: 帧池 = 10 个 clip 标注段拼接均匀采样(不含 padding 区);
+          长 clip 概率自然加权
+```
+
+## 5. 训练模式
+
+### 阶段一: 专员训练(21 进程并行)
+
+```
+座位:     0..19 攻击专员(各绑定一个攻击 clip,腿10+拳10 正好 20 条)
+          20    防守专员
+掩码:
+  攻击专员 i: 移动全部锚点 + 第 i 个攻击 clip 全部锚点
+  防守专员:   移动全部(除 quick_retreat)+ 防守动作全部(block×7/dodge×2)
+对手配比:  攻击专员对手 = 70% 防守专员 + 30% 其他攻击专员
+          防守专员对手 = 全部攻击专员均匀
+同步:     快照同步,每 100 update 热加载他人最新 checkpoint
+资源:     GPU 2-7(6卡),1024 envs/进程,2000 update,~2.3h
+启动:     bash launch_specialists.sh runs/spec_h1 2000
+```
+
+**防守者掩码改进(本版)**: 去掉 quick_retreat —— 防守者不能最快速逃跑,
+但仍可 advance/侧移/转身调整。只去这一个,最小剂量实验。
+
+### 阶段二: 元策略训练
+
+```
+机制:     冻结 21 专员,元策略 21 选 1 挑选执行专员,commit=1(每 macro 可换)
+观测:     与专员相同;动作 = 21 维 categorical
+对手配比: 防守者 40% + 攻击专员们均分 60%
+预算:     2000 update(~45min)
+理由:     端到端已被证伪(见 §8),元组合绕开"0.1s 自由重决策拼不出完整攻击"的病根
+```
+
+## 6. 奖励
+
+```
+R = w_hit·(dmg_dealt − dmg_taken) − w_face·max(0,θ−30°) − w_dist·max(0,d−0.7) − 摔倒惩罚
+
+w_hit=100  w_face=0.05  w_dist=0.02(防守专员 0.2)  w_fall=50  w_fall_opp=10
+
+面向带:  抱架右手在前,正确面向 = 对手在右前方 30°~90° 扇区;扇区外按角度罚
+距离税:  d > 0.7m 超出部分线性罚(d_free=0.7)
+ shaping 在 macro 结束后评估;打击/被击为 5 控制步伤害累积
+```
+
+## 7. 评估协议
+
+```
+专员验收:  vs 冻结防守专员,24 回合/专员;有效线 = 场均伤害 > 0 且行为真实
+元评估:    vs 21 专员全部对阵,记录 W/L/D、伤害输出/被击、平均距离、
+          专员使用率分布、切换率/持续时长
+视频:      红方=robot_a(主角),蓝方=robot_b(对手);索引文件写清对阵数据
+```
+
+**V1 参照基线(spec_v2 + meta_spec_v1,旧库)**:
+```
+专员:  8/20 零伤害(v1 库 15/20),mean dealt 0.509
+meta:  W281/L74/D149,胜率 56%,场均输出 0.689,被击 0.456
+切换率 0.52-0.90/步,jab#2 使用率 28.8% —— 踢腿库基本闲置(原子版动机)
+```
+
+## 8. 已证伪/阴性知识(不重复踩)
+
+```
+✗ 端到端主策略(1044 自由锚点): W1/L106/D397,输出 0.003 ——
+  0.1s 重决策下攻击片段永远在起手式被切碎,结构性疾病
+✗ 配比重排救不了端到端(防守40%版本一样零输出)
+✗ 掩码泄漏: 对手推理必须用 masked 分布,裸 logits 会偷拳(实测 0.05% 概率质量)
+✗ cv2 mp4v 编码视频播放器打不开,必须 ffmpeg libx264+yuv420p
+```
+
+## 9. 实施清单(当前进度)
+
+```
+[x] 动作库 pipeline(截取/padding/双视频)— data/atom_skill/pipeline/
+[x] 复现版 SuperMimic 接入 harness — gencoord_tracker.py 已验证
+[ ] 库格式转换: pipeline/out/npz → anchor_info.json/anchor_frames/clips_meta 格式
+[ ] xmlswap 验收: 39 clips 逐条跟踪分,门禁执行
+[ ] reset 改造: 随机状态初始化(§4)
+[ ] 掩码改造: 防守者去 quick_retreat(§5)
+[ ] 专员训练 → 元训练 → 评估对照
+```
+
+## 10. 文件布局
+
+```
+harnessv1/
+  HARNESS.md                本文档
+  graph_harness.py          核心引擎(macro 决策/锚点跳转/观测装配)
+  gencoord_tracker.py       复现版 SuperMimic 纯 torch 推理
+  rslrl_adapter.py          VecEnv 适配器(奖励/对手分派)
+  masked_categorical.py     掩码分布
+  actor_categorical.py      categorical actor
+  specialist_common.py      角色/掩码表(本版需改: quick_retreat)
+  train_specialist.py       专员训练入口
+  launch_specialists.sh     21 进程 GPU 编排
+  specialist_eval.py        专员评估
+  train_meta_spec.py        元策略训练
+  meta_spec_eval.py         元评估
+  viz_specialist.py / viz_meta_spec.py   视频渲染
+  train_main.py / main_eval.py           (被元策略依赖的公共件;端到端已证伪仅存档)
+  diversity_sync.py         快照同步
+  build_anchor_table_amass.py            v1 库构建参照(转换时参考)
+  watchdog.py               训练监控
+```
