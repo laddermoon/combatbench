@@ -125,12 +125,21 @@ def build(name, annot):
 
     sample = vframe(out_src_idx[0])
     h, w = sample.shape[:2]
+    import subprocess as _sp
     for subdir, nfr, tag in [('videos_raw', L, 'raw'), ('videos_padded', T, 'padded')]:
-        vw = cv2.VideoWriter(os.path.join(OUT, subdir, name + '.mp4'),
-                             cv2.VideoWriter_fourcc(*'mp4v'), FPS, (w, h))
+        # ffmpeg libx264 编码(rawvideo 管道喂帧),兼容性优先于体积
+        out_path = os.path.join(OUT, subdir, name + '.mp4')
+        proc = _sp.Popen([
+            'ffmpeg', '-y', '-v', 'error',
+            '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{w}x{h}', '-r', str(FPS), '-i', '-',
+            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18',
+            '-movflags', '+faststart', out_path,
+        ], stdin=_sp.PIPE)
         for i in range(nfr):
-            vw.write(vframe(out_src_idx[i]))
-        vw.release()
+            proc.stdin.write(vframe(out_src_idx[i]).tobytes())
+        proc.stdin.close()
+        rc = proc.wait()
+        assert rc == 0, f'{name} {tag} ffmpeg 编码失败 rc={rc}'
 
     return {
         'source_npz': f'amass_core_v1/{src_name}.npz',
