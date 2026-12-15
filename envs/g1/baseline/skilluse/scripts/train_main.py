@@ -56,6 +56,20 @@ def load_frozen_specialists(num_obs, n_choices, device):
 class MainVecEnv(MacroCombatVecEnv):
     """全动作空间主策略 vs 冻结专员池。"""
 
+    p_defender = 0.0  # 0=均匀(v1); 0.4=防守者40%(v2 进攻课程修复)
+
+    def _reassign_opponents(self, did):
+        if len(did) == 0:
+            return
+        nseat = len(self.opp_pool)
+        if self.p_defender <= 0:
+            super()._reassign_opponents(did)
+            return
+        out = torch.randint(0, nseat - 1, (len(did),), device=self.device)
+        use_def = torch.rand(len(did), device=self.device) < self.p_defender
+        out[use_def] = nseat - 1
+        self.opp_assign[did] = out
+
     def _opponent_anchors(self):
         """按每 env 分派的对手推理,经掩码分布随机采样(修复裸 logits 泄漏)。"""
         out = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
@@ -114,6 +128,7 @@ def main():
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--total-updates', type=int, default=2000)
     p.add_argument('--smoke', action='store_true')
+    p.add_argument('--p-defender', type=float, default=0.0)
     args = p.parse_args()
 
     run_dir = Path(args.run_dir)
@@ -124,7 +139,8 @@ def main():
     pool, roles = load_frozen_specialists(env.num_obs, env.n_choices, args.device)
     env.opp_pool = pool
     # 初始分派随机化(否则全部 env 开局都打 seat0)
-    env.opp_assign = torch.randint(len(pool), (env.num_envs,), device=args.device)
+    env.p_defender = args.p_defender
+    env._reassign_opponents(torch.arange(env.num_envs, device=args.device))
     print(f'[main] env ready: nenv={args.num_envs}, opponents={len(pool)} frozen specialists',
           flush=True)
 
