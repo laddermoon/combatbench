@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE))
 
 LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_amass_rf'
 SPEC_ROOT = HERE / 'runs' / 'spec_v2'
-MAIN_PATH = HERE / 'runs' / 'main_v1' / 'final_policy.pt'
+DEFAULT_MAIN = HERE / 'runs' / 'main_v1' / 'final_policy.pt'
 
 
 def load_main_actor(path, num_obs, n_choices, device):
@@ -54,8 +54,8 @@ def load_spec_actor(path, num_obs, n_choices, device):
 
 @torch.no_grad()
 def act_sample(actor, obs):
-    logits = actor.mlp(actor.obs_normalizer(obs))
-    return torch.distributions.Categorical(logits=logits).sample()
+    td = TensorDict({'policy': obs}, batch_size=[obs.shape[0]])
+    return actor(td, stochastic_output=True).squeeze(-1).long()
 
 
 @torch.no_grad()
@@ -94,6 +94,8 @@ def main():
     p.add_argument('--nenv', type=int, default=24)
     p.add_argument('--macros', type=int, default=300)
     p.add_argument('--out-prefix', required=True)
+    p.add_argument('--main-path', default=str(DEFAULT_MAIN))
+    p.add_argument('--spec-root', default=str(SPEC_ROOT))
     args = p.parse_args()
 
     dev = args.device
@@ -103,10 +105,10 @@ def main():
     h.reset_macro()
     num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats
 
-    main_actor = load_main_actor(MAIN_PATH, num_obs, h.n_anchors, dev)
+    main_actor = load_main_actor(args.main_path, num_obs, h.n_anchors, dev)
     report = {}
     for seat in [int(s) for s in args.seats.split(',')]:
-        spec, blob = load_spec_actor(SPEC_ROOT / f'agent{seat}' / 'final_policy.pt',
+        spec, blob = load_spec_actor(Path(args.spec_root) / f'agent{seat}' / 'final_policy.pt',
                                      num_obs, h.n_anchors, dev)
         h.reset()
         h.reset_macro()

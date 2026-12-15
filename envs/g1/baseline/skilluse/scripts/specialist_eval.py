@@ -46,8 +46,8 @@ def load_masked_actor(path, num_obs, n_choices, device):
 
 @torch.no_grad()
 def act_sample(actor, obs):
-    logits = actor.mlp(actor.obs_normalizer(obs))
-    return torch.distributions.Categorical(logits=logits).sample()
+    td = TensorDict({'policy': obs}, batch_size=[obs.shape[0]])
+    return actor(td, stochastic_output=True).squeeze(-1).long()
 
 
 def main():

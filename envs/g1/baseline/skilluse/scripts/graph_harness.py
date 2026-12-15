@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from gencoord_tracker import GENCOORD_CKPT, GOAL_FRAME_STRIDE, NUM_GOAL_FRAMES, GenCoordTracker
+
 ROOT = Path(__file__).resolve().parents[2]
 SM = ROOT / "supermimic"
 VENDOR = SM / "vendor" / "supermimic_mjlab"
@@ -131,6 +133,14 @@ class MotionGraphLibrary:
     def get_future(self, motion_id, frame_id, rb, horizon=FUTURE):
         return self._transform(self.lib.get_future(motion_id, frame_id, horizon), rb)
 
+    def get_future_strided(self, motion_id, frame_id, rb, horizon=NUM_GOAL_FRAMES,
+                           stride=GOAL_FRAME_STRIDE, lead=0):
+        """Anchored future window at frame+lead+k*stride (GenCoord goal spec)."""
+        frames = frame_id[..., None] + lead + torch.arange(horizon, device=self.device) * stride
+        frames = frames.minimum(self.lib.lengths[motion_id][..., None] - 1)
+        indices = self.lib.offsets[motion_id][..., None] + frames
+        return self._transform(self.lib._frames(indices), rb)
+
     def anchor_at_jump(self, env_ids, rb, motion_ids, frame_ids, robot_xy, robot_yaw):
         ref = self.lib.get_frame(motion_ids, frame_ids)
         fpos = ref['body_pos_w'][:, 0, :]
@@ -144,10 +154,9 @@ class MotionGraphLibrary:
 class GraphHarness:
     def __init__(self, num_envs, device='cuda:0', checkpoint=None,
                  padded_manifest=None, seed=0, auto_reset=False, lib=None,
-                 render_mode=None, fall_height=0.45):
+                 render_mode=None, fall_height=0.45, tracker='gencoord'):
         from mjlab_combat import make_g1_combat_env
         sys.path.insert(0, str(SM / 'scripts'))
-        from eval_cpose import load_actor, make_policy
         from sm_port.metadata import robot_metadata
         from sm_port.patches import apply_patches
         import src.tasks.supermimic.models.kinematics as sm_kinematics
@@ -157,11 +166,21 @@ class GraphHarness:
         self.device = device
         self.num_envs = num_envs
         self.fall_height = fall_height
+        self.tracker_type = tracker
         self.down_a = torch.zeros(num_envs, dtype=torch.bool, device=device)
         self.down_b = torch.zeros(num_envs, dtype=torch.bool, device=device)
-        checkpoint = checkpoint or SM / 'runs/amass344/policy_best.pt'
-        self.actor, saved = load_actor(checkpoint, device)
-        self.policy = make_policy(self.actor, 'dense')
+        if tracker == 'gencoord':
+            checkpoint = checkpoint or GENCOORD_CKPT
+            self.gencoord = GenCoordTracker(checkpoint, device)
+            self.actor = None
+            self.policy = None
+        elif tracker == 'vendor':
+            from eval_cpose import load_actor, make_policy
+            checkpoint = checkpoint or SM / 'runs/amass344/policy_best.pt'
+            self.actor, saved = load_actor(checkpoint, device)
+            self.policy = make_policy(self.actor, 'dense')
+        else:
+            raise ValueError(f'unknown tracker {tracker!r}')
 
         libdir = Path(lib) if lib else LIB
         self.libdir = libdir
@@ -308,8 +327,15 @@ class GraphHarness:
         for _ in range(self.macro_len):
             actions = torch.zeros(n, 2, 29, device=dev)
             for rb in (0, 1):
-                ref = self.graph_lib.get_future(self.motion_id[:, rb], self.frame_id[:, rb], rb)
-                actions[:, rb] = self.policy(self.history[:, rb], ref)
+                if self.tracker_type == 'gencoord':
+                    ref = self.graph_lib.get_future_strided(
+                        self.motion_id[:, rb], self.frame_id[:, rb], rb,
+                        horizon=NUM_GOAL_FRAMES, stride=GOAL_FRAME_STRIDE, lead=0)
+                    which = 'robot_a' if rb == 0 else 'robot_b'
+                    actions[:, rb] = self.gencoord.act(self.env.scene[which], ref)
+                else:
+                    ref = self.graph_lib.get_future(self.motion_id[:, rb], self.frame_id[:, rb], rb)
+                    actions[:, rb] = self.policy(self.history[:, rb], ref)
             joint_action = torch.cat((actions[:, 0], actions[:, 1]), dim=-1)
             obs, reward, terminated, time_out, extras = self.env.step(joint_action)
             self._last_obs = obs

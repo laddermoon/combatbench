@@ -30,14 +30,14 @@ SPEC_ROOT = HERE / 'runs' / 'spec_v2'
 N_AGENTS = 21
 
 
-def load_frozen_specialists(num_obs, n_choices, device):
-    """加载 spec_v2 全部 21 个冻结专员(带各自角色掩码的随机采样 actor)。"""
+def load_frozen_specialists(num_obs, n_choices, device, spec_root=SPEC_ROOT):
+    """加载指定专员池全部 21 个冻结专员(带各自角色掩码的随机采样 actor)。"""
     from rsl_rl.models import MLPModel
     from masked_categorical import MaskedCategoricalDistribution
     pool, roles = [], []
     dummy = TensorDict({'policy': torch.zeros(1, num_obs, device=device)}, batch_size=[1])
     for seat in range(N_AGENTS):
-        blob = torch.load(SPEC_ROOT / f'agent{seat}' / 'final_policy.pt',
+        blob = torch.load(Path(spec_root) / f'agent{seat}' / 'final_policy.pt',
                           map_location='cpu', weights_only=False)
         legal = blob['legal_indices']
         dist = {'class_name': MaskedCategoricalDistribution, 'n_choices': n_choices,

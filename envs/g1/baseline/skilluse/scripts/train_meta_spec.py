@@ -85,6 +85,7 @@ def main():
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--total-updates', type=int, default=2000)
     p.add_argument('--p-defender', type=float, default=0.4)
+    p.add_argument('--spec-root', default=str(HERE / 'runs' / 'spec_v2'))
     p.add_argument('--smoke', action='store_true')
     args = p.parse_args()
 
@@ -94,8 +95,8 @@ def main():
     env = MetaVecEnv(num_envs=args.num_envs, device=args.device, seed=args.seed, lib=AMASS_RF,
                      w_dist=0.02, d_free=0.7)
     # 执行侧与对手侧各自独立加载一份冻结专员(权重相同,对象独立)
-    env.skills, _ = load_frozen_specialists(env.num_obs, env.n_choices, args.device)
-    pool, roles = load_frozen_specialists(env.num_obs, env.n_choices, args.device)
+    env.skills, _ = load_frozen_specialists(env.num_obs, env.n_choices, args.device, args.spec_root)
+    pool, roles = load_frozen_specialists(env.num_obs, env.n_choices, args.device, args.spec_root)
     env.opp_pool = pool
     env.p_defender = args.p_defender
     env._reassign_opponents(torch.arange(env.num_envs, device=args.device))
