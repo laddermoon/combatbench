@@ -34,7 +34,7 @@ FPS = 50
 
 TS_KEYS = ['joint_pos', 'joint_vel', 'body_pos_w', 'body_quat_w', 'body_lin_vel_w', 'body_ang_vel_w']
 VEL_KEYS = {'joint_vel', 'body_lin_vel_w', 'body_ang_vel_w'}
-EXCLUDE = {'accad_mawt_e21_duck_left', 'accad_mawt_e22_duck_right'}
+EXCLUDE = {'accad_mawt_e21_duck_left', 'accad_mawt_e22_duck_right', 'accad_mawt_e19_dodge_left'}  # v2: 蹲闪×2 + dodge_left原版(保留_t2)
 
 # 换算链(已零误差验证,见 SKILL_LIB.md):
 F0 = {'accad_mawt_e6_quick_retreat': 50}
