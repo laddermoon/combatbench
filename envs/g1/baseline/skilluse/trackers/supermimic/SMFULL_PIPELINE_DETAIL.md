@@ -61,3 +61,22 @@ bash launch_specialists.sh runs/spec_smfull_v1 2000
 **Action:** `act_sample` 改为经 actor distribution forward；`specialist_eval/main_eval/meta_spec_eval/viz_specialist` 增加 `--tracker {gencoord,vendor}`；`train_meta_spec` 增加 `--spec-root`。
 
 **Result:** py_compile 通过。vendor baseline 使用 `/tmp/vendor_spec_eval` 符号链接副本复评，避免写入/覆盖 `spec_v2` 原始产物。
+
+## [2026-12-15 18:25] vendor baseline masked-correct 复评完成
+
+**Why:** 对照表需要与 GenCoord 使用相同的 masked stochastic inference；同时不能覆盖 `spec_v2/meta_spec_v1` 原始产物。
+
+**Action:** 用 `/tmp/vendor_spec_eval` 符号链接副本复评 vendor 专员池与 meta。
+
+**Result:**
+- vendor specialist：mean dealt/ep=0.5159，零伤害专员 5/20（5,11,16,17,18），与 RUNBOOK 的 0.509 基本一致。
+- vendor meta：21 seats / 504 episodes，winrate=56.15%，dealt/ep=0.7207，taken/ep=0.4836，net/ep=+0.2370。
+- 过程中发现原 6 组评估分组只覆盖 20 个攻击专员、漏掉 defender seat20；已补测 seat20，并修正后续 GenCoord meta eval 分组为覆盖 21 seats。
+
+## [2026-12-15 18:30] 增加专员训练断点恢复能力
+
+**Why:** 21 进程训练长，进程迁移/失败不应导致从零重训。
+
+**Action:** `train_specialist.py --resume-from model_XXX.pt` 加载 rsl-rl actor/critic/optimizer/iteration，快照代数按 update 连续性计算。
+
+**Result:** py_compile 通过；当前训练进程未中断，是否迁移仅作为后续运维选项。
