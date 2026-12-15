@@ -5,18 +5,34 @@
 > atomization 原则(见 bootstrip.md):技能有若干入口和一个出口,进入后必须执行到出口,
 > 中间帧数必须是 5 的倍数(macro 决策周期对齐)。
 
-## 0. 数据源总表
+## 0. 数据源:单一源头原则
 
-| 数据 | 路径 | 说明 |
+**一切技能数据只追溯到一个源头目录:`envs/g1/baseline/data/amass/`**——
+不引用 supermimic 或其他项目目录下的拷贝,避免数据无法溯源。
+
+### 0.1 源头内部结构
+
+| 层 | 路径 | 说明 |
 |---|---|---|
-| 运动数据 | AMASS/ACCAD retargeted npz,`envs/g1/baseline/supermimic/data/motions/amass_core_v1/` | 50fps,mjlab_motion_npz_v1 schema(joint_pos/body_pos_w/body_quat_w/joint_vel/body_lin_vel_w/body_ang_vel_w) |
-| 起身专用 | AMASS CMU 140,`baseline/data/amass/motions_mjcf/amass_core_v1/cmu_140_{01,08}.npz` | 同 schema |
-| 人工选段规格 | `data/amassdata_right_front.md`(v1 手写)→ atom_skill/bootstrip.md(v2 草稿,含加速/镜像批注) | 秒级时间窗,帧号=秒×50 |
-| 结构化规格 | `data/amass_clips_right_front_v1.yaml`(rev3) | v1 实际构建参数的唯一权威记录 |
-| 核对视频 | `baseline/data/amass/videos/amass_core_v1/` | 仅人工核对 |
+| 格斗技能原数据 | `data/amass/motions_mjcf/amass_core_v1/*.npz` | **全部 40 个格斗 clip 与 2 个起身 clip 的原始 npz 都在这里**(已核实 40/40 齐套)。50fps,mjlab_motion_npz_v1 schema |
+| 核对视频 | `data/amass/videos/amass_core_v1/*.mp4` | 与 npz 同名,人工核对/标定时间窗用 |
+| 上游加工链 | `data/amass/README.md` + `data/amass/scripts/` | AMASS smplx(在 combatbench/mocap/amass/)→ G1 retargeting 管线,clip 选择来自 172-clip combat Core manifest(combatbench/mocap/humanoid21/gmr/build_core.py) |
+
+### 0.2 从源头到技能的加工链(每条的详细处理见 §1-§5)
+
+```
+AMASS smplx 原数据(combatbench/mocap/amass/)
+  → [retarget 管线, data/amass/scripts/] → amass_core_v1 npz(本源头)
+  → [人工定时间窗, 帧号=秒×50] → 截取
+  → [可选加速: 隔帧抽样+速度场同步缩放] → 技能 clip 成品
+  → [原子化标注: 入口帧/出口帧, 帧数 5 的倍数] → v2 原子技能
+```
 
 统一抱架语义:**单面右前架(右手在前),不做镜像**——jab=右前手,cross=左后手。
 v4 时代镜像扩增导致抱架语义混乱已证伪,不再使用。
+
+人工选段规格(手写):v1 版 `data/amassdata_right_front.md`,v2 草稿 `atom_skill/bootstrip.md`;
+结构化规格(机器可读):`data/amass_clips_right_front_v1.yaml`(rev3,v1 实际构建参数权威记录)。
 
 ## 1. 移动/转身/姿态(8 clips,v1 合计 22.1s)
 
