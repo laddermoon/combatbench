@@ -80,3 +80,75 @@ bash launch_specialists.sh runs/spec_smfull_v1 2000
 **Action:** `train_specialist.py --resume-from model_XXX.pt` 加载 rsl-rl actor/critic/optimizer/iteration，快照代数按 update 连续性计算。
 
 **Result:** py_compile 通过；当前训练进程未中断，是否迁移仅作为后续运维选项。
+
+## [2026-12-15 19:46] 21 专员训练完成，自动进入验收评估
+
+**Result:** `spec_smfull_v1/agent0..20/final_policy.pt` 全部存在。orchestrator 已在 GPU2-7 启动 6 路 `specialist_eval.py`（每路 3-4 个攻击专员，`tracker=gencoord`）。
+
+## [2026-12-15 19:52] 专员验收门结果:FAIL(不过门,按 RUNBOOK 不进入 meta 训练)
+
+**Result:** 6 路并行评估完成,`runs/spec_smfull_v1/eval_seats*.json` + `specialist_gate_summary.json`:
+- avg_dealt = **0.0184**(门阈 ≥ 0.4,vendor 对照 0.51)
+- 零伤害专员 **14-15/20**(门阈 ≤ 8)
+- 除 seat0(roundhouse, dealt 0.248/ep)外几乎全部为零;攻击侧 w/l = 16/9,大部分场次 0 伤害平局
+- gate rc=4,orchestrator 未启动 meta 训练,`runs/meta_smfull_v1` 不存在
+
+**关键对照:** 攻击动作使用频率分布与 vendor 几乎一致(如 seat0 roundhouse 0.142 vs vendor 0.138;seat12 jab 0.184 vendor vs 0.07 gencoord 总体同量级)——**高层策略行为模式相似,伤害输出差 28 倍**,差异指向低层执行质量而非策略未学会出招。
+
+## [2026-12-15 20:00] 根因诊断实验系列
+
+**Why:** 需要区分四个候选假设:(a) 移动技能无法位移/无法接近对手;(b) 打击执行精度不足无法产生伤害;(c) 防守方过强;(d) 训练 reward hacking。
+
+**实验1 — 被动靶子测试(attacker vs 强制 idle 对手, 24envs×300macros):**
+- vendor seat12(jab): dealt **1.542/ep**,pair distance mean 0.68m / min 0.52m —— 能接近能命中
+- gencoord seat12(jab): dealt **0.000/ep**,pair distance mean 1.42m / min 1.20m —— 接近失败,从未进入打击范围
+
+**实验2 — 全动作库单 clip 跟踪复测(生产 combat solver):** `baseline_comparison/library_tracking_gencoord_production_solver.json`
+- movement 类 norm-return 平均 0.878(表面合格),但 quick_advance 参考位移 3.01m 时 max root err 0.90m、quick_retreat 参考 3.34m 时 err 2.04m —— **位移跟随严重不足,归一化回报被关节角权重掩盖**
+- defense 类平均 0.906 正常
+- 印证:RUNBOOK §1.1 要求的"移动类技能覆盖验收"在实施时被跳过(只验证了 front_kick/roundhouse/block 三条),移动质量缺陷未在训练前暴露
+
+**实验3 — 脚本化 advance 链接近测试:** 两个系统强制循环 advance 锚点都使距离从 2.0m 增大到 2.8-3.1m —— advance 语义方向与接近方向不一致(右前架朝向扇区 30-90°,前进方向与对手方向错位),该测试对两系统等价、不能区分 tracker 差异;但结合实验1,vendor 训练策略学会了用其他移动组合接近,gencoord 没有。
+
+**实验4 — 近距站桩打击测试:** 两系统脚本化打击链均为 0 伤害(vendor 也是)——证明伤害对站位/朝向/时机极敏感,脚本测试无区分度;**反证:训练出的 vendor 专员能稳定命中,说明 vendor tracker 执行精度足以支持命中,而 gencoord 不能**。
+
+**实验5 — 倒地统计:** 150 macro 评估窗内两系统 falls 均为 0、终态骨盆 z 均 ~0.73 —— 排除" tracker 不稳跌倒"假设,GenCoord 机器人站姿稳定。
+
+**训练奖励异常(未完全解释):** GenCoord 训练 Train/mean_reward 末值 ~1300(vendor 同口径 ~43,与 vendor 单 ep 伤害量级吻合)。若该指标为 episode return 量级,1300 对应净伤害 ~13/ep,与评估测量(0.018)矛盾。主导假设:训练对手(随机初始化/混乱攻击者快照)与 GenCoord tracker 抖动执行产生大量非理性接触,伤害传感器在混乱接触下产出远超实战的幻影伤害;而训练有素的防守者避免接触后,伤害归零。待实验6 验证。
+
+## [2026-12-15 20:10] 证据固化与视频留存
+
+**Action:**
+- `/tmp` 易失产物复制入仓:`trackers/supermimic/baseline_comparison/`(vendor_meta_eval_summary.json、gencoord_specialist_gate.json、gencoord/vendor 两套 spec eval 分座 json、production solver 全库 tracking json)
+- 渲染对照视频:`runs/spec_smfull_v1/videos/seat0_roundhouse_vs_defender.mp4`、`seat12_jab_vs_defender.mp4`(gencoord),`/tmp/vendor_seat0_vs_defender.mp4`(vendor 对照)
+
+**Next:** 实验6(attacker-vs-attacker 镜像对局)验证训练期幻影伤害假设;汇总写 INTEGRATION_REPORT 最终对照表。
+
+## [2026-12-15 20:15] 实验6 — 镜像混乱对局,根因链闭合
+
+**Why:** 训练奖励异常(1300 vs vendor 43)需要一个与全部证据一致的解释。
+
+**Command:** attacker seat0 vs attacker seat9(双方攻击专员,模拟训练期混乱对局),150 macros × 24 envs,两系统同口径。
+
+**Result:**
+- gencoord: dealt 0.903 / **taken 4.541** per 150 macros —— 伤害交换总额为 vendor 的 ~5 倍
+- vendor: dealt 0.410 / taken 0.694
+
+**结论(根因链):**
+1. GenCoord tracker 单 clip 跟踪指标表面合格(norm 0.76-0.96),但打击精度与位移跟随误差(quick_advance 3m 位移 err 0.9m)在实战接触语义下被放大;
+2. 训练期对手是随机初始化/混乱攻击者快照,双方乱斗产生大量非精准接触伤害 → 伤害传感器输出巨大(镜像局 taken 4.5 vs vendor 0.7)→ PPO 奖励丰厚且与"精准接近+命中"无关;
+3. 于是攻击专员学到的是"原地/近距离乱挥等混乱接触"而非"主动接近站桩对手并命中"——被动靶子测试中 gencoord 攻击者连静止靶都接近不到 1.2m 以内(vendor 0.52m);
+4. 评估期防守专员(训练有素、保持格挡/闪避距离)不制造混乱接触,攻击方既不会主动接近也不会精准命中 → 伤害归零,gate fail。
+5. vendor tracker 执行精度高,同样的训练协议下伤害主要来自真实命中,策略学到有效接近与打击 → 通过 gate。
+
+** protocol 结论:** 按 RUNBOOK「不过门不进入阶段2」,meta 训练未启动。spec_smfull_v1 专员池作为负结果 artifacts 保留。
+
+## [2026-12-15 20:20] 视频证据统计(viz_specialist 30s 对局)
+
+| 视频 | 打击 | 被击 | 平均距离 |
+|---|---:|---:|---:|
+| gencoord seat0 roundhouse vs defender | 0.000 | 0.000 | 1.33m |
+| gencoord seat12 jab vs defender | 0.000 | 0.000 | 1.61m |
+| vendor seat0 roundhouse vs defender | 1.420 | 2.702 | 0.62m |
+
+视觉确认:gencoord 攻击方全程在 1.3-1.6m 外保持站姿空挥,从未进入交战距离;vendor 在 0.62m 近距真实交换打击。与全部量化证据一致。

@@ -1,0 +1,55 @@
+{
+ "agent17": {
+  "role": "attacker[uppercut#17]",
+  "net_per_ep": 0.0,
+  "dealt_per_ep": 0.0,
+  "taken_per_ep": 0.0,
+  "wins": 0,
+  "losses": 0,
+  "draws": 24,
+  "attack_usage": {
+   "uppercut": 0.081
+  },
+  "defender_usage": {
+   "block": 0.345,
+   "dodge": 0.112,
+   "duck": 0.097
+  }
+ },
+ "agent18": {
+  "role": "attacker[uppercut#18]",
+  "net_per_ep": -0.005474448204040527,
+  "dealt_per_ep": 0.0,
+  "taken_per_ep": 0.005474448204040527,
+  "wins": 0,
+  "losses": 0,
+  "draws": 24,
+  "attack_usage": {
+   "hook": 0.006,
+   "uppercut": 0.082
+  },
+  "defender_usage": {
+   "block": 0.349,
+   "dodge": 0.106,
+   "duck": 0.11
+  }
+ },
+ "agent19": {
+  "role": "attacker[hook#19]",
+  "net_per_ep": 0.060731012374162674,
+  "dealt_per_ep": 0.07802233099937439,
+  "taken_per_ep": 0.01729131117463112,
+  "wins": 8,
+  "losses": 1,
+  "draws": 15,
+  "attack_usage": {
+   "hook": 0.117,
+   "roundhouse": 0.006
+  },
+  "defender_usage": {
+   "block": 0.374,
+   "dodge": 0.109,
+   "duck": 0.102
+  }
+ }
+}

@@ -1,0 +1,71 @@
+{
+ "agent0": {
+  "role": "attacker[roundhouse#0]",
+  "net_per_ep": -0.9721457362174988,
+  "dealt_per_ep": 1.1805329322814941,
+  "taken_per_ep": 2.1526784896850586,
+  "wins": 0,
+  "losses": 24,
+  "draws": 0,
+  "attack_usage": {
+   "roundhouse": 0.138
+  },
+  "defender_usage": {
+   "block": 0.554,
+   "dodge": 0.04,
+   "duck": 0.045
+  }
+ },
+ "agent1": {
+  "role": "attacker[double_kick#1]",
+  "net_per_ep": -0.004689942579716444,
+  "dealt_per_ep": 6.534797284984961e-05,
+  "taken_per_ep": 0.004755291156470776,
+  "wins": 0,
+  "losses": 1,
+  "draws": 23,
+  "attack_usage": {
+   "double_kick": 0.137
+  },
+  "defender_usage": {
+   "block": 0.355,
+   "dodge": 0.105,
+   "duck": 0.112
+  }
+ },
+ "agent2": {
+  "role": "attacker[push_kick#2]",
+  "net_per_ep": -0.7566984295845032,
+  "dealt_per_ep": 0.29280754923820496,
+  "taken_per_ep": 1.0495059490203857,
+  "wins": 0,
+  "losses": 24,
+  "draws": 0,
+  "attack_usage": {
+   "hook": 0.006,
+   "push_kick": 0.112
+  },
+  "defender_usage": {
+   "block": 0.443,
+   "dodge": 0.073,
+   "duck": 0.071
+  }
+ },
+ "agent3": {
+  "role": "attacker[crescent_kick#3]",
+  "net_per_ep": -0.5963649153709412,
+  "dealt_per_ep": 1.1035444736480713,
+  "taken_per_ep": 1.6999094486236572,
+  "wins": 5,
+  "losses": 18,
+  "draws": 1,
+  "attack_usage": {
+   "crescent_kick": 0.098
+  },
+  "defender_usage": {
+   "block": 0.426,
+   "dodge": 0.032,
+   "duck": 0.044
+  }
+ }
+}

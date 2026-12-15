@@ -1,0 +1,182 @@
+{
+ "accad_m2ma_stances_d1_stand_to_ready": {
+  "category": "movement",
+  "subtype": "stance",
+  "norm": 0.9561760784828499,
+  "ret": 13.96017074584961,
+  "max_root_err": 0.039534833282232285,
+  "minz": 0.7178849577903748,
+  "n": 146
+ },
+ "accad_mawt_e9_side_step_left": {
+  "category": "movement",
+  "subtype": "sidestep",
+  "norm": 0.8914570297513689,
+  "ret": 9.984318733215332,
+  "max_root_err": 0.22702455520629883,
+  "minz": 0.6853620409965515,
+  "n": 112
+ },
+ "accad_mawt_e10_side_step_right": {
+  "category": "movement",
+  "subtype": "sidestep",
+  "norm": 0.8656191318593126,
+  "ret": 8.136819839477539,
+  "max_root_err": 0.23204869031906128,
+  "minz": 0.706091582775116,
+  "n": 94
+ },
+ "accad_mawt_e1_turn_around_right": {
+  "category": "movement",
+  "subtype": "turn",
+  "norm": 0.9439578247070313,
+  "ret": 11.79947280883789,
+  "max_root_err": 0.09061641991138458,
+  "minz": 0.7426195740699768,
+  "n": 125
+ },
+ "accad_mawt_e2_turn_around_left": {
+  "category": "movement",
+  "subtype": "turn",
+  "norm": 0.940792465209961,
+  "ret": 11.759905815124512,
+  "max_root_err": 0.05168228968977928,
+  "minz": 0.7441213130950928,
+  "n": 125
+ },
+ "accad_mawt_e4_quick_advance": {
+  "category": "movement",
+  "subtype": "advance",
+  "norm": 0.7742787432926956,
+  "ret": 14.40158462524414,
+  "max_root_err": 0.9032729268074036,
+  "minz": 0.6483926773071289,
+  "n": 186
+ },
+ "accad_mawt_e6_quick_retreat": {
+  "category": "movement",
+  "subtype": "retreat",
+  "norm": 0.7608602665088794,
+  "ret": 16.434581756591797,
+  "max_root_err": 2.0446832180023193,
+  "minz": 0.6471755504608154,
+  "n": 216
+ },
+ "accad_mawt_e8_bounce": {
+  "category": "movement",
+  "subtype": "bounce",
+  "norm": 0.8914026260375977,
+  "ret": 8.914026260375977,
+  "max_root_err": 0.08601275831460953,
+  "minz": 0.6917120814323425,
+  "n": 100
+ },
+ "accad_mawt_e11_block_left_high": {
+  "category": "defense",
+  "subtype": "block",
+  "norm": 0.9023555842312899,
+  "ret": 11.911093711853027,
+  "max_root_err": 0.08657199144363403,
+  "minz": 0.7181053757667542,
+  "n": 132
+ },
+ "accad_mawt_e13_block_right_high": {
+  "category": "defense",
+  "subtype": "block",
+  "norm": 0.9054262387125115,
+  "ret": 13.762478828430176,
+  "max_root_err": 0.133108988404274,
+  "minz": 0.7231431603431702,
+  "n": 152
+ },
+ "accad_mawt_e15_block_left_middle": {
+  "category": "defense",
+  "subtype": "block",
+  "norm": 0.9190471548783151,
+  "ret": 10.477137565612793,
+  "max_root_err": 0.1049576997756958,
+  "minz": 0.7202490568161011,
+  "n": 114
+ },
+ "accad_mawt_e16_block_right_middle": {
+  "category": "defense",
+  "subtype": "block",
+  "norm": 0.9214903462317682,
+  "ret": 11.426480293273926,
+  "max_root_err": 0.089020736515522,
+  "minz": 0.7187115550041199,
+  "n": 124
+ },
+ "accad_mawt_e19_dodge_left_t2": {
+  "category": "defense",
+  "subtype": "dodge",
+  "norm": 0.9403522371307131,
+  "ret": 11.942473411560059,
+  "max_root_err": 0.06686247885227203,
+  "minz": 0.7125363349914551,
+  "n": 127
+ },
+ "accad_mawt_e19_dodge_left": {
+  "category": "defense",
+  "subtype": "dodge",
+  "norm": 0.9229316186467441,
+  "ret": 10.059954643249512,
+  "max_root_err": 0.059366270899772644,
+  "minz": 0.6966208815574646,
+  "n": 109
+ },
+ "accad_mawt_e20_dodge_right": {
+  "category": "defense",
+  "subtype": "dodge",
+  "norm": 0.9216748536938297,
+  "ret": 12.626945495605469,
+  "max_root_err": 0.10786761343479156,
+  "minz": 0.6922395825386047,
+  "n": 137
+ },
+ "accad_mawt_e21_duck_left": {
+  "category": "defense",
+  "subtype": "duck",
+  "norm": 0.9088865448446833,
+  "ret": 12.360857009887695,
+  "max_root_err": 0.17941196262836456,
+  "minz": 0.6408209800720215,
+  "n": 136
+ },
+ "accad_mawt_e22_duck_right": {
+  "category": "defense",
+  "subtype": "duck",
+  "norm": 0.9285182801503983,
+  "ret": 11.69933032989502,
+  "max_root_err": 0.06917669624090195,
+  "minz": 0.6133816838264465,
+  "n": 126
+ },
+ "accad_mawt_e14_block_right_low": {
+  "category": "defense",
+  "subtype": "block",
+  "norm": 0.8906082257832566,
+  "ret": 13.002880096435547,
+  "max_root_err": 0.1607346385717392,
+  "minz": 0.6784700155258179,
+  "n": 146
+ },
+ "accad_mawt_e17_block_middle_high": {
+  "category": "defense",
+  "subtype": "block",
+  "norm": 0.8100309826078869,
+  "ret": 10.206390380859375,
+  "max_root_err": 0.43509718775749207,
+  "minz": 0.6954935193061829,
+  "n": 126
+ },
+ "accad_mawt_e18_block_middle_low": {
+  "category": "defense",
+  "subtype": "block",
+  "norm": 0.9003862393956605,
+  "ret": 13.235677719116211,
+  "max_root_err": 0.10085590183734894,
+  "minz": 0.6715728640556335,
+  "n": 147
+ }
+}

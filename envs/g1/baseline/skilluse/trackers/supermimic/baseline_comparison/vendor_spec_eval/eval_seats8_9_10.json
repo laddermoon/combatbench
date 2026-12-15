@@ -1,0 +1,58 @@
+{
+ "agent8": {
+  "role": "attacker[capoeira#8]",
+  "net_per_ep": -0.3924027979373932,
+  "dealt_per_ep": 0.5335687398910522,
+  "taken_per_ep": 0.9259716272354126,
+  "wins": 6,
+  "losses": 18,
+  "draws": 0,
+  "attack_usage": {
+   "jab": 0.006,
+   "cross": 0.008,
+   "hook": 0.011,
+   "uppercut": 0.008,
+   "roundhouse": 0.008,
+   "capoeira": 0.088
+  },
+  "defender_usage": {
+   "block": 0.409,
+   "dodge": 0.057,
+   "duck": 0.061
+  }
+ },
+ "agent9": {
+  "role": "attacker[roundhouse#9]",
+  "net_per_ep": 0.4792018234729767,
+  "dealt_per_ep": 1.3643486499786377,
+  "taken_per_ep": 0.8851467370986938,
+  "wins": 15,
+  "losses": 7,
+  "draws": 2,
+  "attack_usage": {
+   "roundhouse": 0.188
+  },
+  "defender_usage": {
+   "block": 0.416,
+   "dodge": 0.056,
+   "duck": 0.075
+  }
+ },
+ "agent10": {
+  "role": "attacker[backfist#10]",
+  "net_per_ep": 0.0008301411289721727,
+  "dealt_per_ep": 0.0008301410707645118,
+  "taken_per_ep": 0.0,
+  "wins": 0,
+  "losses": 0,
+  "draws": 24,
+  "attack_usage": {
+   "backfist": 0.095
+  },
+  "defender_usage": {
+   "block": 0.329,
+   "dodge": 0.111,
+   "duck": 0.103
+  }
+ }
+}

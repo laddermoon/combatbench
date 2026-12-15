@@ -1,0 +1,70 @@
+{
+ "agent4": {
+  "role": "attacker[front_kick#4]",
+  "net_per_ep": 0.0,
+  "dealt_per_ep": 0.0,
+  "taken_per_ep": 0.0,
+  "wins": 0,
+  "losses": 0,
+  "draws": 24,
+  "attack_usage": {
+   "front_kick": 0.088
+  },
+  "defender_usage": {
+   "block": 0.313,
+   "dodge": 0.133,
+   "duck": 0.073
+  }
+ },
+ "agent5": {
+  "role": "attacker[sidekick#5]",
+  "net_per_ep": 0.0,
+  "dealt_per_ep": 0.0,
+  "taken_per_ep": 0.0,
+  "wins": 0,
+  "losses": 0,
+  "draws": 24,
+  "attack_usage": {
+   "sidekick": 0.054
+  },
+  "defender_usage": {
+   "block": 0.378,
+   "dodge": 0.135,
+   "duck": 0.087
+  }
+ },
+ "agent6": {
+  "role": "attacker[spinning_back_kick#6]",
+  "net_per_ep": 0.01878143660724163,
+  "dealt_per_ep": 0.01913551799952984,
+  "taken_per_ep": 0.0003540815960150212,
+  "wins": 1,
+  "losses": 0,
+  "draws": 23,
+  "attack_usage": {
+   "spinning_back_kick": 0.056
+  },
+  "defender_usage": {
+   "block": 0.273,
+   "dodge": 0.074,
+   "duck": 0.187
+  }
+ },
+ "agent7": {
+  "role": "attacker[back_kick#7]",
+  "net_per_ep": 0.0,
+  "dealt_per_ep": 0.0,
+  "taken_per_ep": 0.0,
+  "wins": 0,
+  "losses": 0,
+  "draws": 24,
+  "attack_usage": {
+   "back_kick": 0.061
+  },
+  "defender_usage": {
+   "block": 0.38,
+   "dodge": 0.138,
+   "duck": 0.084
+  }
+ }
+}
