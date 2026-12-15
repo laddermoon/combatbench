@@ -91,6 +91,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--seats', required=True)
     p.add_argument('--device', default='cuda:0')
+    p.add_argument('--tracker', choices=('gencoord', 'vendor'), default='gencoord')
     p.add_argument('--nenv', type=int, default=24)
     p.add_argument('--macros', type=int, default=300)
     p.add_argument('--out-prefix', required=True)
@@ -100,7 +101,7 @@ def main():
 
     dev = args.device
     from graph_harness import GraphHarness
-    h = GraphHarness(num_envs=args.nenv, device=dev, auto_reset=True, lib=LIB)
+    h = GraphHarness(num_envs=args.nenv, device=dev, auto_reset=True, lib=LIB, tracker=args.tracker)
     h.reset()
     h.reset_macro()
     num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats

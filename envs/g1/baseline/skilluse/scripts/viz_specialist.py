@@ -25,6 +25,7 @@ def main():
     p.add_argument('--out', required=True)
     p.add_argument('--steps', type=int, default=300)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--tracker', choices=('gencoord', 'vendor'), default='gencoord')
     p.add_argument('--defender', default=None, help='override defender policy path')
     args = p.parse_args()
 
@@ -32,7 +33,7 @@ def main():
     dev = 'cuda:0'
     from graph_harness import GraphHarness
     h = GraphHarness(num_envs=1, device=dev, seed=args.seed, auto_reset=False,
-                     render_mode='rgb_array', lib=LIB)
+                     render_mode='rgb_array', lib=LIB, tracker=args.tracker)
     h.reset()
     h.reset_macro()
     num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats

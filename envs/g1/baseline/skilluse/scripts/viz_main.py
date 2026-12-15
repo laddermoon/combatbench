@@ -11,7 +11,7 @@ import torch
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from main_eval import load_main_actor, load_spec_actor, act_sample, MAIN_PATH, SPEC_ROOT, LIB  # noqa: E402
+from main_eval import load_main_actor, load_spec_actor, act_sample, DEFAULT_MAIN, SPEC_ROOT, LIB  # noqa: E402
 
 
 def main():
@@ -20,17 +20,18 @@ def main():
     p.add_argument('--out', required=True)
     p.add_argument('--steps', type=int, default=300)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--tracker', choices=('gencoord', 'vendor'), default='gencoord')
     args = p.parse_args()
 
     dev = 'cuda:0'
     from graph_harness import GraphHarness
     h = GraphHarness(num_envs=1, device=dev, seed=args.seed, auto_reset=False,
-                     render_mode='rgb_array', lib=LIB)
+                     render_mode='rgb_array', lib=LIB, tracker=args.tracker)
     h.reset()
     h.reset_macro()
     num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats
 
-    main_actor = load_main_actor(MAIN_PATH, num_obs, h.n_anchors, dev)
+    main_actor = load_main_actor(DEFAULT_MAIN, num_obs, h.n_anchors, dev)
     spec, blob = load_spec_actor(SPEC_ROOT / f'agent{args.seat}' / 'final_policy.pt',
                                  num_obs, h.n_anchors, dev)
     print(f'[viz] main vs {blob.get("role")}', flush=True)

@@ -55,6 +55,7 @@ def main():
     p.add_argument('--run-root', required=True)
     p.add_argument('--seats', required=True, help='逗号分隔的攻击专员席位')
     p.add_argument('--device', default='cuda:0')
+    p.add_argument('--tracker', choices=('gencoord', 'vendor'), default='gencoord')
     p.add_argument('--nenv', type=int, default=24)
     p.add_argument('--macros', type=int, default=300)
     args = p.parse_args()
@@ -63,7 +64,7 @@ def main():
     dev = args.device
 
     from graph_harness import GraphHarness
-    h = GraphHarness(num_envs=args.nenv, device=dev, auto_reset=True, lib=LIB)
+    h = GraphHarness(num_envs=args.nenv, device=dev, auto_reset=True, lib=LIB, tracker=args.tracker)
     h.reset()
     h.reset_macro()
     num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats
