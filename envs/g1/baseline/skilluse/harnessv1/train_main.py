@@ -1,7 +1,7 @@
 """主策略训练(benchmark harness 阶段二):train_main.py
 
 设计:
-  主策略 = 全动作空间(1044 锚点,无掩码),对手 = spec_v2 的 21 个冻结专员
+  主策略 = 全动作空间(656 锚点,无掩码),对手 = spec_v2 的 21 个冻结专员
   (20 攻击 + 1 防守),每局均匀随机抽取。单进程单卡,固定预算 2000 update。
 与专员训练差异:
   - 无快照同步(对手全程冻结,训练开头一次性加载)
@@ -107,7 +107,7 @@ def make_cfg(num_steps=8):
         'actor': {
             'class_name': 'rsl_rl.models.mlp_model.MLPModel',
             'hidden_dims': (512, 512),
-            'distribution_cfg': {'class_name': CategoricalDistribution, 'n_choices': 1044},
+            'distribution_cfg': {'class_name': CategoricalDistribution, 'n_choices': 656},
         },
         'critic': {
             'class_name': 'rsl_rl.models.mlp_model.MLPModel',

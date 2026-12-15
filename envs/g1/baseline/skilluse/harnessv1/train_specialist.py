@@ -3,7 +3,7 @@
 编排(21 进程并行,快照同步):
   agent 0..19: 攻击专员(各绑定一个攻击 clip),对手 = 70% 防守 + 30% 其他攻击专员
   agent 20:    防守专员(唯一),对手 = 全部攻击专员均匀
-所有策略共享 1044 锚点动作空间,差异仅为合法动作掩码(训练与对手推理均施加)。
+所有策略共享 v2 库 656 锚点动作空间,差异仅为合法动作掩码(训练与对手推理均施加)。
 
 用法:
   python train_specialist.py --agent-id 0 --sync-dir runs/spec_v1/sync \
@@ -120,7 +120,7 @@ class SpecialistVecEnv(MacroCombatVecEnv):
         return loaded
 
 
-def make_cfg(legal_indices, num_steps=8):
+def make_cfg(legal_indices, num_steps=8, n_choices=656):
     from rsl_rl.algorithms.ppo import PPO
     from masked_categorical import MaskedCategoricalDistribution
     return {
@@ -143,7 +143,7 @@ def make_cfg(legal_indices, num_steps=8):
             'class_name': 'rsl_rl.models.mlp_model.MLPModel',
             'hidden_dims': (512, 512),
             'distribution_cfg': {'class_name': MaskedCategoricalDistribution,
-                                 'n_choices': 1044, 'legal_indices': list(legal_indices)},
+                                 'n_choices': n_choices, 'legal_indices': list(legal_indices)},
         },
         'critic': {
             'class_name': 'rsl_rl.models.mlp_model.MLPModel',
@@ -193,7 +193,7 @@ def main():
           flush=True)
 
     from rsl_rl.runners.on_policy_runner import OnPolicyRunner
-    cfg = make_cfg(legal)
+    cfg = make_cfg(legal, n_choices=env.n_choices)
     runner = OnPolicyRunner(env, cfg, log_dir=str(run_dir), device=args.device)
     print(f'[spec{args.agent_id}|{role}] runner ready', flush=True)
 
