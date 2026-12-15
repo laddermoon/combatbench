@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>原子技能标注</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", monospace; background: #1a1a1e; color: #ddd; display: flex; height: 100vh; overflow: hidden; }
+  #sidebar { width: 280px; background: #222228; overflow-y: auto; flex-shrink: 0; border-right: 1px solid #333; }
+  #sidebar h2 { padding: 10px 12px 4px; font-size: 12px; color: #888; text-transform: uppercase; position: sticky; top: 0; background: #222228; }
+  .clip-item { padding: 5px 12px; cursor: pointer; font-size: 12px; display: flex; align-items: center; gap: 6px; border-left: 3px solid transparent; }
+  .clip-item:hover { background: #2c2c34; }
+  .clip-item.active { background: #2c3a4e; border-left-color: #4af; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .dot.none { background: #555; } .dot.part { background: #e8b93e; } .dot.done { background: #4c4; }
+  .clip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #main { flex: 1; display: flex; flex-direction: column; padding: 12px; overflow-y: auto; }
+  #videobox { text-align: center; }
+  video { max-width: 100%; max-height: 62vh; background: #000; }
+  #framebar { font-size: 20px; font-variant-numeric: tabular-nums; padding: 8px 0; font-family: monospace; }
+  #framebar .total { color: #777; font-size: 14px; }
+  #ctrls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 10px; }
+  button { background: #2c2c34; color: #ddd; border: 1px solid #444; border-radius: 4px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  button:hover { background: #3a3a44; }
+  #points { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 900px; margin: 0 auto 10px; width: 100%; }
+  .pt { background: #23232b; border: 1px solid #3a3a44; border-radius: 6px; padding: 8px; text-align: center; }
+  .pt .label { font-size: 12px; color: #999; margin-bottom: 4px; }
+  .pt .val { font-size: 22px; font-family: monospace; min-height: 28px; }
+  .pt .val.empty { color: #555; }
+  .pt .ops { margin-top: 6px; display: flex; gap: 4px; justify-content: center; }
+  .pt .ops button { font-size: 11px; padding: 3px 8px; }
+  .pt.key-hint .label::after { content: attr(data-key); color: #4af; margin-left: 4px; }
+  #bottombar { display: flex; gap: 14px; align-items: center; justify-content: center; padding: 8px; flex-wrap: wrap; }
+  #done-btn.on { background: #2c4a2c; border-color: #4c4; }
+  #savestate { font-size: 12px; color: #777; }
+  #help { font-size: 11px; color: #666; text-align: center; padding: 6px; line-height: 1.7; }
+  #progress { padding: 8px 12px; font-size: 12px; color: #999; border-bottom: 1px solid #333; }
+  kbd { background: #333; border-radius: 3px; padding: 0 4px; font-size: 10px; }
+</style>
+</head>
+<body>
+<div id="sidebar">
+  <div id="progress">加载中…</div>
+  <div id="cliplist"></div>
+</div>
+<div id="main">
+  <div id="videobox">
+    <video id="vid" preload="auto"></video>
+    <div id="framebar"><span id="curframe">0</span> <span class="total">/ <span id="totframes">?</span> 帧 @50fps</span></div>
+  </div>
+  <div id="ctrls">
+    <button onclick="step(-5)">◂◂ -5</button>
+    <button onclick="step(-1)">◂ -1</button>
+    <button onclick="togglePlay()">播放/暂停 <kbd>空格</kbd></button>
+    <button onclick="step(1)">+1 ▸</button>
+    <button onclick="step(5)">+5 ▸▸</button>
+    <button onclick="setSpeed()">速度 <span id="spd">1.0</span>x</button>
+  </div>
+  <div id="points"></div>
+  <div id="bottombar">
+    <button id="done-btn" onclick="toggleDone()">标记完成 <kbd>D</kbd></button>
+    <button onclick="nav(-1)">← 上一个 <kbd>P</kbd></button>
+    <button onclick="nav(1)">下一个 → <kbd>N</kbd></button>
+    <span id="savestate"></span>
+  </div>
+  <div id="help">
+    <kbd>空格</kbd>播放暂停 · <kbd>←</kbd><kbd>→</kbd>±1帧 · <kbd>Shift+←→</kbd>±5帧 ·
+    <kbd>1</kbd>技能起点 <kbd>2</kbd>技能终点 <kbd>3</kbd>原子段起点 <kbd>4</kbd>原子段终点 ·
+    <kbd>Alt+1234</kbd>清除对应点 · <kbd>D</kbd>完成 · <kbd>N</kbd>/<kbd>P</kbd>切换clip<br>
+    全不标 = 取全 clip(需点"标记完成"以区分"未标注");无原子段的移动类:只标完成即可
+  </div>
+</div>
+<script>
+const FPS = 50;
+const POINTS = [
+  {key: 'skill_start', label: '技能起点', hotkey: '1'},
+  {key: 'skill_end',   label: '技能终点', hotkey: '2'},
+  {key: 'atom_start',  label: '原子段起点', hotkey: '3'},
+  {key: 'atom_end',    label: '原子段终点', hotkey: '4'},
+];
+let clips = [], annots = {version: 1, fps: FPS, clips: {}}, cur = null, curFrame = 0;
+const vid = document.getElementById('vid');
+
+async function init() {
+  const [c, a] = await Promise.all([
+    fetch('/api/clips').then(r => r.json()),
+    fetch('/api/annotations').then(r => r.json()),
+  ]);
+  clips = c.clips;
+  if (a.clips) annots = a;
+  buildSidebar();
+  buildPoints();
+  select(clips[0].name);
+}
+
+function buildSidebar() {
+  const el = document.getElementById('cliplist');
+  el.innerHTML = '';
+  let lastCat = null;
+  for (const c of clips) {
+    if (c.category !== lastCat) {
+      lastCat = c.category;
+      const h = document.createElement('h2');
+      h.textContent = lastCat;
+      el.appendChild(h);
+    }
+    const d = document.createElement('div');
+    d.className = 'clip-item'; d.dataset.name = c.name;
+    d.innerHTML = `<span class="dot none"></span><span class="clip-name">${c.name.replace(/^(accad|cmu)_?/, '')}</span>`;
+    d.onclick = () => select(c.name);
+    el.appendChild(d);
+  }
+  refreshSidebar();
+}
+
+function statusOf(name) {
+  const a = annots.clips[name];
+  if (!a) return 'none';
+  if (a.done) return 'done';
+  const has = POINTS.some(p => a[p.key] != null);
+  return has ? 'part' : 'none';
+}
+
+function refreshSidebar() {
+  let done = 0;
+  for (const c of clips) {
+    const item = document.querySelector(`.clip-item[data-name="${c.name}"]`);
+    if (!item) continue;
+    const st = statusOf(c.name);
+    item.querySelector('.dot').className = 'dot ' + st;
+    if (st === 'done') done++;
+    item.classList.toggle('active', c.name === cur);
+  }
+  document.getElementById('progress').textContent = `进度: ${done} / ${clips.length} 完成`;
+}
+
+function buildPoints() {
+  const el = document.getElementById('points');
+  el.innerHTML = POINTS.map(p => `
+    <div class="pt key-hint" id="pt-${p.key}">
+      <div class="label" data-key="[${p.hotkey}]">${p.label}</div>
+      <div class="val empty">—</div>
+      <div class="ops">
+        <button onclick="setPoint('${p.key}')">设为当前帧</button>
+        <button onclick="clearPoint('${p.key}')">清除</button>
+        <button onclick="gotoPoint('${p.key}')">跳转</button>
+      </div>
+    </div>`).join('');
+}
+
+function select(name) {
+  cur = name;
+  const c = clips.find(x => x.name === name);
+  vid.src = '/video/' + name;
+  vid.playbackRate = parseFloat(document.getElementById('spd').textContent);
+  document.getElementById('totframes').textContent = c.nframes - 1;
+  vid.onloadedmetadata = () => seekFrame(0);
+  refreshPoints();
+  refreshSidebar();
+}
+
+function seekFrame(f) {
+  const c = clips.find(x => x.name === cur);
+  curFrame = Math.max(0, Math.min(f, c.nframes - 1));
+  vid.currentTime = curFrame / FPS + 0.0001;
+  vid.pause();
+  document.getElementById('curframe').textContent = curFrame;
+}
+
+function step(d) { seekFrame(curFrame + d); }
+function togglePlay() { vid.paused ? vid.play() : vid.pause(); }
+vid.addEventListener('timeupdate', () => {
+  if (!vid.paused) {
+    curFrame = Math.round(vid.currentTime * FPS);
+    document.getElementById('curframe').textContent = curFrame;
+  }
+});
+
+function setSpeed() {
+  const s = document.getElementById('spd');
+  const v = parseFloat(s.textContent);
+  const next = v >= 2 ? 0.25 : v * 2;
+  s.textContent = next;
+  vid.playbackRate = next;
+}
+
+function entry() {
+  if (!annots.clips[cur]) annots.clips[cur] = {skill_start: null, skill_end: null, atom_start: null, atom_end: null, done: false};
+  return annots.clips[cur];
+}
+
+function setPoint(key) { entry()[key] = curFrame; refreshPoints(); save(); }
+function clearPoint(key) { entry()[key] = null; refreshPoints(); save(); }
+function gotoPoint(key) { const v = entry()[key]; if (v != null) seekFrame(v); }
+function toggleDone() { const e = entry(); e.done = !e.done; refreshPoints(); save(); }
+
+function refreshPoints() {
+  const a = annots.clips[cur] || {};
+  for (const p of POINTS) {
+    const v = a[p.key];
+    const el = document.querySelector(`#pt-${p.key} .val`);
+    el.textContent = v != null ? v : '—';
+    el.classList.toggle('empty', v == null);
+  }
+  document.getElementById('done-btn').classList.toggle('on', !!a.done);
+  document.getElementById('done-btn').innerHTML = (a.done ? '✓ 已完成(点击取消)' : '标记完成') + ' <kbd>D</kbd>';
+}
+
+let saveTimer = null;
+async function save() {
+  refreshSidebar();
+  document.getElementById('savestate').textContent = '保存中…';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const r = await fetch('/api/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(annots)});
+    document.getElementById('savestate').textContent = r.ok ? '已保存 ' + new Date().toLocaleTimeString() : '保存失败!';
+  }, 300);
+}
+
+function nav(d) {
+  const i = clips.findIndex(x => x.name === cur);
+  const j = (i + d + clips.length) % clips.length;
+  select(clips[j].name);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const idx = ['1','2','3','4'].indexOf(e.key);
+  if (idx >= 0) {
+    e.preventDefault();
+    e.altKey ? clearPoint(POINTS[idx].key) : setPoint(POINTS[idx].key);
+    return;
+  }
+  switch (e.key) {
+    case ' ': e.preventDefault(); togglePlay(); break;
+    case 'ArrowLeft': e.preventDefault(); step(e.shiftKey ? -5 : -1); break;
+    case 'ArrowRight': e.preventDefault(); step(e.shiftKey ? 5 : 1); break;
+    case 'd': case 'D': toggleDone(); break;
+    case 'n': case 'N': nav(1); break;
+    case 'p': case 'P': nav(-1); break;
+  }
+});
+
+init();
+</script>
+</body>
+</html>
