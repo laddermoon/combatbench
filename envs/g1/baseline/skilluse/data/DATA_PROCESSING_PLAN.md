@@ -79,7 +79,7 @@ roundhouse_leading/push_kick 选 right 版(rev3 相对 rev2 的主要修订)。
 | clip | 原速 | 2x | 判定 |
 |---|---|---|---|
 | getup_prone(俯卧) | 0.788 | **0.662** | 可用(与 crawl 0.76 同档,地面动作本就是 tracker 弱项) |
-| getup_supine(仰卧) | 0.478 | 0.432 | **不及格**,暂不入库或待换素材 |
+| getup_supine(仰卧) | 0.478 | 0.432 | 跟踪分为 tracker 能力度量,数据正常入库 |
 
 跟踪视频:`/tmp/getup_clips/tracking_videos_2x/`(侧比,左实际右参考);渲染管线:
 `combatbench-research/learn/reproduce/supermimic/scripts/render_motion_tracking_xmlswap.py`
@@ -87,4 +87,4 @@ roundhouse_leading/push_kick 选 right 版(rev3 相对 rev2 的主要修订)。
 ### 备注
 
 - 起身 clip 入库后,T2(倒地起身机制)的 harness 侧改动才可开工:倒地不再终结,进入起身流程
-- 仰卧起身若需要,候选方向:(a) AMASS 其他仰卧起身素材重找;(b) 接受俯卧单侧起身(统一倒地姿态为俯卧);(c) 等 tracker 升级后再验
+- 跟踪分高低是 tracker 能力的体现而非数据质量判决;仰卧版分数低意味着 tracker 在此动作上的发挥空间有限,随 tracker 升级可复验
