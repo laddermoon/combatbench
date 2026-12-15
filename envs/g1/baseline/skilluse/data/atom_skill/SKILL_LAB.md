@@ -41,8 +41,8 @@ v4 时代镜像扩增导致抱架语义混乱已证伪,不再使用。
 | accad_m2ma_stances_d1_stand_to_ready | 0.0→2.92 | 2.92s | 站姿到抱架 | stance |
 | accad_mawt_e9_side_step_left | 0.0→2.24 | 2.24s | 左右移动 | sidestep |
 | accad_mawt_e10_side_step_right | 0.0→1.88 | 1.88s | 左右移动 | sidestep |
-| accad_mawt_e1_turn_around_right | 0→2.5 | 2.50s | 内转外转,取前2.5秒 | turn |
-| accad_mawt_e2_turn_around_left | 0→2.5 | 2.50s | 内转外转,取前2.5秒 | turn |
+| accad_mawt_e1_turn_around_right | 0→2.5 | 2.50s | 内转外转,取前2.5秒;**已 2x 加速** → 63帧/1.26s,见 §5.1 | turn+2x |
+| accad_mawt_e2_turn_around_left | 0→2.5 | 2.50s | 内转外转,取前2.5秒;**已 2x 加速** → 63帧/1.26s,见 §5.1 | turn+2x |
 | accad_mawt_e4_quick_advance | 0.0→3.72 | 3.72s | 抱架下前进 | advance |
 | accad_mawt_e6_quick_retreat | 1.0→5.32 | 4.32s | 抱架下后退,取第1秒开始到最后 | retreat |
 | accad_mawt_e8_bounce | 0→2.0 | 2.00s | 原地跳步,取前两秒 | bounce |
@@ -107,9 +107,22 @@ v4 时代镜像扩增导致抱架语义混乱已证伪,不再使用。
 按竞赛哲学,tracker 能力差异正是要考核的对象;(c) 入库后训练需配套"以倒地姿态为初始状态"的
 回合初始化,否则技能空有数据无使用场景(v2 改进点 1)。
 
+
+## 5.1 加速技能(2x): 转身 ×2 —— 已完成
+
+| clip | 源 | 原时长 | 加速后 | 产物 |
+|---|---|---|---|---|
+| accad_mawt_e1_turn_around_right | amass_core_v1 同名 npz,帧 0-125(v1 窗口) | 125帧/2.5s | 63帧/1.26s | `motions_mjcf/accelerated_v1_2x/` |
+| accad_mawt_e2_turn_around_left | 同上 | 125帧/2.5s | 63帧/1.26s | 同上 |
+
+处理管线与起身相同(隔帧抽样 stride=2 + 速度场×2,可复现脚本 `accelerated_v1_2x/make_accelerated.py`)。
+标注系统中的视频: 从库内 `_ref.mp4` 隔帧抽取生成(帧号与加速后 npz 精确 1:1);
+annotator/server.py 以加速版**覆盖**同名库内条目(列表中 subtype 显示 `turn+2x`,63 帧)。
+注意: 加速版暂无 tracker 跟踪验收分;若后续入库替代原速版,需重走 xmlswap 验证。
+
 ## 6. v2 处理待办(从 bootstrip.md 草稿提取,待确认)
 
-- 内转/外转(turn_around)标注"需要加速"——参考起身 clip 的 2x 加速管线处理,倍率待定
+- ~~内转/外转(turn_around)标注"需要加速"~~ **已完成**: 2x 加速,产物在 `motions_mjcf/accelerated_v1_2x/`,见 §5.1
 - atomization 切分:每个技能的核心段划为原子段(入口→出口,帧数 5 的倍数),
   需要逐 clip 标注入口帧与出口帧——**这是 v2 最大的数据工作量**
 - 防守者技能裁剪(v2 改进点 3):从防守专员掩码中去掉 quick_advance/quick_retreat/side_step,

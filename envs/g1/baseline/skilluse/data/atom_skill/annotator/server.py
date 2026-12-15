@@ -38,6 +38,16 @@ def build_clips():
             'name': name, 'video': vid, 'nframes': nf,
             'category': 'getup', 'subtype': 'getup',
         }
+    # 加速版 clip(2x): 覆盖同名库内条目 —— 标注以加速后数据为准
+    for npz_path in sorted(glob.glob('/data1/mono/things/combatbench/envs/g1/baseline/data/amass/motions_mjcf/accelerated_v1_2x/*.npz')):
+        name = os.path.basename(npz_path)[:-4]
+        vid = os.path.join(LOCAL_VIDEOS, f'{name}_ref.mp4')
+        if not os.path.exists(vid) or name not in clips:
+            continue
+        nf = int(np.load(npz_path)['joint_pos'].shape[0])
+        clips[name]['video'] = vid
+        clips[name]['nframes'] = nf
+        clips[name]['subtype'] += '+2x'
     return clips
 
 CLIPS = build_clips()
