@@ -22,7 +22,7 @@
 
 | 链 | 适用 | 换算 |
 |---|---|---|
-| direct | 34 个普通 clip | 标注帧f → 源帧 f0+f(仅 quick_retreat f0=50,其余 f0=0) |
+| direct | 36 个普通 clip | 标注帧f → 源帧 f0+f(仅 quick_retreat f0=50,其余 f0=0) |
 | accel2x | 转身×2 | 标注帧a → 源帧 2a |
 | accel2x | 起身×2 | 标注帧a → 源帧 W0+2a(prone W0=75=1.5s,supine W0=50=1.0s) |
 
