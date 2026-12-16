@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 import torch
@@ -65,10 +66,8 @@ class ReferenceSpec:
     """适配器声明的参考窗需求。
 
     offsets: 相对当前帧的整数偏移(50fps 库帧单位),可负(过去)可正(未来)。
-    clamp_tail: 越界帧钳到 [0, clip末帧]。
     """
     offsets: tuple[int, ...]
-    clamp_tail: bool = True
 
 
 @dataclass
@@ -82,6 +81,7 @@ class RawRefWindow:
     frames: dict[str, torch.Tensor]
     anchor_yaw: torch.Tensor
     anchor_xy: torch.Tensor
+    body_names: tuple[str, ...] = ()   # frames['body_*'] 第3维(NB)的 body 名顺序
 
     @property
     def width(self) -> int:
@@ -153,8 +153,10 @@ class MotionTrackerAdapter:
         h[~valid] = obs_frame[~valid][:, None, :].expand(-1, h.shape[1], -1)
         self._hist_valid[rb] = True
         # 有效 env:滚动并写入
-        h[valid] = torch.roll(h[valid], -1, dims=1)
-        h[valid, :, -1] = obs_frame[valid]
+        if valid.any():
+            hv = torch.roll(h[valid], -1, dims=1)
+            hv[:, -1] = obs_frame[valid]
+            h[valid] = hv
         return h
 
     # ---- 生命周期 ----
@@ -212,8 +214,53 @@ def register_tracker(cls: type[MotionTrackerAdapter]) -> type[MotionTrackerAdapt
     return cls
 
 
+def scan_tracker_adapters(trackers_dir: str | None = None) -> list[str]:
+    """扫描 trackers/*/adapter.py 并 importlib 装载,触发各适配器自注册。
+
+    封装代码全部住在 trackers/<name>/ 各自目录;harness 主目录不放任何 tracker 封装。
+    适配器文件内 `import tracker_base` 能解析的前提是 harnessv1/ 已在 sys.path
+    (harness 各入口脚本均满足)。重复调用幂等(已注册名跳过重复 import 开销)。
+    """
+    import importlib.util
+    from pathlib import Path
+    root = Path(trackers_dir) if trackers_dir else Path(__file__).parent.parent / 'trackers'
+    loaded = []
+    if not root.exists():
+        return loaded
+    for adp in sorted(root.glob('*/adapter.py')):
+        modname = f'tracker_adapter_{adp.parent.name}'
+        if modname in sys.modules:
+            continue
+        spec = importlib.util.spec_from_file_location(modname, adp)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[modname] = mod
+        # adapter 同目录普通 import 支持:装载期间临时加入 sys.path。
+        # 注意:多 tracker 同名 helper 会冲突,helper 文件应带 tracker 前缀(指南已写明)。
+        sys.path.insert(0, str(adp.parent))
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            sys.path.remove(str(adp.parent))
+        loaded.append(adp.parent.name)
+    return loaded
+
+
 def make_tracker(name: str, checkpoint: str | None, device: str, num_envs: int,
                  action_spec: HarnessActionSpec) -> MotionTrackerAdapter:
     if name not in TRACKERS:
+        scan_tracker_adapters()
+    if name not in TRACKERS:
         raise KeyError(f'unknown tracker {name!r}; registered: {sorted(TRACKERS)}')
     return TRACKERS[name](checkpoint, device, num_envs, action_spec)
+
+
+def validate_body_requirements(adapter: MotionTrackerAdapter, body_names: tuple[str, ...]):
+    """装载后校验:适配器声明的 required_body_names 必须都在原料集合内。"""
+    req = getattr(adapter, 'required_body_names', ())
+    if not req:
+        return
+    missing = set(req) - set(body_names)
+    if missing:
+        raise ValueError(
+            f'{adapter.name}: required bodies missing from library: {sorted(missing)}; '
+            f'available: {list(body_names)}。这是接口扩展问题——不要静默降级。')

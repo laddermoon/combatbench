@@ -1,4 +1,9 @@
-# Tracker 统一接入接口设计稿(待审)
+# Tracker 统一接入接口设计稿(历史文档)
+
+> ⚠️ **本文已被 v0.2 取代,仅保留历史设计讨论。**
+> 动作语义(canonical normalized action)与接口定义以
+> `trackers/TRACKER_ADAPTER_GUIDE.md` + `harnessv1/tracker_base.py` 为准。
+> 本文中"返回 (n,29) PD 位置目标"等表述是 v0.1 旧语义,不要遵循。
 
 > 目标:每接入一个新 tracker,只需写一个适配器文件实现本接口,即可被 Harness 直接使用,
 > 不改 `graph_harness.py` 的任何逻辑。依据:trackers/SCOUT_REPORT.md §3 的接口事实。

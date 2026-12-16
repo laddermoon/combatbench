@@ -4,7 +4,7 @@
 > 前置:已读 `SCOUT_REPORT.md` 和 `../TRACKER_INTERFACE_DESIGN.md`。
 > v0.2 修订:吸收了 TRACKER_ADAPTER_GUIDE_REVIEW.md 的全部 P0/P1 意见——
 > **动作语义修正为 canonical normalized action、引入 HarnessActionSpec、
-> lazy history bootstrap、性能门禁改分级、范围收缩为 8 个代表架构**。
+> lazy history bootstrap、性能门禁改分级、接口不限候选范围(工程建议先用代表架构验证)**。
 > 接口已实现并零回归验证(GenCoord diff=0.0,v0.2 重构后 smoke 通过)。
 
 ## 0. 速览:你要做什么
@@ -84,6 +84,14 @@ self.action_spec.action_scale         # (29,) entity 顺序 —— 逐关节不�
 `window.frames` 键:body_pos_w (n,W,NB,3) / body_quat_w (n,W,NB,4) wxyz /
 body_lin_vel_w / body_ang_vel_w / joint_pos / joint_vel (n,W,29,**LIBRARY 顺序**),
 全部库原始世界系。`window.anchor_yaw/anchor_xy` 锚定参数。
+
+**body 原料范围(重要,不要假设"全量")**:NB 当前固定为 14 个 tracked bodies——
+`window.body_names` 给出逐维名字顺序( pelvic/双腿髋膝踝/torso/双肩肘腕 ),
+**按名字索引,禁止硬编码下标**。这 14 个覆盖了绝大多数 tracker 的参考特征需求
+(root/四肢末端/ torso)。若你的 tracker 需要集合之外的 body(如 hand/foot 细分 link):
+在适配器里声明 `required_body_names: tuple[str,...]` —— harness 装载时会校验
+`set(required) - set(window.body_names)` 非空即报错;真缺货是接口扩展问题
+(库构建加 body 或 full-body 选项),提出来,不要硬凑或静默降级。
 绝大多数 tracker 第一行:`ref = self.anchored_frames(window)`(世界系→锚系)。
 
 ### 1.5 ReferenceSpec(声明参考窗)
@@ -209,6 +217,26 @@ normalized action、正确管理历史),它就能被 harness 装载使用——�
 
 注:表内"推荐第一样板"等只是工程顺序建议。你可以用任何 tracker 做第一个——
 验收标准(§3)对每个 tracker 完全相同。
+
+## 5.5 执行动力学差异(所有 tracker 共有的系统性偏移)
+
+harness 使用**固定 mjlab G1 PD 参数**——这是 benchmark 条件,不是 bug。
+但多数 tracker 在原环境训练时携带自己的 kp/kd/impedance 设定(SONIC/ScaleBFM/
+ProtoMotions 都有)。`to_canonical()` 解决的是动作量纲转换,**不能**解决:
+
+```
+tracker-native kp/kd → harness fixed PD   (动力学层面不可转换)
+```
+
+因此严格说,每个接入的 tracker 都是"CombatBench fixed-PD 执行动力学下的版本",
+不是作者原环境的完全等价版。后果与对策:
+
+```
+□ xmlswap 退化不能全部归因于 tracker 权重/接口错误——动力学失配是系统性成分
+□ 登记表增加一行:作者原始 PD 设定与 harness 差异程度(若 metadata 可得)
+□ 跨 tracker 比较仍然公平(同一固定动力学)——这正是 benchmark 的意义
+□ 若未来需要精确复现作者环境,需要 env 支持 per-tracker actuator config(接口演进项)
+```
 
 ## 6. 常见坑(血泪清单)
 
