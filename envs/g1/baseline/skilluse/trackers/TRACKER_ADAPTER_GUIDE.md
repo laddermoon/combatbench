@@ -25,6 +25,10 @@ harnessv1/ 已在 sys.path(各入口脚本保证),adapter.py 里直接
 `from tracker_base import ...` / `import gencoord_tracker` 均可解析。
 tracker 相关的辅助模块(特征工程/网络定义/权重搬运脚本)也放在你自己的目录,
 随 adapter.py 一起被 importlib 装载(同目录普通 import 即可)。
+**两条硬规则**:① adapter.py 顶层只允许轻量 import,重型依赖/权重加载必须放进
+`__init__()`(scan 会导入所有 adapter,顶层重依赖会拖垮全部 tracker);② helper
+文件名必须带 tracker 前缀(如 `pintracker_impl.py`),禁止 `utils.py`/`helpers.py`
+这类裸通用名——Python `sys.modules` 按模块名全局去重,同名 helper 会静默串实现。
 ```
 
 ## 1. 接口契约(harnessv1/tracker_base.py,v0.2)
@@ -260,4 +264,5 @@ tracker-native kp/kd → harness fixed PD   (动力学层面不可转换)
 | tracker | contract | 动作语义 | xmlswap | 高动态四连 | 性能分级 | 结论 |
 |---|---|---|---|---|---|---|
 | gencoord(参照) | ✓ | ✓(同约定特例) | 0.864/0.686 | 已过 | trainable | 现役基线 |
+| 27 个已注册标准件 | ✓ contract smoke | 待逐个做语义抽查 | 待补 | 待补 | 暂按 eval-only/未分级 | 见 `TRACKER_ADAPTERS_STATUS.md` |
 | (在此追加) | | | | | | |
