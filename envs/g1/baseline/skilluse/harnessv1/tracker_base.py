@@ -1,16 +1,20 @@
-"""Tracker 统一接入接口(设计稿 v0.1 实施版,见 skilluse/TRACKER_INTERFACE_DESIGN.md)。
+"""Tracker 统一接入接口 v0.2——按 TRACKER_ADAPTER_GUIDE_REVIEW.md 修订。
 
-Harness 与 tracker 之间的契约定三件套:
-  ReferenceSpec   —— 适配器声明需要哪些参考帧(相对当前帧的整数偏移,50fps 库帧单位)
-  RawRefWindow    —— harness gather 的原始原料:库原始世界系帧 + 锚定参数(未做锚定变换)
-  MotionTrackerAdapter —— 每个 tracker 一个子类;reset/act 两个生命周期方法
+相对 v0.1 的修订(全部来自审阅意见实证):
+  P0-1  act() 契约修正:返回 harness canonical normalized action,不是弧度制 PD 目标。
+        env.step 内部执行 pd_target = default_joint_pos + action_scale * a。
+  P0-2  构造函数传入 HarnessActionSpec(joint_names/default/scale),适配器不再硬编码。
+  P0-3  历史初始化:基类提供 lazy-bootstrap 环形缓冲,reset 只标记失效,
+        首次 act 用当前观测重复填满——禁止零填充当真实历史。
 
-接入新 tracker 只需:新建 adapter 文件实现本接口 + 注册进 TRACKERS。
-详细封装指南见 skilluse/trackers/TRACKER_ADAPTER_GUIDE.md。
+两种关节顺序(极易混淆,务必分清):
+  ENTITY 顺序: env.step/输出动作的关节顺序——act() 返回值必须用这个顺序。
+  LIBRARY 顺序: RawRefWindow 里 joint_pos/joint_vel 的顺序(库 npz 顺序)。
+  两者不一定相同!HarnessActionSpec 两种都给,置换由适配器按名字计算。
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import torch
 
@@ -42,12 +46,26 @@ def yaw_quat_torch(yaw: torch.Tensor) -> torch.Tensor:
 
 
 @dataclass
+class HarnessActionSpec:
+    """harness 动作空间元数据,GraphHarness 构造时从 env 实证提取并注入适配器。
+
+    joint_names_entity: (29,) entity/env.step 关节顺序 —— act() 输出必须是这个顺序
+    joint_names_library: (29,) 库 npz/RawRefWindow 关节顺序 —— 参考窗数据是这个顺序
+    default_joint_pos:  (29,) entity 顺序,弧度
+    action_scale:       (29,) 或标量,entity 顺序
+    """
+    joint_names_entity: tuple[str, ...]
+    joint_names_library: tuple[str, ...]
+    default_joint_pos: torch.Tensor
+    action_scale: torch.Tensor
+
+
+@dataclass
 class ReferenceSpec:
     """适配器声明的参考窗需求。
 
     offsets: 相对当前帧的整数偏移(50fps 库帧单位),可负(过去)可正(未来)。
-             例: GenCoord = (0,5,...,45);HEFT 含过去帧;ProtoMotions = (1,2,4,8)。
-    clamp_tail: 越界帧钳到 clip 末帧(沿用 padding 语义)。负越界钳到帧 0。
+    clamp_tail: 越界帧钳到 [0, clip末帧]。
     """
     offsets: tuple[int, ...]
     clamp_tail: bool = True
@@ -55,16 +73,11 @@ class ReferenceSpec:
 
 @dataclass
 class RawRefWindow:
-    """harness gather 后交给适配器的原料。
+    """harness gather 的原料。frames 键值与库 _frames() 同构,LIBRARY 关节顺序:
 
-    frames:    dict,与库 _frames() 输出同构,键含:
-                 body_pos_w   (n, W, NB, 3)  世界系关键 body 位置(body 0 = 骨盆)
-                 body_quat_w  (n, W, NB, 4)  wxyz
-                 body_lin_vel_w / body_ang_vel_w  (n, W, NB, 3)
-                 joint_pos / joint_vel      (n, W, 29)  库关节顺序
-               全部为库原始世界系坐标,未做任何锚定变换。
-    anchor_yaw: (n,)   该 env 当前的锚定偏航(跳转时由 harness 设定)
-    anchor_xy:  (n, 2) 该 env 当前的锚定 xy 偏移
+      body_pos_w (n,W,NB,3) / body_quat_w (n,W,NB,4) wxyz / body_lin_vel_w / body_ang_vel_w
+      joint_pos / joint_vel (n,W,29)
+    全部库原始世界系,未做锚定变换。anchor_yaw (n,) / anchor_xy (n,2) 为锚定参数。
     """
     frames: dict[str, torch.Tensor]
     anchor_yaw: torch.Tensor
@@ -76,11 +89,7 @@ class RawRefWindow:
 
 
 def apply_anchor_transform(window: RawRefWindow) -> dict[str, torch.Tensor]:
-    """把原始世界系帧变换到锚系(与 graph_harness._transform 同数学)。
-
-    适配器通常第一行就调用它——绝大多数 tracker 的参考特征都应在锚系表达。
-    少数需要世界系原料的(罕见)可跳过,自行处理 window.frames。
-    """
+    """世界系原料 → 锚系(与 graph_harness._transform 同数学)。绝大多数 tracker 第一步。"""
     ref = window.frames
     yaw, off = window.anchor_yaw, window.anchor_xy
     out = dict(ref)
@@ -103,39 +112,98 @@ def apply_anchor_transform(window: RawRefWindow) -> dict[str, torch.Tensor]:
 
 
 class MotionTrackerAdapter:
-    """Tracker 适配器基类。实例在 harness 启动时构造一次,两机器人共用(批量推理)。
+    """Tracker 适配器基类 v0.2。
 
-    子类必须:
-      - 设置类属性 ref_spec / proprio_history_len
-      - 实现 reset() 与 act()
+    子类必须:设置 name/ref_spec/proprio_history_len,实现 act();必要时重写 reset()。
     """
 
     ref_spec: ReferenceSpec = ReferenceSpec(offsets=(0, 5, 10, 15, 20, 25, 30, 35, 40, 45))
-    proprio_history_len: int = 1    # 需要的本体观测历史步数(1=单帧)
-    num_output_joints: int = 29     # 对外恒 29(GMT 等 23-DoF 由适配器内部补齐)
+    proprio_history_len: int = 1
+    num_output_joints: int = 29     # 对外恒 29(23-DoF 由适配器内部补齐,见指南 §关节补齐)
     name: str = 'base'
+    trainable: bool = False         # 性能验收后由登记表标记;大模型可 eval-only
 
-    def __init__(self, checkpoint: str | None, device: str, num_envs: int):
+    def __init__(self, checkpoint: str | None, device: str, num_envs: int,
+                 action_spec: HarnessActionSpec):
         self.device = device
         self.num_envs = num_envs
+        self.action_spec = action_spec
+        # ---- lazy-bootstrap 历史缓冲(proprio_history_len>1 的子类用)----
+        # 用法:子类在 __init__ 调 self._init_history(hist_dim);act 里 self.hist_push(rb, obs);
+        # reset 由基类默认实现处理。缓冲形状 (2, num_envs, hist_len, hist_dim),rb 索引机器人。
+        self._hist = None
+        self._hist_valid = None   # (2, num_envs) bool:False=需 lazy bootstrap
+
+    # ---- 历史缓冲通用机制(可选使用)----
+    def _init_history(self, hist_dim: int):
+        H = self.proprio_history_len
+        self._hist = torch.zeros(2, self.num_envs, H, hist_dim, device=self.device)
+        self._hist_valid = torch.zeros(2, self.num_envs, dtype=torch.bool, device=self.device)
+
+    def hist_push(self, rb: int, obs_frame: torch.Tensor) -> torch.Tensor:
+        """写入当前观测并返回 (n, hist_len, hist_dim) 历史窗(时间升序)。
+
+        lazy bootstrap:reset 后首次 push 时,把当前观测复制填满整个历史,
+        而不是留下零填充(OOD 输入)。此后正常滚动。
+        """
+        assert self._hist is not None, 'call _init_history first'
+        h = self._hist[rb]
+        valid = self._hist_valid[rb]
+        # 无效 env:全部历史位置填当前观测
+        h[~valid] = obs_frame[~valid][:, None, :].expand(-1, h.shape[1], -1)
+        self._hist_valid[rb] = True
+        # 有效 env:滚动并写入
+        h[valid] = torch.roll(h[valid], -1, dims=1)
+        h[valid, :, -1] = obs_frame[valid]
+        return h
 
     # ---- 生命周期 ----
     def reset(self, env_ids: torch.Tensor, rb: int | None = None):
-        """harness 在 episode reset/随机状态初始化后调用。清空这些 env 的历史缓冲。
-        rb=None 表示两台机器人都复位;有状态适配器必须正确处理。"""
+        """harness 在 episode reset/随机状态初始化后调用。
+
+        默认实现:标记历史失效(下次 act 时 lazy bootstrap)。绝不填零当真实历史。
+        子类若有额外状态(hidden state 等)应重写并调用 super().reset()。
+        """
+        if self._hist_valid is None:
+            return
+        env_ids = torch.as_tensor(env_ids, device=self.device)
+        if rb is None:
+            self._hist_valid[:, env_ids] = False
+        else:
+            self._hist_valid[rb, env_ids] = False
 
     def act(self, entity, window: RawRefWindow, rb: int) -> torch.Tensor:
-        """主推推断语。返回 (n, 29) PD 位置目标,harness 关节顺序+量纲。
-        要求:纯 GPU 批量推理,禁止 .item()/cpu 往返。"""
+        """主推推断语。
+
+        返回 (n, 29) **harness canonical normalized action** a,ENTITY 关节顺序。
+        harness 将执行: pd_target = default_joint_pos + action_scale * a
+
+        转换链(参考实现职责):
+          tracker-native 输出 → tracker 自身弧度制 q_des(tracker 关节顺序)
+          → 按名字置换到 entity 顺序 → a = (q_des - default_joint_pos) / action_scale
+          用 self.to_canonical(q_des_entity_order) 完成最后一步。
+        例外:tracker 若与 harness 同训练约定(如 GenCoord),输出已是 canonical,直接使用。
+        要求:纯 GPU 批量推理,禁止 .item()/.cpu() 往返/逐 env python 循环。
+        """
         raise NotImplementedError
 
-    # ---- 工具 ----
+    # ---- 转换工具 ----
+    def to_canonical(self, q_des: torch.Tensor) -> torch.Tensor:
+        """弧度制绝对关节目标(ENTITY 顺序) → canonical normalized action。"""
+        spec = self.action_spec
+        return (q_des - spec.default_joint_pos) / spec.action_scale
+
+    def joint_perm(self, src_names: tuple[str, ...] | list[str],
+                   dst_names: tuple[str, ...] | list[str]) -> torch.Tensor:
+        """按名字计算置换索引 perm:dst[i] = src[perm[i]]。构造时算一次缓存。"""
+        idx = [list(src_names).index(j) for j in dst_names]
+        return torch.tensor(idx, dtype=torch.long, device=self.device)
+
     def anchored_frames(self, window: RawRefWindow) -> dict[str, torch.Tensor]:
-        """一行调用版锚定变换(apply_anchor_transform 的方法封装)。"""
         return apply_anchor_transform(window)
 
 
-# ---- 注册表:harness 按名装载 ----
+# ---- 注册表 ----
 TRACKERS: dict[str, type[MotionTrackerAdapter]] = {}
 
 
@@ -144,7 +212,8 @@ def register_tracker(cls: type[MotionTrackerAdapter]) -> type[MotionTrackerAdapt
     return cls
 
 
-def make_tracker(name: str, checkpoint: str | None, device: str, num_envs: int) -> MotionTrackerAdapter:
+def make_tracker(name: str, checkpoint: str | None, device: str, num_envs: int,
+                 action_spec: HarnessActionSpec) -> MotionTrackerAdapter:
     if name not in TRACKERS:
         raise KeyError(f'unknown tracker {name!r}; registered: {sorted(TRACKERS)}')
-    return TRACKERS[name](checkpoint, device, num_envs)
+    return TRACKERS[name](checkpoint, device, num_envs, action_spec)

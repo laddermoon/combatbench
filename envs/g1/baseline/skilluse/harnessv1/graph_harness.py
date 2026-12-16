@@ -98,6 +98,7 @@ class MotionGraphLibrary:
         from src.tasks.supermimic.data.motion_library import MotionLibrary
         d0 = np.load(Path(manifest).parent / json.load(open(manifest))['clips'][0]['file'])
         joint_names = tuple(d0['joint_names'].tolist())
+        self.lib_joint_names = joint_names
         self.lib = MotionLibrary(Path(manifest), joint_names, TRACKED_BODIES, device)
         self.num_envs = num_envs
         self.device = device
@@ -187,7 +188,7 @@ class GraphHarness:
             from tracker_base import make_tracker
             import gencoord_adapter  # noqa: F401  触发注册
             checkpoint = checkpoint or (GENCOORD_CKPT if tracker == 'gencoord' else None)
-            self.tracker = make_tracker(tracker, checkpoint, device, num_envs)
+            self._pending_tracker = (tracker, checkpoint)
             self.actor = None
             self.policy = None
         elif tracker == 'vendor':
@@ -208,6 +209,28 @@ class GraphHarness:
         self.env = make_g1_combat_env(num_envs=num_envs, device=device, seed=seed, auto_reset=auto_reset,
                                       render_mode=render_mode)
         self.render_hook = None
+
+        if tracker != 'vendor':
+            # HarnessActionSpec:从 env 实证提取(entity 顺序 + default + scale + 库顺序)
+            from tracker_base import HarnessActionSpec, make_tracker as _mt
+            # 权威来源 = env 动作项本身:target 顺序(env.step 输入顺序)+ 已解析 scale。
+            # canonical 输出顺序即动作项 target 顺序;default_joint_pos 按名字重排到同序。
+            ent = self.env.scene['robot_a']
+            term = self.env.action_manager.get_term('robot_a_joint_pos')
+            target_names = tuple(term._target_names)
+            sc = term._scale
+            scale = (sc[0] if torch.is_tensor(sc) and sc.dim() > 0
+                     else torch.full((len(target_names),), float(sc))).to(device).float()
+            ent_djp = ent.data.default_joint_pos[0].to(device).float()
+            ent_idx = [list(ent.joint_names).index(j) for j in target_names]
+            djp = ent_djp[torch.as_tensor(ent_idx, device=device)]
+            self.action_spec = HarnessActionSpec(
+                joint_names_entity=target_names,
+                joint_names_library=self.graph_lib.lib_joint_names,
+                default_joint_pos=djp,
+                action_scale=scale)
+            tname, tckpt = self._pending_tracker
+            self.tracker = _mt(tname, tckpt, device, num_envs, self.action_spec)
 
         n = num_envs
         self.motion_id = torch.zeros(n, 2, dtype=torch.long, device=device)
