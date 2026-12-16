@@ -11,12 +11,20 @@
 
 ```
 对每个 tracker(按 §5 的 8 个代表架构顺序;同族变体复用 adapter,只换 checkpoint):
-  1. 在 harnessv1/ 新建 <name>_adapter.py(照抄 gencoord_adapter.py 结构)
+  1. 在 trackers/<name>/ 你自己的目录下新建 adapter.py
+     (参照样板 trackers/supermimic/adapter.py —— 这是 GenCoord 的完整封装)
   2. 实现三件套:ref_spec 声明 / act() / 需要时重写 reset()
-  3. register_tracker 注册
+  3. 文件里用 @register_tracker 装饰即完成注册,无需任何额外接线——
+     harness 装载 tracker 时自动扫描 trackers/*/adapter.py 触发注册
+     (scan_tracker_adapters,幂等)。GraphHarness(tracker='<你的名字>') 即可用
   4. 过 §3 四级验收(顺序不能跳:contract → 动作语义 → xmlswap → 性能分级)
   5. 在 §7 登记表记录结果
-不需要改 graph_harness.py——接口已冻结。
+不需要改 graph_harness.py 或 harnessv1/ 的任何文件——
+**封装代码一律不进 harness 主目录**,全部住在 trackers/<name>/ 下。
+harnessv1/ 已在 sys.path(各入口脚本保证),adapter.py 里直接
+`from tracker_base import ...` / `import gencoord_tracker` 均可解析。
+tracker 相关的辅助模块(特征工程/网络定义/权重搬运脚本)也放在你自己的目录,
+随 adapter.py 一起被 importlib 装载(同目录普通 import 即可)。
 ```
 
 ## 1. 接口契约(harnessv1/tracker_base.py,v0.2)
@@ -106,7 +114,7 @@ body_lin_vel_w / body_ang_vel_w / joint_pos / joint_vel (n,W,29,**LIBRARY 顺序
 ## 2. 模板
 
 ```python
-# pintracker_adapter.py
+# trackers/pintracker_s/adapter.py
 from tracker_base import MotionTrackerAdapter, RawRefWindow, ReferenceSpec, register_tracker
 
 @register_tracker
@@ -159,24 +167,48 @@ class PinTrackerAdapter(MotionTrackerAdapter):
 接口证据: /data1/dev/tracker_scout/repos/MotionChallenge-*/
           adapter.py / tensor_adapter.py / provenance.json —— 最可靠,优于论文
 候选详情: trackers/<name>/PROFILE.md
+封装样板: trackers/supermimic/adapter.py(GenCoord 完整参考实现)
 ```
 
-## 5. 接入范围与顺序(v0.2 收缩:8 个代表架构)
+## 5. 接口的通用性承诺 + 候选参考信息
 
-| 序 | tracker | ref 窗(帧@50fps) | 输出语义(需实证) | 关键坑 |
-|---|---|---|---|---|
-| 1 | PinTracker-S | `(1..10)` | residual,29d | 第一样板:验证 normalization/bootstrap/perm 三机制 |
-| 2 | SONIC original | 10 samples,parity 为准 | [1,29] | encoder/decoder 两段;不碰 low-latency/v1.1 |
-| 3 | ProtoMotions | `(1,2,4,8)` | joint targets+stiffness+damping | **变增益降级**:只取 position target |
-| 4 | ScaleBFM-M | 多 buffer 结构化 | 29 target+raw | 直接移植 MC adapter |
-| 5 | HEFT | 13 帧 `(-16..+6)` | [1,29] | 过去帧越界钳位语义验证 |
-| 6 | Humanoid-GPT | Transformer [B,16,136] | [B,29] | 序列历史用 _init_history |
-| 7 | GRIT | `(0,2,3,5,7,8,10,12,13)` | [B,29] | 非均匀窗+990d proprio |
-| 8 | MimicLite | `(-8,-4,-2,0,1,2,3,4)` | [29] | small-policy 对照 |
+**本接口面向任意 tracker,不是为某几个候选定制的。** 判定标准只有一条:
+只要一个 tracker 的适配器实现了 §1 契约(声明 ref_spec、act 返回 canonical
+normalized action、正确管理历史),它就能被 harness 装载使用——不需要 harness
+侧做任何改动,不需要它出现在本文档的任何列表里。SCOUT 调研覆盖的、没覆盖的、
+未来新发布的 tracker,一视同仁。
 
-**PinTracker-S 是第一个端到端样板**:它的 normalization/history bootstrap/joint perm
-三机制验证通过后,后续 7 个按同模板推广。同族变体(SONIC v1.1/low-latency、
-HoloMotion v1/v2 等)复用 adapter 换 checkpoint,不写新文件。
+接口通用性由三个设计保证:
+
+```
+1. 参考窗:任意整数帧偏移组合(过去/未来/非均匀/稀疏)都能用 ReferenceSpec 声明
+2. 原料:   RawRefWindow 携带世界系 body+joint 全量运动学,不做任何预设裁剪——
+           特征工程完全在适配器内,接口不限制你算什么特征
+3. 历史:   基类 lazy-bootstrap 缓冲支持任意长度/任意维度的 proprio 历史;
+           recurrent hidden state 等额外状态由适配器自管,reset 语义已定义
+```
+
+如果一个 tracker 的特征需求**真的超出**接口原料范围(例如需要接触力参考、
+高度场地形),那说明原料需要扩展——这是接口版本演进问题,提出来,不要绕开接口
+私改 harness。
+
+### 已知候选的参考信息(仅是 SCOUT 调研的优先级提示,不是范围限制)
+
+| tracker | ref 窗(帧@50fps,需以 parity 实证) | 输出语义(需实证) | 关键坑 |
+|---|---|---|---|
+| PinTracker-S | `(1..10)` | residual,29d | 推荐第一样板:验证 normalization/bootstrap/perm 三机制 |
+| SONIC original | 10 samples,parity 为准 | [1,29] | encoder/decoder 两段;同族变体复用 adapter |
+| ProtoMotions | `(1,2,4,8)` | joint targets+stiffness+damping | **变增益降级**:只取 position target |
+| ScaleBFM-M | 多 buffer 结构化 | 29 target+raw | 直接移植 MC adapter |
+| HEFT | 13 帧 `(-16..+6)` | [1,29] | 过去帧越界钳位语义验证 |
+| Humanoid-GPT | Transformer [B,16,136] | [B,29] | 序列历史用 _init_history |
+| GRIT | `(0,2,3,5,7,8,10,12,13)` | [B,29] | 非均匀窗+990d proprio |
+| MimicLite | `(-8,-4,-2,0,1,2,3,4)` | [29] | small-policy 对照 |
+| GMT | 23-DoF,obs 2154d | 23(手腕冻结) | 补齐方式见 §6-8 |
+| 其他/未来任意 tracker | 按各自 parity 实证 | 按各自 metadata | 接口不变 |
+
+注:表内"推荐第一样板"等只是工程顺序建议。你可以用任何 tracker 做第一个——
+验收标准(§3)对每个 tracker 完全相同。
 
 ## 6. 常见坑(血泪清单)
 
@@ -192,16 +224,9 @@ HoloMotion v1/v2 等)复用 adapter 换 checkpoint,不写新文件。
    但前提是先完成 normalized 转换,顺序不能反
 9. **50Hz 假设**:tracker 原生控制频率不同时,参考窗偏移先按原生语义再换算
 
-## 7. 接入登记表
+## 7. 接入登记表(开放式——每完成一个就加一行,不限于表中预设)
 
 | tracker | contract | 动作语义 | xmlswap | 高动态四连 | 性能分级 | 结论 |
 |---|---|---|---|---|---|---|
 | gencoord(参照) | ✓ | ✓(同约定特例) | 0.864/0.686 | 已过 | trainable | 现役基线 |
-| pintracker | | | | | | |
-| sonic | | | | | | |
-| protomotions | | | | | | |
-| scalebfm | | | | | | |
-| heft | | | | | | |
-| humanoid_gpt | | | | | | |
-| grit | | | | | | |
-| mimiclite | | | | | | |
+| (在此追加) | | | | | | |
