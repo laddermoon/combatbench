@@ -175,7 +175,10 @@ class PinTrackerAdapter(MotionTrackerAdapter):
 接口证据: /data1/dev/tracker_scout/repos/MotionChallenge-*/
           adapter.py / tensor_adapter.py / provenance.json —— 最可靠,优于论文
 候选详情: trackers/<name>/PROFILE.md
-封装样板: trackers/supermimic/adapter.py(GenCoord 完整参考实现)
+封装样板: trackers/supermimic/ —— 标准目录形式:
+  adapter.py        接口适配层(ref_spec/act/注册/checkpoint默认值声明)
+  gencoord_impl.py  推理引擎(网络定义+特征工程+权重加载,纯torch自包含)
+注意:checkpoint 默认值由 adapter 自己声明,harness 不感知任何具体 tracker 的路径
 ```
 
 ## 5. 接口的通用性承诺 + 候选参考信息

@@ -11,7 +11,6 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from gencoord_tracker import GENCOORD_CKPT, GOAL_FRAME_STRIDE, NUM_GOAL_FRAMES, GenCoordTracker
 
 ROOT = Path(__file__).resolve().parents[2]
 SM = ROOT / "supermimic"
@@ -148,8 +147,8 @@ class MotionGraphLibrary:
     def get_future(self, motion_id, frame_id, rb, horizon=FUTURE):
         return self._transform(self.lib.get_future(motion_id, frame_id, horizon), rb)
 
-    def get_future_strided(self, motion_id, frame_id, rb, horizon=NUM_GOAL_FRAMES,
-                           stride=GOAL_FRAME_STRIDE, lead=0):
+    def get_future_strided(self, motion_id, frame_id, rb, horizon=10,
+                           stride=5, lead=0):  # 注:10/5 是 gencoord 时代遗留默认值,仅测试兼容用
         """Anchored future window at frame+lead+k*stride (GenCoord goal spec)."""
         frames = frame_id[..., None] + lead + torch.arange(horizon, device=self.device) * stride
         frames = frames.minimum(self.lib.lengths[motion_id][..., None] - 1)
@@ -187,7 +186,7 @@ class GraphHarness:
         if tracker != 'vendor':
             # 统一适配器路径(gencoord/pintracker/sonic/...):按名注册装载
             from tracker_base import make_tracker
-            checkpoint = checkpoint or (GENCOORD_CKPT if tracker == 'gencoord' else None)
+            # checkpoint 默认值由各 adapter 自声明,harness 不感知具体 tracker
             self._pending_tracker = (tracker, checkpoint)
             self.actor = None
             self.policy = None
