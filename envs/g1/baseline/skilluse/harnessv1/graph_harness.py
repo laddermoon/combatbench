@@ -130,6 +130,19 @@ class MotionGraphLibrary:
     def get_frame(self, motion_id, frame_id, rb):
         return self._transform(self.lib.get_frame(motion_id, frame_id), rb)
 
+    def build_raw_ref_window(self, motion_id, frame_id, rb, spec):
+        # 按 ReferenceSpec gather 原始世界系帧 + 锚定参数(不做锚定变换)。
+        # 与 get_future_strided 同成本:一次索引。越界钳位语义相同。
+        from tracker_base import RawRefWindow
+        offs = torch.as_tensor(spec.offsets, device=self.device)
+        frames = frame_id[..., None] + offs[None, :]
+        maxlen = self.lib.lengths[motion_id][..., None] - 1
+        frames = frames.minimum(maxlen).clamp(min=0)
+        indices = self.lib.offsets[motion_id][..., None] + frames
+        return RawRefWindow(frames=self.lib._frames(indices),
+                            anchor_yaw=self.yaw[:, rb],
+                            anchor_xy=self.xy_offset[:, rb])
+
     def get_future(self, motion_id, frame_id, rb, horizon=FUTURE):
         return self._transform(self.lib.get_future(motion_id, frame_id, horizon), rb)
 
@@ -169,9 +182,12 @@ class GraphHarness:
         self.tracker_type = tracker
         self.down_a = torch.zeros(num_envs, dtype=torch.bool, device=device)
         self.down_b = torch.zeros(num_envs, dtype=torch.bool, device=device)
-        if tracker == 'gencoord':
-            checkpoint = checkpoint or GENCOORD_CKPT
-            self.gencoord = GenCoordTracker(checkpoint, device)
+        if tracker != 'vendor':
+            # 统一适配器路径(gencoord/pintracker/sonic/...):按名注册装载
+            from tracker_base import make_tracker
+            import gencoord_adapter  # noqa: F401  触发注册
+            checkpoint = checkpoint or (GENCOORD_CKPT if tracker == 'gencoord' else None)
+            self.tracker = make_tracker(tracker, checkpoint, device, num_envs)
             self.actor = None
             self.policy = None
         elif tracker == 'vendor':
@@ -342,6 +358,8 @@ class GraphHarness:
         obs, _ = self.env.reset()
         allids = torch.arange(self.num_envs, device=self.device)
         self.apply_random_init(allids)
+        if self.tracker_type != 'vendor':
+            self.tracker.reset(allids)
         self._last_obs = obs
         return obs
 
@@ -361,6 +379,8 @@ class GraphHarness:
         n = self.num_envs
         allids = torch.arange(n, device=self.device)
         self.apply_random_init(allids)
+        if self.tracker_type != 'vendor':
+            self.tracker.reset(allids)
         e0 = torch.full((n,), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(allids, rb, e0)
@@ -383,6 +403,8 @@ class GraphHarness:
         if len(env_ids) == 0:
             return
         self.apply_random_init(env_ids)
+        if self.tracker_type != 'vendor':
+            self.tracker.reset(torch.as_tensor(env_ids, device=self.device))
         e0 = torch.full((len(env_ids),), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(env_ids, rb, e0)
@@ -431,12 +453,11 @@ class GraphHarness:
         for _ in range(self.macro_len):
             actions = torch.zeros(n, 2, 29, device=dev)
             for rb in (0, 1):
-                if self.tracker_type == 'gencoord':
-                    ref = self.graph_lib.get_future_strided(
-                        self.motion_id[:, rb], self.frame_id[:, rb], rb,
-                        horizon=NUM_GOAL_FRAMES, stride=GOAL_FRAME_STRIDE, lead=0)
+                if self.tracker_type != 'vendor':
+                    window = self.graph_lib.build_raw_ref_window(
+                        self.motion_id[:, rb], self.frame_id[:, rb], rb, self.tracker.ref_spec)
                     which = 'robot_a' if rb == 0 else 'robot_b'
-                    actions[:, rb] = self.gencoord.act(self.env.scene[which], ref)
+                    actions[:, rb] = self.tracker.act(self.env.scene[which], window, rb)
                 else:
                     ref = self.graph_lib.get_future(self.motion_id[:, rb], self.frame_id[:, rb], rb)
                     actions[:, rb] = self.policy(self.history[:, rb], ref)
