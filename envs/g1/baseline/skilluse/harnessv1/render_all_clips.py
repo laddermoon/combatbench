@@ -4,8 +4,13 @@
 continuation 锚点(无缝顺播),tracker 跟踪到底;robot_b 保持 idle。
 逐控制步渲染,输出每 clip 一个 mp4(h264)。
 
+特性:
+  - 逐 clip 容错:单个失败不影响其余,结果写 report.json
+  - 断点续渲:已存在的 mp4 跳过(--overwrite 强制重渲)
+  - --tracker 走适配器注册表,任何已注册 tracker 直接可用
+
 用法:
-  python render_all_clips.py --out-dir clipviz_v2 [--tracker gencoord] [--device cuda:0]
+  python render_all_clips.py --tracker gencoord --out-dir clipviz/gencoord
 """
 from __future__ import annotations
 
@@ -29,61 +34,77 @@ def main():
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--lib', default=str(AMASS_RF))
     p.add_argument('--fps', type=int, default=50)
-    p.add_argument('--tail-macros', type=int, default=2, help='clip播完后追加的macro数(观察收势)')
+    p.add_argument('--tail-macros', type=int, default=2)
+    p.add_argument('--overwrite', action='store_true')
     args = p.parse_args()
 
     import json
+    import traceback
+
     import imageio.v2 as imageio
 
     outdir = Path(args.out_dir)
     outdir.mkdir(parents=True, exist_ok=True)
-    h = GraphHarness(num_envs=1, device=args.device, render_mode='rgb_array',
-                     lib=args.lib, tracker=args.tracker)
-    h.reset()
-    h.reset_macro()
+    report = {'tracker': args.tracker, 'clips': {}, 'fatal': None}
 
-    # clip 分组:motion_id → (clip名, 首锚点, 帧数)
+    try:
+        h = GraphHarness(num_envs=1, device=args.device, render_mode='rgb_array',
+                         lib=args.lib, tracker=args.tracker)
+        h.reset()
+        h.reset_macro()
+    except Exception as e:
+        report['fatal'] = f'construct: {type(e).__name__}: {e}'
+        json.dump(report, open(outdir / 'report.json', 'w'), indent=1)
+        print(f'[fatal] {args.tracker} 构造失败: {e}', flush=True)
+        return
+
     meta = json.load(open(Path(args.lib) / 'clips_meta.json'))
     idle = h.a_idle
-    n_anchor_report = []
+    n_ok = 0
     for mid, m in enumerate(meta):
         cname = m['name']
         T = m['nframes']
-        # 该 clip 的全部锚点索引(motion 内 frame%5==0 处)
-        anchor_rows = (h.a_motion == mid).nonzero(as_tuple=False).squeeze(-1)
-        if len(anchor_rows) == 0:
-            print(f'[skip] {cname}: 无锚点')
+        if (outdir / f'{cname}.mp4').exists() and not args.overwrite:
+            report['clips'][cname] = 'exists'
             continue
-        a0 = anchor_rows[0].expand(1)  # 首锚点(批量维=1)
+        try:
+            anchor_rows = (h.a_motion == mid).nonzero(as_tuple=False).squeeze(-1)
+            if len(anchor_rows) == 0:
+                report['clips'][cname] = 'no_anchor'
+                print(f'[skip] {cname}: 无锚点', flush=True)
+                continue
+            a0 = anchor_rows[0].expand(1)
 
-        writer = imageio.get_writer(str(outdir / f'{cname}.mp4'), fps=args.fps,
-                                    codec='libx264', quality=8,
-                                    ffmpeg_params=['-pix_fmt', 'yuv420p'])
-        h.render_hook = lambda: writer.append_data(h.env.render())
+            writer = imageio.get_writer(str(outdir / f'{cname}.mp4'), fps=args.fps,
+                                        codec='libx264', quality=8,
+                                        ffmpeg_params=['-pix_fmt', 'yuv420p'])
+            h.render_hook = lambda: writer.append_data(h.env.render())
 
-        # 全 reset 后跳 robot_a 到本 clip 首锚点;robot_b 跳 idle
-        h.reset_macro()
-        rb_a, rb_b = 0, 1
-        env0 = torch.zeros(1, dtype=torch.long, device=args.device)
-        h._jump_anchor(env0, rb_a, a0)
-        idle_arr = torch.full((1,), idle, dtype=torch.long, device=args.device)
-        h._jump_anchor(env0, rb_b, idle_arr)
+            h.reset_macro()
+            env0 = torch.zeros(1, dtype=torch.long, device=args.device)
+            h._jump_anchor(env0, 0, a0)
+            idle_arr = torch.full((1,), idle, dtype=torch.long, device=args.device)
+            h._jump_anchor(env0, 1, idle_arr)
 
-        # macro 数 = ceil(T/macro_len) + 收尾
-        n_macro = (T + h.macro_len - 1) // h.macro_len + args.tail_macros
-        for _ in range(n_macro):
-            # robot_a 永远选 continuation(顺播到底);robot_b 保持 idle
-            cur = h.current_anchors(rb_a)
-            cont = h.a_cont_of[cur].clamp(min=0)
-            aa = torch.where(h.a_cont_of[cur] >= 0, cont, cur)
-            bb = idle_arr
-            h.macro_step(aa, bb)
-        h.render_hook = None
-        writer.close()
-        n_anchor_report.append((cname, len(anchor_rows), T))
-        print(f'[clip] {cname}: {len(anchor_rows)}锚点 {T}帧 → {cname}.mp4', flush=True)
+            n_macro = (T + h.macro_len - 1) // h.macro_len + args.tail_macros
+            for _ in range(n_macro):
+                cur = h.current_anchors(0)
+                cont = h.a_cont_of[cur].clamp(min=0)
+                aa = torch.where(h.a_cont_of[cur] >= 0, cont, cur)
+                h.macro_step(aa, idle_arr)
+            h.render_hook = None
+            writer.close()
+            report['clips'][cname] = 'ok'
+            n_ok += 1
+            print(f'[clip] {cname} ok', flush=True)
+        except Exception as e:
+            h.render_hook = None
+            report['clips'][cname] = f'{type(e).__name__}: {str(e)[:200]}'
+            print(f'[clip-fail] {cname}: {type(e).__name__}: {str(e)[:120]}', flush=True)
+            traceback.print_exc()
 
-    print(f'[done] {len(n_anchor_report)} clips → {outdir}')
+    json.dump(report, open(outdir / 'report.json', 'w'), indent=1)
+    print(f'[done] {args.tracker}: {n_ok}/{len(meta)} clips → {outdir}', flush=True)
 
 
 if __name__ == '__main__':
