@@ -44,6 +44,7 @@ VALUE_PLAN.md
 
 *.npz
 *.npy
+*.pt
 
 debug_*
 
