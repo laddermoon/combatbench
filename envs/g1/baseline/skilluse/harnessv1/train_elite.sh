@@ -28,7 +28,7 @@ echo "== [1/4] ELITE 库构建 =="
 if [ -f "$SKILL_LIB/anchor_info.json" ] && [ -f "$SKILL_LIB/clips_meta.json" ]; then
   echo "  已存在,跳过(删除 $SKILL_LIB 可强制重建)"
 else
-  $PY build_library_elite.py || exit 1
+  $PY ../data/build_library_elite.py || exit 1
 fi
 
 echo "== [2/4] 阶段一: 专员训练 =="

@@ -157,7 +157,7 @@ meta:  W281/L74/D149,胜率 56%,场均输出 0.689,被击 0.456
 [x] ELITE 精英库台账 — data/atom_skill/SKILL_LIB_ELITE.md
 [x] tracker 适配器接口 — tracker_base.py + 扫描注册,graph_harness 零 tracker 知识
 [x] gencoord 迁移标准形态 — trackers/gencoord/(零回归 diff=0.0)
-[x] 库格式转换: pipeline npz → anchor_info/clips_meta 格式 — build_library_v2.py
+[x] 库格式转换: pipeline npz → anchor_info/clips_meta 格式 — data/build_library_v2.py
 [x] reset 改造: 随机状态初始化(§4)
 [x] 掩码改造: 防守者去 quick_retreat(§5)
 [x] 专员训练(21专员,v2全量库)→ 元训练 → 评估 — runs/h1spec_v1, runs/h1meta_v1
@@ -182,7 +182,7 @@ harnessv1/
   specialist_eval.py        专员评估
   train_meta_spec.py        元策略训练
   meta_spec_eval.py         元评估
-  build_library_v2.py / build_library_elite.py   pipeline npz → harness 锚点库格式转换
+  (库构建脚本已移至 ../data/: build_library_v2.py / build_library_elite.py / build_anchor_table_amass.py)
   train_main.py / main_eval.py           (被元策略依赖的公共件;端到端已证伪仅存档)
   diversity_sync.py         快照同步
   watchdog.py               训练监控
