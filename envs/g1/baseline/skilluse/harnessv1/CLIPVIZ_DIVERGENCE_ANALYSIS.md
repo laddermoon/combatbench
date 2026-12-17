@@ -155,6 +155,32 @@ clipviz 的离线渲染只回放 robot_a，因此视频里看不到 robot_b；�
 
 注意 `capoera` 在旧 MotionChallenge 结果里本来就不是稳定成功案例，因此不能当 regression 证据。
 
+### 单 clip 控制变量验证：`roundhouse_leading_right`
+
+针对用户指出的 `holomotion-v1-5-0 / accad_m2ma_kicks_g11_roundhouse_leading_right`，用修复后的新 Adapter/clipviz 链路分别跑 v2 clip 和旧库完整 clip。
+
+数据对齐结果：v2 并不是重新 retarget 或数值损坏；它精确等于旧库 clip 的切片：
+
+```text
+frame_library_v2[0:109] == frame_library_amass_rf[30:139]
+```
+
+也就是旧库 174 帧保留了约 30 帧进入动作前的准备段和更多恢复段；v2 只保留旧库第 30–138 帧，从高动态动作即将开始的位置起步。
+
+受控 rollout 结果：
+
+| 输入 clip | 录制长度 | pelvis min z | z<0.45 | mean joint err |
+|---|---:|---:|---:|---:|
+| v2 切片（109 帧） | 120 | 0.089 @ frame 69 | frame 52 起 | 明显摔倒 |
+| 旧库完整 clip（174 帧） | 185 | 0.721 @ frame 51 | 无 | 0.252 |
+
+同一个底层参考时刻也可以对齐验证：v2 frame 69 对应旧库 frame 99。旧库完整 rollout 在 frame 99 附近 pelvis z 仍约 0.75，而 v2 rollout 在对应时刻已经倒地。因此这个案例可以明确归因为 **clip 裁剪/分段差异**，不是 adapter 对同一输入必然摔倒。
+
+对照产物：
+
+- 旧库完整 clip 的新链路视频：`/data1/dev/tracker_scout/clipviz_oldlib/holomotion-v1-5-0/accad_m2ma_kicks_g11_roundhouse_leading_right.mp4`
+- 对齐后的并排视频（左=旧库完整 rollout 平移到 v2 对应区间，右=v2 rollout）：`/data1/dev/tracker_scout/clipviz_compare/holomotion_g11_oldlib_shifted_left_vs_v2_right.mp4`
+
 ## 6. 本次代码修复与验证
 
 修改文件：
