@@ -62,7 +62,7 @@ def parse_args():
     # truncation / PFSP 超参(方案默认值)
     p.add_argument('--trunc-min', type=int, default=150)
     p.add_argument('--trunc-max', type=int, default=300)
-    p.add_argument('--theta', type=float, default=0.02)
+    p.add_argument('--theta', type=float, default=0.0287304)
     p.add_argument('--pfsp-p', type=float, default=2.0)
     p.add_argument('--pfsp-eta', type=float, default=0.1)
     p.add_argument('--ledger-decay', type=float, default=0.7)

@@ -72,6 +72,11 @@ if [ -f "$SYNC_DIR/ABORT" ]; then
   echo "[error] $SYNC_DIR/ABORT 已存在;请换 run_root 或人工清理后再跑" >&2
   exit 2
 fi
+# 防止复用 run_root 时监控把上一轮 final_policy 当成本轮完成。
+if compgen -G "$RUN_ROOT/spec/agent*/final_policy.pt" > /dev/null; then
+  echo "[error] $RUN_ROOT/spec 下已存在 final_policy.pt;train_league.sh 只支持干净 run_root(续跑请用 train_league_specialist.py --resume-gen)" >&2
+  exit 2
+fi
 PIDS_FILE="$RUN_ROOT/pids.txt"
 : > "$PIDS_FILE"
 

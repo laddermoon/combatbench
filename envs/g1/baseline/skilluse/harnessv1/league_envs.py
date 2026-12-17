@@ -55,7 +55,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
     """
 
     def __init__(self, *args, masks=None, agent_id=0, n_attack=13,
-                 league_mode='specialist', theta=0.02, pfsp_p=2.0, pfsp_eta=0.1,
+                 league_mode='specialist', theta=0.0287304, pfsp_p=2.0, pfsp_eta=0.1,
                  ledger_n0=4.0, attack_defender_prob=0.7,
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
                  meta_uniform_weight=0.1, seed_offset=0, **kwargs):
