@@ -87,6 +87,8 @@ def main():
     perm = [ent_j.index(n) for n in xml_j]
 
     meta = json.load(open(Path(args.lib) / 'clips_meta.json'))
+    manifest = json.load(open(Path(args.lib) / 'padded_clips' / 'manifest.json'))
+    lib_mid_of = {Path(c['file']).stem: i for i, c in enumerate(manifest['clips'])}
     only_clips = {x for x in args.clips.split(',') if x}
     idle = h.a_idle
     n_ok = 0
@@ -109,7 +111,12 @@ def main():
             report['clips'][cname] = 'exists'
             continue
         try:
-            anchor_rows = (h.a_motion == mid).nonzero(as_tuple=False).squeeze(-1)
+            if cname not in lib_mid_of:
+                report['clips'][cname] = 'not_in_manifest'
+                print(f'[skip] {cname}: 不在 padded_clips manifest', flush=True)
+                continue
+            lib_mid = lib_mid_of[cname]
+            anchor_rows = (h.a_motion == lib_mid).nonzero(as_tuple=False).squeeze(-1)
             if len(anchor_rows) == 0:
                 report['clips'][cname] = 'no_anchor'
                 print(f'[skip] {cname}: 无锚点', flush=True)
@@ -126,7 +133,7 @@ def main():
             # 注意:harness 的 _jump_anchor 只做重锚定记账、从不顺移(combat 训练的正确设计,
             # 顺移=作弊);但评测视频需要机器人从参考起始姿态开始,否则开头是随机初始化姿态。
             # 顺移后再 jump,锚定变换近似恒等,参考在原始坐标系播放——与参考真值视频完全同起点。
-            mid_t = torch.full((1,), mid, dtype=torch.long, device=args.device)
+            mid_t = torch.full((1,), lib_mid, dtype=torch.long, device=args.device)
             f0_t = torch.zeros(1, dtype=torch.long, device=args.device)
             libf = h.graph_lib.lib.get_frame(mid_t, f0_t)
             pos = libf['body_pos_w'][:, 0, :]

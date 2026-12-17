@@ -155,9 +155,15 @@ clipviz 的离线渲染只回放 robot_a，因此视频里看不到 robot_b；�
 
 注意 `capoera` 在旧 MotionChallenge 结果里本来就不是稳定成功案例，因此不能当 regression 证据。
 
-### 单 clip 控制变量验证：`roundhouse_leading_right`
+### 单 clip 控制变量验证：`roundhouse_leading_right`（已更正）
 
-针对用户指出的 `holomotion-v1-5-0 / accad_m2ma_kicks_g11_roundhouse_leading_right`，用修复后的新 Adapter/clipviz 链路分别跑 v2 clip 和旧库完整 clip。
+针对用户指出的 `holomotion-v1-5-0 / accad_m2ma_kicks_g11_roundhouse_leading_right`，第一版旧库对照实验曾经得出“旧库不摔”的错误结论。更正原因不是 rollout 本身，而是评测脚本索引错误：
+
+- `frame_library_amass_rf/clips_meta.json` 的顺序与 `padded_clips/manifest.json` / `anchor_info.json` 的 motion index 顺序不一致；
+- 对这条 clip，`clips_meta` 中的序号是 25，而 motion library/anchor 表中的真实序号是 0；
+- 旧版 `track_render_clips.py` 直接用 `enumerate(clips_meta)` 的序号当 motion index，导致实际跟踪了错误 clip。画面复查显示机器人没有执行 roundhouse，只是站着，因此“不摔”不能作为有效对照。
+
+已修复 `track_render_clips.py`：现在按 clip 名通过 `padded_clips/manifest.json` 反查真实 motion index。frame_library_v2 的两个顺序本来就一致，所以既有 v2 视频不受这个 bug 影响。
 
 数据对齐结果：v2 并不是重新 retarget 或数值损坏；它精确等于旧库 clip 的切片：
 
@@ -165,21 +171,28 @@ clipviz 的离线渲染只回放 robot_a，因此视频里看不到 robot_b；�
 frame_library_v2[0:109] == frame_library_amass_rf[30:139]
 ```
 
-也就是旧库 174 帧保留了约 30 帧进入动作前的准备段和更多恢复段；v2 只保留旧库第 30–138 帧，从高动态动作即将开始的位置起步。
+修正索引后的受控 rollout：
 
-受控 rollout 结果：
+| 输入 clip | pelvis min z | z<0.45 起始帧 | 对齐到旧库帧号 |
+|---|---:|---:|---:|
+| v2 切片（109 帧） | 0.089 @ frame 69 | frame 52 | 82 |
+| 旧库完整 clip（174 帧） | 0.087 @ frame 107 | frame 82 | 82 |
 
-| 输入 clip | 录制长度 | pelvis min z | z<0.45 | mean joint err |
-|---|---:|---:|---:|---:|
-| v2 切片（109 帧） | 120 | 0.089 @ frame 69 | frame 52 起 | 明显摔倒 |
-| 旧库完整 clip（174 帧） | 185 | 0.721 @ frame 51 | 无 | 0.252 |
+两者的失稳 onset 在同一个底层参考时刻（旧库 frame 82）。因此对这个案例，**摔倒不是 clip 裁剪差异导致的**；v2 只是把同一个失稳过程在时间上提前了 30 帧显示。
 
-同一个底层参考时刻也可以对齐验证：v2 frame 69 对应旧库 frame 99。旧库完整 rollout 在 frame 99 附近 pelvis z 仍约 0.75，而 v2 rollout 在对应时刻已经倒地。因此这个案例可以明确归因为 **clip 裁剪/分段差异**，不是 adapter 对同一输入必然摔倒。
+进一步摩擦 A/B（同一 v2 clip、同一 tracker）：
+
+| 变体 | pelvis min z | z<0.45 | mean joint err(rad) |
+|---|---:|---:|---:|
+| harness 默认脚部摩擦 0.6 | 0.088 | frame 52 起 | 0.330 |
+| 脚部摩擦改为 1.0 | 0.571 | 无 | 0.126 |
+
+初始 COM velocity 修正对该案例结果几乎无影响。因此这条 `roundhouse_leading_right` 的主导解释是：**harness 脚部摩擦 0.6 与 MotionChallenge eval 的 1.0 差异导致高动态旋转踢失稳**，不是 clip 数据差异，也不是隐形 robot_b。
 
 对照产物：
 
-- 旧库完整 clip 的新链路视频：`/data1/dev/tracker_scout/clipviz_oldlib/holomotion-v1-5-0/accad_m2ma_kicks_g11_roundhouse_leading_right.mp4`
-- 对齐后的并排视频（左=旧库完整 rollout 平移到 v2 对应区间，右=v2 rollout）：`/data1/dev/tracker_scout/clipviz_compare/holomotion_g11_oldlib_shifted_left_vs_v2_right.mp4`
+- 修正索引后的旧库完整 clip 新链路视频：`/data1/dev/tracker_scout/clipviz_oldlib/holomotion-v1-5-0/accad_m2ma_kicks_g11_roundhouse_leading_right.mp4`
+- 对齐后的并排视频（左=旧库完整 rollout 平移到 v2 对应区间，右=v2 rollout；两者在对应时刻都倒地）：`/data1/dev/tracker_scout/clipviz_compare/holomotion_g11_oldlib_shifted_left_vs_v2_right_corrected.mp4`
 
 ## 6. 本次代码修复与验证
 
