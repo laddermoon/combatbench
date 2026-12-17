@@ -43,6 +43,7 @@ STANDUP_ORIG_S1_S2_S3_COMPARISON.md
 VALUE_PLAN.md
 
 *.npz
+*.npy
 
 debug_*
 
