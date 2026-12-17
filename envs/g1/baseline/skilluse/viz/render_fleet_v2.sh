@@ -10,7 +10,7 @@ rm -f "$OUT"/lane*.queue
 if [ $# -ge 2 ]; then
   IFS=',' read -ra NAMES <<< "$2"
 else
-  NAMES=(gencoord pintracker-s pintracker-l sonic-original sonic-v1-1 sonic-low-latency \
+  NAMES=(supermimic cordev pintracker-s pintracker-l sonic-original sonic-v1-1 sonic-low-latency \
          protomotions scalebfm-m heft humanoid-gpt humanoid-gpt-transformer-216 \
          grit mimic-lite teleopit holomotion holomotion-v1-3-1 holomotion-v1-3-2 \
          holomotion-v1-4-1 holomotion-v1-5-0 holomotion-v2-0-0 \

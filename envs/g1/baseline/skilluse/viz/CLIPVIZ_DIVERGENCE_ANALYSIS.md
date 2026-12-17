@@ -198,7 +198,7 @@ frame_library_v2[0:109] == frame_library_amass_rf[30:139]
 
 修改文件：
 
-`envs/g1/baseline/skilluse/harnessv1/track_render_clips.py`
+`envs/g1/baseline/skilluse/viz/track_render_clips.py`
 
 改动：
 

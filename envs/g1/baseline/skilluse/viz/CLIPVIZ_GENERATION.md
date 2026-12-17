@@ -69,7 +69,7 @@ tracker 横向对比: `accad_m2ma_kicks_g16_double_kick`(长连击)、
 ## 复现
 
 ```bash
-cd harnessv1/
+cd viz/
 PY=/data1/mono/things/combatbench/envs/g1/.venv/bin/python
 
 # 单个 tracker

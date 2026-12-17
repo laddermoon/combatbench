@@ -127,8 +127,8 @@ w_hit=100  w_face=0.05  w_dist=0.02(防守专员 0.2)  w_fall=50  w_fall_opp=10
 视频:      红方=robot_a(主角),蓝方=robot_b(对手);索引文件写清对阵数据
 ```
 
-**tracker 能力评估(与战斗评估独立)**: `track_render_clips.py` 生成每个 tracker
-× 全技能 clip 的单机器人跟踪视频(机制见 CLIPVIZ_GENERATION.md),与参考真值
+**tracker 能力评估(与战斗评估独立)**: `viz/track_render_clips.py` 生成每个 tracker
+× 全技能 clip 的单机器人跟踪视频(机制见 viz/CLIPVIZ_GENERATION.md),与参考真值
 同格式同起点,肉眼+定量分档 trainable/eval-only/blocked。
 
 **V1 参照基线(spec_v2 + meta_spec_v1,旧库)**:
@@ -146,7 +146,7 @@ meta:  W281/L74/D149,胜率 56%,场均输出 0.689,被击 0.456
 ✗ 配比重排救不了端到端(防守40%版本一样零输出)
 ✗ 掩码泄漏: 对手推理必须用 masked 分布,裸 logits 会偷拳(实测 0.05% 概率质量)
 ✗ cv2 mp4v 编码视频播放器打不开,必须 ffmpeg libx264+yuv420p
-✗ 评测视频靠 _jump_anchor 顺移是错觉——它从不顺移,要显式写态(见 CLIPVIZ_GENERATION.md)
+✗ 评测视频靠 _jump_anchor 顺移是错觉——它从不顺移,要显式写态(见 viz/CLIPVIZ_GENERATION.md)
 ✗ pkill 匹配模式串会自杀(heredoc 内容也算 cmdline),必须 ps+PID 两步杀
 ```
 
@@ -182,13 +182,16 @@ harnessv1/
   specialist_eval.py        专员评估
   train_meta_spec.py        元策略训练
   meta_spec_eval.py         元评估
-  viz_specialist.py / viz_meta_spec.py   对战视频渲染
-  track_render_clips.py     tracker×clip 单机器人跟踪视频(评测用)
-  render_fleet_v2.sh        全 tracker 并行渲染舰队
-  build_library_v2.py       pipeline npz → harness 锚点库格式转换
+  build_library_v2.py / build_library_elite.py   pipeline npz → harness 锚点库格式转换
   train_main.py / main_eval.py           (被元策略依赖的公共件;端到端已证伪仅存档)
   diversity_sync.py         快照同步
   watchdog.py               训练监控
+
+viz/                        (在 harnessv1 外,skilluse/ 下)所有可视化/视频产出工具:
+  viz_specialist/viz_meta_spec/viz_elite_matches  对局视频渲染
+  render_all_clips/track_render_clips/render_fleet*  tracker×clip 评测视频
+  CLIPVIZ_GENERATION.md / CLIPVIZ_DIVERGENCE_ANALYSIS.md  机制文档
+  (脚本内 sys.path 指向 ../harnessv1 复用代码件;输出目录各自参数指定)
 
 trackers/                   (在 harnessv1 外,skilluse/ 下)
   TRACKER_ADAPTER_GUIDE.md  tracker 封装指南(契约/模板/验收/坑)

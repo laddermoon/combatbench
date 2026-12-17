@@ -15,7 +15,7 @@ import torch
 from tensordict import TensorDict
 
 HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / 'harnessv1'))  # viz/ 独立目录,代码件在 harnessv1
 from main_eval import load_spec_actor, act_sample, LIB  # noqa: E402
 from meta_spec_eval import load_meta_actor  # noqa: E402
 from train_main import load_frozen_specialists  # noqa: E402

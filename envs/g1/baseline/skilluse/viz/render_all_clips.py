@@ -21,7 +21,7 @@ from pathlib import Path
 import torch
 
 HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / 'harnessv1'))  # viz/ 独立目录,代码件在 harnessv1
 
 from graph_harness import GraphHarness  # noqa: E402
 from rslrl_adapter import AMASS_RF  # noqa: E402

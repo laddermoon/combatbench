@@ -12,7 +12,7 @@ import torch
 from tensordict import TensorDict
 
 HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / 'harnessv1'))  # viz/ 独立目录,代码件在 harnessv1
 from specialist_eval import load_masked_actor  # noqa: E402
 
 LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2'
