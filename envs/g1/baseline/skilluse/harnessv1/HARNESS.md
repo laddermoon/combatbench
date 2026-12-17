@@ -32,7 +32,7 @@
 接口定义:   tracker_base.py —— ReferenceSpec(整数帧偏移声明)/
             RawRefWindow(世界系原料帧+锚定参数)/MotionTrackerAdapter 基类
 封装位置:   trackers/<name>/adapter.py —— 每个 tracker 在自己目录下自包含封装
-            (样板: trackers/supermimic/,即现役 gencoord)
+            (样板: trackers/gencoord/)
 装载方式:   GraphHarness(tracker='<注册名>') 时自动扫描 trackers/*/adapter.py,
             importlib 装载触发 @register_tracker 自注册,零接线
 封装指南:   trackers/TRACKER_ADAPTER_GUIDE.md —— 契约/模板/验收/坑的完整手册
@@ -156,7 +156,7 @@ meta:  W281/L74/D149,胜率 56%,场均输出 0.689,被击 0.456
 [x] 动作库 pipeline(截取/padding/双视频)— data/atom_skill/pipeline/
 [x] ELITE 精英库台账 — data/atom_skill/SKILL_LIB_ELITE.md
 [x] tracker 适配器接口 — tracker_base.py + 扫描注册,graph_harness 零 tracker 知识
-[x] gencoord 迁移标准形态 — trackers/supermimic/(零回归 diff=0.0)
+[x] gencoord 迁移标准形态 — trackers/gencoord/(零回归 diff=0.0)
 [x] 库格式转换: pipeline npz → anchor_info/clips_meta 格式 — build_library_v2.py
 [x] reset 改造: 随机状态初始化(§4)
 [x] 掩码改造: 防守者去 quick_retreat(§5)
@@ -193,6 +193,8 @@ harnessv1/
 trackers/                   (在 harnessv1 外,skilluse/ 下)
   TRACKER_ADAPTER_GUIDE.md  tracker 封装指南(契约/模板/验收/坑)
   TRACKER_ADAPTERS_STATUS.md 接入与能力分档登记
-  supermimic/               gencoord 标准形态样板(adapter.py + gencoord_impl.py)
+  supermimic/               预留给完整版 SuperMimic 复现的槽位(现为调研/集成文档)
+  gencoord/                 研发性复现 toy tracker(adapter.py + gencoord_impl.py)——
+                            现役开发基线与接口样板,不参与最终 tracker 排名
   pintracker/ sonic*/ protomotions/ ...  各 tracker 自包含封装目录
 ```

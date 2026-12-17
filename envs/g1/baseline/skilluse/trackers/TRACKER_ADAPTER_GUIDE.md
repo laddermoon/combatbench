@@ -12,7 +12,7 @@
 ```
 对每个 tracker(按 §5 的 8 个代表架构顺序;同族变体复用 adapter,只换 checkpoint):
   1. 在 trackers/<name>/ 你自己的目录下新建 adapter.py
-     (参照样板 trackers/supermimic/adapter.py —— 这是 GenCoord 的完整封装)
+     (参照样板 trackers/gencoord/adapter.py —— 研发性 toy tracker 的完整封装)
   2. 实现三件套:ref_spec 声明 / act() / 需要时重写 reset()
   3. 文件里用 @register_tracker 装饰即完成注册,无需任何额外接线——
      harness 装载 tracker 时自动扫描 trackers/*/adapter.py 触发注册
@@ -179,7 +179,7 @@ class PinTrackerAdapter(MotionTrackerAdapter):
 接口证据: /data1/dev/tracker_scout/repos/MotionChallenge-*/
           adapter.py / tensor_adapter.py / provenance.json —— 最可靠,优于论文
 候选详情: trackers/<name>/PROFILE.md
-封装样板: trackers/supermimic/ —— 标准目录形式:
+封装样板: trackers/gencoord/ —— 标准目录形式:
   adapter.py        接口适配层(ref_spec/act/注册/checkpoint默认值声明)
   gencoord_impl.py  推理引擎(网络定义+特征工程+权重加载,纯torch自包含)
 注意:checkpoint 默认值由 adapter 自己声明,harness 不感知任何具体 tracker 的路径
