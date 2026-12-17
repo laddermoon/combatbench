@@ -3,8 +3,11 @@
 从原始源数据到 padded clip 的完整构建管线。**自包含,可全量复现**。
 
 ```bash
-python3 build_clips.py    # 生成 out/ 全部产物(约1分钟)
+python3 build_clips.py         # 全量 v2(39 clips)→ out/(约1分钟)
+python3 build_clips_elite.py   # ELITE 子集(29 clips)→ out_elite/(约1分钟)
 ```
+
+两个入口共用 `clip_pipeline.py` 的截取/padding/视频实现;输出目录分离,互不覆盖。
 
 ## 输入
 
@@ -23,7 +26,7 @@ python3 build_clips.py    # 生成 out/ 全部产物(约1分钟)
   源耗尽则重复最后一帧
 ```
 
-## 产物(out/)
+## 产物(out/ 或 out_elite/)
 
 ```
 npz/<name>.npz           T 帧 padded(唯一 npz 产物)
@@ -34,9 +37,9 @@ MANIFEST.json            逐 clip: L/n_anchor/T/fill明细/源帧区间/链类�
 
 ## 已验证事实(构建后自动校验)
 
-- 39 clips: npz帧数 = padded视频帧数 = T,raw视频帧数 = L(全部一致)
-- 填充统计: 38/39 全部用真实后续帧;仅 side_step_right 源耗尽,尾部 10 帧重复冻结
-  (源仅 94 帧,标注已到结尾,属预期行为)
+- 全量 39 clips / ELITE 29 clips: npz帧数 = padded视频帧数 = T,raw视频帧数 = L(全部一致)
+- 填充统计: 全量 37/39、ELITE 27/29 全部用真实后续帧;side_step_right 源耗尽,尾部 10 帧重复冻结
+  (源仅 94 帧,标注已到结尾,属预期行为);sidekick_leading_right 尾部 10 帧中 3 帧真实后续、7 帧重复冻结
 - 重复尾帧在 padded 视频中精确从 L 帧开始冻结(像素差异实测)
 - 加速链(转身/起身)视频帧与源帧像素级对齐(容差=编码损耗)
 
@@ -44,5 +47,6 @@ MANIFEST.json            逐 clip: L/n_anchor/T/fill明细/源帧区间/链类�
 
 - 重复的最后一帧是**整帧复制**(含速度场),严格按用户规则字面实现;
   若 tracker 对速度-位置不一致敏感,后续可改为重复帧速度清零
+- `out/` 与 `out_elite/` 是两套独立产物目录;重跑各自入口只写自己的目录,不会互相覆盖
 - v2_base/ 是此前的 pre-padding 版本产物,本管线是其超集(增加了 padding 与双视频);
   v2_base 的视频画面来自 lib ref 视频(广角),本管线来自源视频(近景),内容同源

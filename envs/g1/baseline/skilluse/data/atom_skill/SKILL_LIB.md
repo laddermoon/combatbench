@@ -99,7 +99,7 @@ padding:   T = n_anchor*5 + 9(n_anchor=ceil(L/5)),空缺优先源后续帧,源�
   速度场 joint_vel/body_lin_vel_w/body_ang_vel_w ×2 补偿),输出 clip 时长 ≈ 源窗一半,动作速度快一倍。
 - **quick_retreat**: v1 库窗口本身从源帧 50 开始(f0=50),标注帧号已含此偏移,表中是换算后的绝对源时间。
 - **side_step_right**: 标注 end 落在 v1 padding 冻结区,已钳到最后真实帧;源仅 94 帧,
-  padding 尾部 10 帧为重复冻结(其余 38 clips 填充全部为源真实后续帧)。
+  padding 尾部 10 帧为重复冻结;sidekick_leading_right 尾部 10 帧中 3 帧真实后续、7 帧重复冻结;其余 37 clips 填充全部为源真实后续帧。
 - **起身两条的源**: cmu_140_01/08 是 CMU 长序列;atom 段"起身一旦开始必须完成"的语义在原子版生效。
 
 ## 文件布局
@@ -108,7 +108,9 @@ padding:   T = n_anchor*5 + 9(n_anchor=ceil(L/5)),空缺优先源后续帧,源�
 atom_skill/
   atom_annotations.json     人工标注(帧号基于对齐视频)
   pipeline/
-    build_clips.py          管线(复现入口)
+    clip_pipeline.py        共用构建实现(截取/padding/视频)
+    build_clips.py          全量 v2 管线(复现入口) → out/
+    build_clips_elite.py    ELITE 子集入口 → out_elite/(不覆盖 out/)
     out/
       npz/                  padded npz(T帧,唯一npz产物)
       videos_raw/           pre-padding 视频(L帧)
