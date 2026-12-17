@@ -17,7 +17,7 @@ RUN_ROOT=$2
 shift 2
 GPUS_CSV="0,2,3,4,5,6,7"
 SMOKE=0
-DEF_DIST_REF=""
+DEF_DIST_REF="1.1994"
 THETA=""
 while [ $# -gt 0 ]; do
   case "$1" in

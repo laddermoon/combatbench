@@ -115,7 +115,7 @@ def main():
     p.add_argument('--seats', default=None, help='旧模式必填;逗号分隔对手专员席位')
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--tracker', choices=('supermimic', 'cordev', 'vendor'), default='supermimic')
-    p.add_argument('--nenv', type=int, default=64)
+    p.add_argument('--nenv', type=int, default=24)
     p.add_argument('--macros', type=int, default=300)
     p.add_argument('--out-prefix', required=True)
     p.add_argument('--meta-path', default=None)

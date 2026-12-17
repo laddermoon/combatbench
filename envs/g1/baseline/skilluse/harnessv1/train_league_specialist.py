@@ -69,7 +69,7 @@ def parse_args():
     p.add_argument('--ledger-n0', type=float, default=4.0)
     p.add_argument('--attack-defender-prob', type=float, default=0.7)
     # 防守逃跑预案
-    p.add_argument('--def-dist-ref', type=float, default=None)
+    p.add_argument('--def-dist-ref', type=float, default=1.1994)
     p.add_argument('--def-dist-factor', type=float, default=1.5)
     # barrier
     p.add_argument('--barrier-timeout', type=float, default=1800.0)
