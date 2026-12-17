@@ -100,6 +100,7 @@ bash harnessv1/train_elite.sh <tracker> <run_root> [updates] [--smoke]
 HARNESS.md                    系统设计与语义全貌(先读这个)
 CONTEXT.md                    本文档
 TRAINING_PLAN_LEAGUE_V1.md    下一代训练方案(数学级,待实施)
+IMPL_LEAGUE_V1.md             League 方案实现说明(改哪里/怎么验收,给实施Agent)
 bootstrip.md                  用户新训练思想原始稿(league方案的来源)
 graph_harness.py              核心引擎,重点看 macro_step/_jump_anchor/reset 机制
 trackers/TRACKER_ADAPTER_GUIDE.md   接新tracker的契约手册

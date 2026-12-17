@@ -48,7 +48,7 @@ Shaping(三者完全一致):
 
 ```
 终止类型:
-  terminal   —— KO / 出界(真终止,V(s_T)=0)
+  terminal   —— KO(真终止,V(s_T)=0;当前环境无出界终止项,圆形围墙)
   truncation —— 超时(含环境内部 300 macro 超时与下方随机截断),
                 必须上报 extras['time_outs']=1,rsl-rl 以 γ·V(s) bootstrap
                 (现状 time_outs 恒 0 = 超时当终止,r2 必须修)
