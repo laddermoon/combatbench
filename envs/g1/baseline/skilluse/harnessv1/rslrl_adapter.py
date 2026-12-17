@@ -174,7 +174,7 @@ class MacroCombatVecEnv:
         self.opp_assign[did] = torch.randint(len(self.opp_pool), (len(did),), device=self.device)
 
     # ---------- League 记账钩子(默认关闭;league_envs 覆盖) ----------
-    def _on_macro_damage(self, dmg_dealt, dmg_taken):
+    def _on_macro_damage(self, dmg_dealt, dmg_taken, extras=None, distance=None):
         """每个 macro 在 reset/关段前调用,伤害先计入进行中段。"""
 
     def _close_episode_segments(self, env_ids):
@@ -252,7 +252,7 @@ class MacroCombatVecEnv:
         time_outs = (timeout_any | random_trunc) & ~terminated_any
 
         # League 段记账:本 macro 伤害先计入旧段,然后才因回合结束关段。
-        self._on_macro_damage(dmg_dealt, dmg_taken)
+        self._on_macro_damage(dmg_dealt, dmg_taken, extras=extras, distance=d)
 
         # ---- done / reset ----
         did = final_done.nonzero(as_tuple=False).squeeze(-1)

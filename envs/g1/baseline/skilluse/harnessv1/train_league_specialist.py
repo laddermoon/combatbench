@@ -1,0 +1,221 @@
+"""League 专员训练:代际 barrier + PFSP 对手池 + 热切换。
+
+用法(单席位进程;编排见 train_league.sh):
+  python train_league_specialist.py --agent-id 0 \
+    --sync-dir runs/league_x/sync --run-dir runs/league_x/spec/agent0 --device cuda:0
+
+--resume-gen g: 从 run_dir/gen{g:02d}/ckpt.pt 恢复 runner+ledger,装载 gen<=g 版本池,
+从 Gen g+1 继续。单进程死亡=全局失败,续跑是唯一恢复手段。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import torch
+from torch.utils.tensorboard import SummaryWriter
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+
+from league_envs import LeagueCombatVecEnv  # noqa: E402
+from league_sync import (load_league_checkpoint, save_league_checkpoint,  # noqa: E402
+                         wait_barrier, write_version_snapshot)
+from rslrl_adapter import AMASS_RF  # noqa: E402
+from specialist_common import build_masks, role_desc  # noqa: E402
+from train_specialist import make_cfg  # noqa: E402
+
+
+def cpu_state_dict(module):
+    return {k: v.detach().cpu().clone() for k, v in module.state_dict().items()}
+
+
+def atomic_torch_save(payload, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + '.tmp')
+    torch.save(payload, tmp)
+    import os
+    os.replace(tmp, path)
+
+
+def write_stats(path: Path, stats: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'w') as f:
+        json.dump(stats, f, indent=1, sort_keys=True)
+
+
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument('--agent-id', type=int, required=True)
+    p.add_argument('--sync-dir', required=True)
+    p.add_argument('--run-dir', required=True)
+    p.add_argument('--num-envs', type=int, default=1024)
+    p.add_argument('--device', default='cuda:0')
+    p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--gen-count', type=int, default=16)
+    p.add_argument('--updates-per-gen', type=int, default=50)
+    p.add_argument('--smoke', action='store_true')
+    p.add_argument('--resume-gen', type=int, default=None)
+    # truncation / PFSP 超参(方案默认值)
+    p.add_argument('--trunc-min', type=int, default=150)
+    p.add_argument('--trunc-max', type=int, default=300)
+    p.add_argument('--theta', type=float, default=0.02)
+    p.add_argument('--pfsp-p', type=float, default=2.0)
+    p.add_argument('--pfsp-eta', type=float, default=0.1)
+    p.add_argument('--ledger-decay', type=float, default=0.7)
+    p.add_argument('--ledger-n0', type=float, default=4.0)
+    p.add_argument('--attack-defender-prob', type=float, default=0.7)
+    # 防守逃跑预案
+    p.add_argument('--def-dist-ref', type=float, default=None)
+    p.add_argument('--def-dist-factor', type=float, default=1.5)
+    # barrier
+    p.add_argument('--barrier-timeout', type=float, default=1800.0)
+    p.add_argument('--barrier-interval', type=float, default=2.0)
+    return p.parse_args()
+
+
+def main():
+    args = parse_args()
+    masks, n_attack = build_masks()
+    n_seats = n_attack + 1
+    if not (0 <= args.agent_id < n_seats):
+        raise ValueError(f'agent-id ∈ [0,{n_seats - 1}], got {args.agent_id}')
+    role = role_desc(args.agent_id, n_attack)
+    legal = masks[args.agent_id]
+    is_defender = args.agent_id == n_attack
+
+    gen_count = 3 if args.smoke else args.gen_count
+    updates_per_gen = 2 if args.smoke else args.updates_per_gen
+    if args.resume_gen is not None and not (1 <= args.resume_gen < gen_count):
+        raise ValueError(f'--resume-gen 必须 ∈ [1,{gen_count - 1}], got {args.resume_gen}')
+
+    run_dir = Path(args.run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    sync_dir = Path(args.sync_dir)
+    sync_dir.mkdir(parents=True, exist_ok=True)
+
+    seed = args.seed + args.agent_id * 101
+    # League 奖励:攻击 2:1 非对称;防守纯失分;shaping 三者一致,初始 w_dist=0.02。
+    w_dealt = 0.0 if is_defender else 100.0
+    w_taken = 50.0
+    env = LeagueCombatVecEnv(
+        num_envs=args.num_envs, device=args.device, seed=seed, lib=AMASS_RF,
+        masks=masks, agent_id=args.agent_id, n_attack=n_attack, league_mode='specialist',
+        theta=args.theta, pfsp_p=args.pfsp_p, pfsp_eta=args.pfsp_eta,
+        ledger_n0=args.ledger_n0, attack_defender_prob=args.attack_defender_prob,
+        seed_offset=917,
+        w_dealt=w_dealt, w_taken=w_taken, w_dist=0.02, d_free=0.7,
+        trunc_min=args.trunc_min, trunc_max=args.trunc_max)
+    print(f'[league-spec{args.agent_id}|{role}] env ready: legal={len(legal)} '
+          f'nenv={args.num_envs} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)
+
+    from rsl_rl.runners.on_policy_runner import OnPolicyRunner
+    cfg = make_cfg(legal, n_choices=env.n_choices)
+    runner = OnPolicyRunner(env, cfg, log_dir=str(run_dir), device=args.device)
+    print(f'[league-spec{args.agent_id}|{role}] runner ready', flush=True)
+
+    tb = SummaryWriter(log_dir=str(run_dir / 'league_tb'), flush_secs=10)
+    def_runaway_count = 0
+    def_escape_triggered = False
+    start_gen = 1
+
+    if args.resume_gen is None:
+        sd0 = cpu_state_dict(runner.alg._raw_actor)
+        write_version_snapshot(sync_dir, args.agent_id, 0, sd0, legal, role)
+        print(f'[league-spec{args.agent_id}|{role}] gen00 written, waiting barrier', flush=True)
+    else:
+        ckpt_path = run_dir / f'gen{args.resume_gen:02d}' / 'ckpt.pt'
+        if not ckpt_path.exists():
+            raise FileNotFoundError(f'--resume-gen {args.resume_gen} 但 checkpoint 不存在: {ckpt_path}')
+        blob = load_league_checkpoint(runner, ckpt_path, args.device)
+        if 'ledger' not in blob:
+            raise KeyError(f'{ckpt_path} 缺少 ledger state,不能按 league 语义续跑')
+        env.ledger.load_state_dict(blob['ledger'])
+        infos = blob.get('infos') or {}
+        def_runaway_count = int(infos.get('def_runaway_count', 0))
+        def_escape_triggered = bool(infos.get('def_escape_triggered', False))
+        if def_escape_triggered:
+            env.w_dist = 0.2
+        env.load_gens_through(sync_dir, args.resume_gen, min_gen=0)
+        start_gen = args.resume_gen + 1
+        print(f'[league-spec{args.agent_id}|{role}] resumed gen{args.resume_gen}, '
+              f'continue at gen{start_gen}', flush=True)
+
+    wait_barrier(sync_dir, 0, n_seats,
+                 timeout_s=args.barrier_timeout, interval_s=args.barrier_interval)
+
+    for gen in range(start_gen, gen_count + 1):
+        loaded = env.load_gen_from_sync(sync_dir, gen - 1)
+        if gen >= 2:
+            env.ledger.decay(args.ledger_decay)
+        env.set_generation(gen)
+        env.hot_swap()
+        print(f'[league-spec{args.agent_id}|{role}] Gen{gen} start: '
+              f'pool={len(env.version_pool)} loaded_new={loaded}', flush=True)
+
+        t0 = time.time()
+        runner.learn(num_learning_iterations=updates_per_gen, init_at_random_ep_len=False)
+        wall = time.time() - t0
+
+        sd = cpu_state_dict(runner.alg._raw_actor)
+        write_version_snapshot(sync_dir, args.agent_id, gen, sd, legal, role)
+
+        # 代边界是本代段的终点;先关段再取 stats,避免段统计滞后一代。
+        env.close_open_segments()
+        stats = env.pop_stats(wall_time_s=wall, iter_count=updates_per_gen)
+        # 防守者逃跑预案:连续 2 代 d_mean 超阈值,从下一代起 w_dist=0.2,只切换一次。
+        escape_event = False
+        if is_defender and args.def_dist_ref is not None and not def_escape_triggered:
+            if stats['d_mean'] > args.def_dist_factor * args.def_dist_ref:
+                def_runaway_count += 1
+            else:
+                def_runaway_count = 0
+            if def_runaway_count >= 2:
+                def_escape_triggered = True
+                escape_event = True
+                env.w_dist = 0.2
+        stats['def_runaway_count'] = def_runaway_count
+        stats['def_escape_triggered'] = def_escape_triggered
+        stats['def_escape_event_this_gen'] = escape_event
+        stats['next_w_dist'] = float(env.w_dist)
+        write_stats(run_dir / f'gen{gen:02d}' / 'stats.json', stats)
+
+        infos = {
+            'agent_id': args.agent_id,
+            'role': role,
+            'gen': gen,
+            'ledger': env.ledger.state_dict(),
+            'def_runaway_count': def_runaway_count,
+            'def_escape_triggered': def_escape_triggered,
+            'w_dist': float(env.w_dist),
+        }
+        save_league_checkpoint(runner, run_dir / f'gen{gen:02d}' / 'ckpt.pt', infos)
+
+        step = gen * updates_per_gen
+        tb.add_scalar('league/H_q', stats['H_q_mean'], step)
+        tb.add_scalar('league/d_mean', stats['d_mean'], step)
+        tb.add_scalar('league/x_hat_mean_def', stats['x_hat_mean_def'], step)
+        tb.add_scalar('league/x_hat_mean_att', stats['x_hat_mean_att'], step)
+        tb.flush()
+        print(f'[league-spec{args.agent_id}|{role}] Gen{gen} done: '
+              f'{wall:.1f}s ({wall / max(updates_per_gen, 1):.2f}s/iter) '
+              f'd_mean={stats["d_mean"]:.3f} Hq={stats["H_q_mean"]:.3f} '
+              f'w_dist_next={env.w_dist:.3f}; waiting barrier', flush=True)
+        wait_barrier(sync_dir, gen, n_seats,
+                     timeout_s=args.barrier_timeout, interval_s=args.barrier_interval)
+
+    atomic_torch_save({'actor': runner.alg.actor.state_dict(),
+                       'critic': runner.alg.critic.state_dict(),
+                       'role': role, 'agent_id': args.agent_id,
+                       'legal_indices': legal},
+                      run_dir / 'final_policy.pt')
+    tb.close()
+    print(f'[league-spec{args.agent_id}|{role}] DONE final_policy=π_{args.agent_id},{gen_count}',
+          flush=True)
+
+
+if __name__ == '__main__':
+    main()

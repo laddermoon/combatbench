@@ -1,0 +1,199 @@
+"""League Meta 训练:G16 冻结专员执行 + 224 版本 PFSP 对手池。
+
+用法:
+  python train_league_meta.py --run-dir runs/league_x/meta \
+    --sync-dir runs/league_x/sync --device cuda:0 --final-gen 16
+
+执行侧 skills: sync/gen{final-gen}/seat*.pt(顺序=seat 号)。
+对手侧:      gen 1..final-gen 全部真实训练版本(gen0 不入池)。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import torch
+from tensordict import TensorDict
+from torch.utils.tensorboard import SummaryWriter
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+
+from league_envs import LeagueCombatVecEnv, load_version_actor  # noqa: E402
+from league_sync import save_league_checkpoint  # noqa: E402
+from rslrl_adapter import AMASS_RF  # noqa: E402
+from specialist_common import build_masks  # noqa: E402
+from train_league_specialist import atomic_torch_save, cpu_state_dict  # noqa: E402
+
+
+class LeagueMetaVecEnv(LeagueCombatVecEnv):
+    """meta 路由:learner 动作=选专员席位,内部翻译成该专员的锚点动作。"""
+
+    skills = None
+
+    def step(self, actions):
+        meta = actions.squeeze(-1).long()
+        if self.skills is None or len(self.skills) == 0:
+            raise RuntimeError('LeagueMetaVecEnv.skills 未装载')
+        if bool((meta < 0).any()) or bool((meta >= len(self.skills)).any()):
+            raise IndexError(f'meta action 越界: min={int(meta.min())}, max={int(meta.max())}, '
+                             f'n_skills={len(self.skills)}')
+        obs_a = self._obs_all()
+        act_a = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        with torch.no_grad():
+            for seat in torch.unique(meta).cpu().tolist():
+                sel = (meta == seat).nonzero(as_tuple=False).squeeze(-1)
+                td = TensorDict({'policy': obs_a[sel]}, batch_size=[len(sel)])
+                act_a[sel] = self.skills[seat](td, stochastic_output=True).squeeze(-1).long()
+        return super().step(act_a.unsqueeze(-1).float())
+
+
+def load_league_skills(sync_dir: str | Path, final_gen: int, n_seats: int,
+                       num_obs: int, n_choices: int, device):
+    skills = []
+    for seat in range(n_seats):
+        path = Path(sync_dir) / f'gen{int(final_gen):02d}' / f'seat{seat:02d}.pt'
+        if not path.exists():
+            raise FileNotFoundError(f'缺少 meta 执行专员: {path}')
+        actor, _ = load_version_actor(path, num_obs, n_choices, device)
+        skills.append(actor)
+    return skills
+
+
+def make_cfg(n_skills: int, num_steps=8):
+    from rsl_rl.algorithms.ppo import PPO
+    from actor_categorical import CategoricalDistribution
+    return {
+        'algorithm': {
+            'class_name': PPO,
+            'clip_param': 0.2,
+            'num_learning_epochs': 5,
+            'num_mini_batches': 4,
+            'value_loss_coef': 1.0,
+            'entropy_coef': 0.03,
+            'gamma': 0.99,
+            'lam': 0.95,
+            'max_grad_norm': 1.0,
+            'use_clipped_value_loss': True,
+            'desired_kl': 0.01,
+            'schedule': 'fixed',
+            'learning_rate': 3e-4,
+        },
+        'actor': {
+            'class_name': 'rsl_rl.models.mlp_model.MLPModel',
+            'hidden_dims': (512, 512),
+            'distribution_cfg': {'class_name': CategoricalDistribution, 'n_choices': n_skills},
+        },
+        'critic': {
+            'class_name': 'rsl_rl.models.mlp_model.MLPModel',
+            'hidden_dims': (512, 512),
+        },
+        'num_steps_per_env': num_steps,
+        'save_interval': 100,
+        'obs_groups': {'actor': ['policy'], 'critic': ['policy']},
+        'multi_gpu': None,
+    }
+
+
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument('--run-dir', required=True)
+    p.add_argument('--sync-dir', required=True)
+    p.add_argument('--num-envs', type=int, default=1024)
+    p.add_argument('--device', default='cuda:0')
+    p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--total-updates', type=int, default=1000)
+    p.add_argument('--final-gen', type=int, default=16)
+    p.add_argument('--smoke', action='store_true')
+    p.add_argument('--trunc-min', type=int, default=150)
+    p.add_argument('--trunc-max', type=int, default=300)
+    p.add_argument('--theta', type=float, default=0.02)
+    p.add_argument('--pfsp-p', type=float, default=2.0)
+    p.add_argument('--pfsp-eta', type=float, default=0.1)
+    p.add_argument('--ledger-decay', type=float, default=0.8)
+    p.add_argument('--ledger-n0', type=float, default=4.0)
+    p.add_argument('--decay-interval', type=int, default=100)
+    return p.parse_args()
+
+
+def write_json(path: Path, obj: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'w') as f:
+        json.dump(obj, f, indent=1, sort_keys=True)
+
+
+def main():
+    args = parse_args()
+    masks, n_attack = build_masks()
+    n_seats = n_attack + 1
+    total = 4 if args.smoke else args.total_updates
+    decay_interval = 2 if args.smoke else args.decay_interval
+
+    run_dir = Path(args.run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    env = LeagueMetaVecEnv(
+        num_envs=args.num_envs, device=args.device, seed=args.seed, lib=AMASS_RF,
+        masks=masks, agent_id=0, n_attack=n_attack, league_mode='meta',
+        theta=args.theta, pfsp_p=args.pfsp_p, pfsp_eta=args.pfsp_eta,
+        ledger_n0=args.ledger_n0, meta_final_gen=args.final_gen,
+        seed_offset=4111,
+        w_dealt=100.0, w_taken=100.0, w_dist=0.02, d_free=0.7,
+        trunc_min=args.trunc_min, trunc_max=args.trunc_max)
+
+    # 执行侧 G(final) 专员与对手侧 224 池独立装载(对象独立,权重同源)。
+    env.skills = load_league_skills(args.sync_dir, args.final_gen, n_seats,
+                                    env.num_obs, env.n_choices, args.device)
+    env.load_gens_through(args.sync_dir, args.final_gen, min_gen=1)
+    # 不在此处 hot_swap:训练循环每 decay_interval 边界统一切换;否则会在 0 macro
+    # 时立刻关掉首轮空段。首个 hot_swap 发生在 runner.learn 之前,不影响PPO数据一致性。
+    print(f'[league-meta] env ready: skills={len(env.skills)} opponent_versions={len(env.version_pool)} '
+          f'nenv={args.num_envs}', flush=True)
+
+    from rsl_rl.runners.on_policy_runner import OnPolicyRunner
+    runner = OnPolicyRunner(env, make_cfg(len(env.skills)), log_dir=str(run_dir), device=args.device)
+    print('[league-meta] runner ready', flush=True)
+
+    tb = SummaryWriter(log_dir=str(run_dir / 'league_tb'), flush_secs=10)
+    t0_all = time.time()
+    done = 0
+    while done < total:
+        chunk = min(decay_interval, total - done)
+        env.ledger.decay(args.ledger_decay)
+        env.hot_swap()
+        t0 = time.time()
+        runner.learn(num_learning_iterations=chunk, init_at_random_ep_len=False)
+        wall = time.time() - t0
+        done += chunk
+
+        ckpt = run_dir / f'u{done:05d}.pt'
+        # 100u 边界是本统计窗口段的终点;先关段再取 stats/ledger,避免段统计滞后一个窗口。
+        env.close_open_segments()
+        infos = {'update': done, 'ledger': env.ledger.state_dict(), 'league_meta': True}
+        save_league_checkpoint(runner, ckpt, infos)
+        stats = env.pop_stats(wall_time_s=wall, iter_count=chunk)
+        stats['update'] = done
+        write_json(run_dir / f'u{done:05d}.stats.json', stats)
+        tb.add_scalar('league/H_q', stats['H_q_mean'], done)
+        tb.add_scalar('league/d_mean', stats['d_mean'], done)
+        tb.add_scalar('league/x_hat_mean_def', stats['x_hat_mean_def'], done)
+        tb.add_scalar('league/x_hat_mean_att', stats['x_hat_mean_att'], done)
+        tb.flush()
+        print(f'[league-meta] u{done}/{total}: {wall:.1f}s ({wall / max(chunk, 1):.2f}s/iter) '
+              f'Hq={stats["H_q_mean"]:.3f} d={stats["d_mean"]:.3f}', flush=True)
+
+    atomic_torch_save({'actor': runner.alg.actor.state_dict(),
+                       'critic': runner.alg.critic.state_dict(),
+                       'n_skills': len(env.skills),
+                       'league_meta': True,
+                       'final_gen': args.final_gen},
+                      run_dir / 'final_policy.pt')
+    tb.close()
+    print(f'[league-meta] DONE in {time.time() - t0_all:.0f}s', flush=True)
+
+
+if __name__ == '__main__':
+    main()
