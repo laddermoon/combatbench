@@ -47,6 +47,29 @@ def write_stats(path: Path, stats: dict):
         json.dump(stats, f, indent=1, sort_keys=True)
 
 
+def update_defender_escape(is_defender: bool, gen: int, d_mean: float,
+                           def_dist_ref, def_dist_factor: float,
+                           warmup_gen: int, runaway_count: int,
+                           triggered: bool):
+    """更新防守逃跑计数。
+
+    只有 gen >= warmup_gen 才计入连续超阈值代数。早期策略尚未训练时,
+    双方天然距离较远,不能把那段距离当成逃跑证据。
+    返回 (runaway_count, triggered, trigger_event, counting_active)。
+    """
+    counting_active = gen >= warmup_gen
+    trigger_event = False
+    if is_defender and def_dist_ref is not None and not triggered and counting_active:
+        if d_mean > def_dist_factor * def_dist_ref:
+            runaway_count += 1
+        else:
+            runaway_count = 0
+        if runaway_count >= 2:
+            triggered = True
+            trigger_event = True
+    return runaway_count, triggered, trigger_event, counting_active
+
+
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument('--agent-id', type=int, required=True)
@@ -71,6 +94,8 @@ def parse_args():
     # 防守逃跑预案
     p.add_argument('--def-dist-ref', type=float, default=1.1994)
     p.add_argument('--def-dist-factor', type=float, default=1.5)
+    p.add_argument('--def-escape-warmup', type=int, default=4,
+                   help='从该代数(含)才开始累计防守逃跑;默认 Gen4,避免未训练策略因初始站位误触发')
     # barrier
     p.add_argument('--barrier-timeout', type=float, default=1800.0)
     p.add_argument('--barrier-interval', type=float, default=2.0)
@@ -166,17 +191,14 @@ def main():
         # 代边界是本代段的终点;先关段再取 stats,避免段统计滞后一代。
         env.close_open_segments()
         stats = env.pop_stats(wall_time_s=wall, iter_count=updates_per_gen)
-        # 防守者逃跑预案:连续 2 代 d_mean 超阈值,从下一代起 w_dist=0.2,只切换一次。
-        escape_event = False
-        if is_defender and args.def_dist_ref is not None and not def_escape_triggered:
-            if stats['d_mean'] > args.def_dist_factor * args.def_dist_ref:
-                def_runaway_count += 1
-            else:
-                def_runaway_count = 0
-            if def_runaway_count >= 2:
-                def_escape_triggered = True
-                escape_event = True
-                env.w_dist = 0.2
+        # 防守者逃跑预案:warmup 后连续 2 代 d_mean 超阈值,从下一代起 w_dist=0.2,只切换一次。
+        def_runaway_count, def_escape_triggered, escape_event, escape_counting = update_defender_escape(
+            is_defender, gen, stats['d_mean'], args.def_dist_ref, args.def_dist_factor,
+            args.def_escape_warmup, def_runaway_count, def_escape_triggered)
+        if escape_event:
+            env.w_dist = 0.2
+        stats['def_escape_warmup'] = args.def_escape_warmup
+        stats['def_escape_counting_active'] = escape_counting
         stats['def_runaway_count'] = def_runaway_count
         stats['def_escape_triggered'] = def_escape_triggered
         stats['def_escape_event_this_gen'] = escape_event

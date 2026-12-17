@@ -53,6 +53,8 @@ Gen g = 1..16:
   7. barrier(g)
 ```
 
+防守逃跑监控默认 `def-dist-ref=1.1994`、阈值 `1.5×ref≈1.80m`，但从 **Gen4 起才计数**（`--def-escape-warmup 4`）。这是必要修正：smoke 中未训练防守席 Gen1-3 的 `d_mean≈1.82-1.83`，若没有 warmup 会被误判为逃跑。现在只有 warmup 后连续 2 代超阈值才在下一代把防守席 `w_dist` 切到 0.2。
+
 实现文件：
 
 - `train_league_specialist.py`
@@ -141,6 +143,7 @@ League 使用：
 | KO 测试 | `done=1,time_outs=0` | 强 | 人工将 HP 置 0 |
 | `train_league.sh --smoke` | 14 专员×3代+meta4u 完成 | 强：工程链路 | 训练量太小，无学习效果含义 |
 | `--resume-gen 1` | 单席位从 Gen1 ckpt 续跑 Gen2/3 完成 | 中强 | 用复制 sync 的受控环境，不是真实事故恢复 |
+| 防守逃跑 warmup 逻辑 | Gen1-3 不计数、Gen4 起连续 2 代才触发 | 中 | 纯逻辑测试，非正式行为证据 |
 | meta 段边界修正 | 每窗口段数/长度符合预期 | 中 | smoke 规模 |
 | `meta_spec_eval --league-root` | 42 个分层对手接口跑通 | 弱-中 | `nenv=2,macros=2`，只是接口 smoke |
 | `league_ref_eval.py` | csv/png 产出 | 弱-中 | 同样是接口 smoke |
@@ -266,7 +269,7 @@ MUJOCO_GL=osmesa CUDA_VISIBLE_DEVICES=0 $PY league_ref_eval.py \
 
 - Gen1/Gen2 的 iter 时间是否 <=4s（2 进程/卡）；
 - `H_q` 是否快速接近 0；
-- 防守席 `d_mean` 是否触发逃跑预案；
+- 防守席 `d_mean` 是否在 Gen4 warmup 后触发逃跑预案；
 - meta 加载 224 版本后的显存峰值。
 
 在这些数据出来前，不要把 League 当作“已验证更强的方法”；它只是“实现完毕、工程链路可用、等待正式实验”的版本。
