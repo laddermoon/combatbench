@@ -19,6 +19,7 @@ sys.path.insert(0, str(VENDOR))
 sys.path.insert(0, str(SM))
 sys.path.insert(0, str(ROOT.parent))  # envs/g1
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent.parent / 'trackers'))  # tracker_base/mc_tensor_adapter 已迁入
 
 LIB = ROOT / "skilluse/data/frame_library_v4"
 

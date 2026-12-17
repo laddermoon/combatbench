@@ -17,6 +17,7 @@ import torch
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / 'harnessv1'))  # graph_harness 等代码件
 
 from graph_harness import GraphHarness  # noqa: E402
 import tracker_base  # noqa: E402

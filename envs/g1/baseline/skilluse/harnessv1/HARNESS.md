@@ -29,7 +29,7 @@
 **harness 不认识任何具体 tracker**。统一接入机制:
 
 ```
-接口定义:   tracker_base.py —— ReferenceSpec(整数帧偏移声明)/
+接口定义:   trackers/tracker_base.py —— ReferenceSpec(整数帧偏移声明)/
             RawRefWindow(世界系原料帧+锚定参数)/MotionTrackerAdapter 基类
 封装位置:   trackers/<name>/adapter.py —— 每个 tracker 在自己目录下自包含封装
             (样板: trackers/gencoord/)
@@ -172,7 +172,7 @@ harnessv1/
   HARNESS.md                本文档
   CLIPVIZ_GENERATION.md     跟踪评测视频生成机制说明
   graph_harness.py          核心引擎(macro 决策/锚点跳转/观测装配/原料gather)
-  tracker_base.py           tracker 接口定义 + 注册表 + 扫描装载(唯一的tracker基础设施)
+  (tracker 基础设施已移至 ../trackers/: tracker_base.py / mc_tensor_adapter.py / smoke_tracker_adapters.py)
   rslrl_adapter.py          VecEnv 适配器(奖励/对手分派)
   masked_categorical.py     掩码分布
   actor_categorical.py      categorical actor

@@ -223,10 +223,14 @@ def scan_tracker_adapters(trackers_dir: str | None = None) -> list[str]:
     """
     import importlib.util
     from pathlib import Path
-    root = Path(trackers_dir) if trackers_dir else Path(__file__).parent.parent / 'trackers'
+    root = Path(trackers_dir) if trackers_dir else Path(__file__).parent
     loaded = []
     if not root.exists():
         return loaded
+    # trackers/ 根目录常驻 sys.path:适配器的 `import tracker_base` /
+    # `import mc_tensor_adapter` 与互引 helper 均以此解析,不再依赖 harnessv1
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
     for adp in sorted(root.glob('*/adapter.py')):
         modname = f'tracker_adapter_{adp.parent.name}'
         if modname in sys.modules:
