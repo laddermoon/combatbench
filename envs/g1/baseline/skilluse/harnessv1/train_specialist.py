@@ -27,8 +27,8 @@ from specialist_common import build_masks, role_of, role_desc  # noqa: E402
 
 ROTATE_EVERY = 100
 TOTAL_UPDATES = 2000
-N_AGENTS = 21
-DEFENDER_SEAT = 20
+N_AGENTS = None  # 运行时由 build_masks 推导(main 里赋值)
+DEFENDER_SEAT = None
 P_DEFENDER_FOR_ATTACKER = 0.7
 
 
@@ -172,6 +172,9 @@ def main():
     args = p.parse_args()
 
     masks, n_attack = build_masks()
+    global N_AGENTS, DEFENDER_SEAT
+    N_AGENTS = n_attack + 1
+    DEFENDER_SEAT = n_attack
     assert 0 <= args.agent_id <= n_attack, f'agent-id ∈ [0,{n_attack}]'
     role = role_desc(args.agent_id, n_attack)
     legal = masks[args.agent_id]

@@ -13,7 +13,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-LIB = Path('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2')
+import os as _os
+LIB = Path(_os.environ.get(
+    'SKILL_LIB', '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_elite'))
 
 MOVEMENT_CATS = ('advance', 'retreat', 'sidestep', 'turn', 'bounce', 'idle', 'getup')
 DEFENSE_CATS = ('block', 'dodge', 'duck')

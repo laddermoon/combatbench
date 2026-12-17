@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 from rslrl_adapter import MacroCombatVecEnv, AMASS_RF  # noqa: E402
 from train_main import MainVecEnv, load_frozen_specialists  # noqa: E402
 
-N_SKILLS = 21
+N_SKILLS = None  # 运行时由加载到的专员数推导
 
 
 class MetaVecEnv(MainVecEnv):
@@ -96,6 +96,9 @@ def main():
                      w_dist=0.02, d_free=0.7)
     # 执行侧与对手侧各自独立加载一份冻结专员(权重相同,对象独立)
     env.skills, _ = load_frozen_specialists(env.num_obs, env.n_choices, args.device, args.spec_root)
+    global N_SKILLS
+    N_SKILLS = len(env.skills)
+    print(f'[meta] {N_SKILLS} specialists loaded', flush=True)
     pool, roles = load_frozen_specialists(env.num_obs, env.n_choices, args.device, args.spec_root)
     env.opp_pool = pool
     env.p_defender = args.p_defender

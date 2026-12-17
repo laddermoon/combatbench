@@ -36,8 +36,15 @@ def load_frozen_specialists(num_obs, n_choices, device, spec_root=SPEC_ROOT):
     from masked_categorical import MaskedCategoricalDistribution
     pool, roles = [], []
     dummy = TensorDict({'policy': torch.zeros(1, num_obs, device=device)}, batch_size=[1])
-    for seat in range(N_AGENTS):
-        blob = torch.load(Path(spec_root) / f'agent{seat}' / 'final_policy.pt',
+    import re as _re
+    spec_root = Path(spec_root)
+    seats = sorted(int(m.group(1)) for d in spec_root.iterdir()
+                   if d.is_dir() and (m := _re.fullmatch(r'agent(\d+)', d.name))
+                   and (d / 'final_policy.pt').exists())
+    assert seats, f'no agent*/final_policy.pt under {spec_root}'
+    n_seats = len(seats)
+    for seat in seats:
+        blob = torch.load(spec_root / f'agent{seat}' / 'final_policy.pt',
                           map_location='cpu', weights_only=False)
         legal = blob['legal_indices']
         dist = {'class_name': MaskedCategoricalDistribution, 'n_choices': n_choices,
@@ -49,7 +56,7 @@ def load_frozen_specialists(num_obs, n_choices, device, spec_root=SPEC_ROOT):
         for p in actor.parameters():
             p.requires_grad_(False)
         pool.append(actor)
-        roles.append((role_of(seat, N_AGENTS - 1), seat))
+        roles.append((role_of(seat, n_seats - 1), seat))
     return pool, roles
 
 

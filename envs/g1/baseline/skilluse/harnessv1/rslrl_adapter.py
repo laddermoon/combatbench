@@ -20,7 +20,8 @@ sys.path.insert(0, str(HERE))
 from graph_harness import GraphHarness  # noqa: E402
 
 V4 = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v4'
-AMASS_RF = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2'
+AMASS_RF = __import__('os').environ.get(
+    'SKILL_LIB', '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_elite')
 
 
 def rank_geometric_sample(logits, ratio=0.5):
@@ -44,12 +45,13 @@ class MacroCombatVecEnv:
 
     def __init__(self, num_envs=512, device='cuda:0', seed=0,
                  w_hit=100.0, w_face=0.05, w_dist=0.02, w_fall=50.0, w_fall_opp=10.0,
-                 theta_lo=0.5236, theta_hi=1.5708, d_free=0.7, lib=V4):
+                 theta_lo=0.5236, theta_hi=1.5708, d_free=0.7, lib=V4, tracker=None):
         self.num_envs = num_envs
         self.device = device
         self.num_actions = 1  # 离散标量动作(n_choices 选 1)——storage 形状 (steps,nenv,1)
         self.h = GraphHarness(num_envs=num_envs, device=device, seed=seed,
-                              auto_reset=True, lib=lib)
+                              auto_reset=True, lib=lib,
+                              tracker=tracker or __import__('os').environ.get('SKILL_TRACKER', 'supermimic'))
         self.n_choices = self.h.n_anchors
         self.h.reset()
         self.h.reset_macro()
