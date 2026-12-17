@@ -80,6 +80,7 @@ def main():
                                         ffmpeg_params=['-pix_fmt', 'yuv420p'])
             h.render_hook = lambda: writer.append_data(h.env.render())
 
+            h.reset()          # env级reset:清除上一clip可能的终止态(否则连锁失败)
             h.reset_macro()
             env0 = torch.zeros(1, dtype=torch.long, device=args.device)
             h._jump_anchor(env0, 0, a0)
@@ -87,14 +88,21 @@ def main():
             h._jump_anchor(env0, 1, idle_arr)
 
             n_macro = (T + h.macro_len - 1) // h.macro_len + args.tail_macros
-            for _ in range(n_macro):
+            term_at = None
+            for mi in range(n_macro):
                 cur = h.current_anchors(0)
                 cont = h.a_cont_of[cur].clamp(min=0)
                 aa = torch.where(h.a_cont_of[cur] >= 0, cont, cur)
-                h.macro_step(aa, idle_arr)
+                try:
+                    h.macro_step(aa, idle_arr)
+                except RuntimeError as e:
+                    if 'must be reset' in str(e):
+                        term_at = mi  # episode终止(摔倒等)——视频到此为止,这本身是tracker失败信号
+                        break
+                    raise
             h.render_hook = None
             writer.close()
-            report['clips'][cname] = 'ok'
+            report['clips'][cname] = 'ok' if term_at is None else f'terminated@macro{term_at}/{n_macro}'
             n_ok += 1
             print(f'[clip] {cname} ok', flush=True)
         except Exception as e:
