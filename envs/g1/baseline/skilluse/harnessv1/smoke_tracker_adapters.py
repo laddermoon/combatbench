@@ -44,7 +44,7 @@ def main():
     p.add_argument('--skip-gencoord', action='store_true')
     args = p.parse_args()
 
-    h = GraphHarness(num_envs=1, device=args.device, tracker='vendor', lib=args.lib)
+    h = GraphHarness(num_envs=1, device=args.device, tracker='cordev', lib=args.lib)
     spec = action_spec_from_env(h)
     tracker_base.scan_tracker_adapters()
     names = args.tracker or sorted(tracker_base.TRACKERS)

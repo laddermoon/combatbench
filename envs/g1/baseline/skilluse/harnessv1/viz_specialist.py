@@ -25,7 +25,7 @@ def main():
     p.add_argument('--out', required=True)
     p.add_argument('--steps', type=int, default=300)
     p.add_argument('--seed', type=int, default=0)
-    p.add_argument('--tracker', choices=('gencoord', 'vendor'), default='gencoord')
+    p.add_argument('--tracker', choices=('supermimic', 'cordev', 'vendor'), default='supermimic')
     p.add_argument('--defender', default=None, help='override defender policy path')
     args = p.parse_args()
 

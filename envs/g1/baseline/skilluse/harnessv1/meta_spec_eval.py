@@ -87,7 +87,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--seats', required=True)
     p.add_argument('--device', default='cuda:0')
-    p.add_argument('--tracker', choices=('gencoord', 'vendor'), default='gencoord')
+    p.add_argument('--tracker', choices=('supermimic', 'cordev', 'vendor'), default='supermimic')
     p.add_argument('--nenv', type=int, default=24)
     p.add_argument('--macros', type=int, default=300)
     p.add_argument('--out-prefix', required=True)

@@ -47,7 +47,7 @@ def xml_joint_order():
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--out-dir', required=True)
-    p.add_argument('--tracker', default='gencoord')
+    p.add_argument('--tracker', default='supermimic')
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--lib', default=str(AMASS_RF))
     p.add_argument('--fps', type=int, default=50)

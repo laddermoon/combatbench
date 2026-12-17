@@ -55,7 +55,7 @@ def main():
     p.add_argument('--run-root', required=True)
     p.add_argument('--seats', required=True, help='逗号分隔的攻击专员席位')
     p.add_argument('--device', default='cuda:0')
-    p.add_argument('--tracker', choices=('gencoord', 'vendor'), default='gencoord')
+    p.add_argument('--tracker', choices=('supermimic', 'cordev', 'vendor'), default='supermimic')
     p.add_argument('--nenv', type=int, default=24)
     p.add_argument('--macros', type=int, default=300)
     args = p.parse_args()

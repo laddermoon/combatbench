@@ -198,3 +198,19 @@ trackers/                   (在 harnessv1 外,skilluse/ 下)
                             现役开发基线与接口样板,不参与最终 tracker 排名
   pintracker/ sonic*/ protomotions/ ...  各 tracker 自包含封装目录
 ```
+
+###  tracker 实体名册(2026-12 更正后)
+
+| 名字 | 实体 | 性质 |
+|---|---|---|
+| `supermimic` | SuperMimic 完整复现(129k BONES clips, 320k iters) | **排名正式参赛版**,trainable |
+| `cordev` | 原研 tracker:Core 数据(amass_core_v1, 344 clips)+ SuperMimic 方法自训 | 研发/对照,**不参与排名** |
+| (退役) `gencoord` | —— | 曾是复现 checkpoint 的重复封装,已删除;`vendor` 别名折价到 cordev |
+
+**宽契约扩展(bind_harness)**:cordev 的输入契约超出纯 entity 接口表达能力
+(97d proprio 含 imu 传感器与 action_manager raw_action),故适配器实现可选
+`bind_harness(h)` 钩子,harness 装载后回调注入句柄,act() 内复用已验证的
+vendor 推理路径,零数学重实现。标准 tracker 不受影响(纯 entity 契约不变);
+`needs_raw_window=False` 可跳过无用 raw gather。数值验证:cordev vs legacy
+vendor 差异(6e-6~2.5e-5)与同代码两次自跑噪声(8e-6~1.1e-5)同量级——
+物理引擎自身噪声下限,封装零回归。

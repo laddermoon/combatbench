@@ -29,7 +29,7 @@ def main():
     p.add_argument('--spec-root', required=True)
     p.add_argument('--steps', type=int, default=300)
     p.add_argument('--seed', type=int, default=0)
-    p.add_argument('--tracker', choices=('gencoord', 'vendor'), default='gencoord')
+    p.add_argument('--tracker', choices=('supermimic', 'cordev', 'vendor'), default='supermimic')
     args = p.parse_args()
 
     dev = 'cuda:0'

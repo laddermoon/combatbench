@@ -168,7 +168,7 @@ class MotionGraphLibrary:
 class GraphHarness:
     def __init__(self, num_envs, device='cuda:0', checkpoint=None,
                  padded_manifest=None, seed=0, auto_reset=False, lib=None,
-                 render_mode=None, fall_height=0.45, tracker='gencoord'):
+                 render_mode=None, fall_height=0.45, tracker='supermimic'):
         from mjlab_combat import make_g1_combat_env
         sys.path.insert(0, str(SM / 'scripts'))
         from sm_port.metadata import robot_metadata
@@ -183,20 +183,14 @@ class GraphHarness:
         self.tracker_type = tracker
         self.down_a = torch.zeros(num_envs, dtype=torch.bool, device=device)
         self.down_b = torch.zeros(num_envs, dtype=torch.bool, device=device)
-        if tracker != 'vendor':
-            # 统一适配器路径(gencoord/pintracker/sonic/...):按名注册装载
-            from tracker_base import make_tracker
-            # checkpoint 默认值由各 adapter 自声明,harness 不感知具体 tracker
-            self._pending_tracker = (tracker, checkpoint)
-            self.actor = None
-            self.policy = None
-        elif tracker == 'vendor':
-            from eval_cpose import load_actor, make_policy
-            checkpoint = checkpoint or SM / 'runs/amass344/policy_best.pt'
-            self.actor, saved = load_actor(checkpoint, device)
-            self.policy = make_policy(self.actor, 'dense')
-        else:
-            raise ValueError(f'unknown tracker {tracker!r}')
+        if tracker == 'vendor':
+            # legacy 名折价为适配器别名:vendor 推理已封装进 trackers/cordev/(宽契约适配器)
+            print("[harness] DEPRECATED tracker='vendor' -> 'cordev'", flush=True)
+            tracker = 'cordev'
+        # 统一适配器路径:按名注册装载;checkpoint 默认值由各 adapter 自声明
+        self._pending_tracker = (tracker, checkpoint)
+        self.actor = None
+        self.policy = None
 
         libdir = Path(lib) if lib else LIB
         self.libdir = libdir
@@ -209,7 +203,7 @@ class GraphHarness:
                                       render_mode=render_mode)
         self.render_hook = None
 
-        if tracker != 'vendor':
+        if True:
             # HarnessActionSpec:从 env 实证提取(entity 顺序 + default + scale + 库顺序)
             from tracker_base import HarnessActionSpec, make_tracker as _mt
             # 权威来源 = env 动作项本身:target 顺序(env.step 输入顺序)+ 已解析 scale。
@@ -236,6 +230,9 @@ class GraphHarness:
             self.tracker = _mt(tname, tckpt, device, num_envs, self.action_spec)
             from tracker_base import validate_body_requirements
             validate_body_requirements(self.tracker, TRACKED_BODIES)
+            # 宽契约适配器(如 cordev)可选钩子:注入 harness 句柄以访问 env 级观测/历史
+            if hasattr(self.tracker, 'bind_harness'):
+                self.tracker.bind_harness(self)
 
         n = num_envs
         self.motion_id = torch.zeros(n, 2, dtype=torch.long, device=device)
@@ -386,8 +383,7 @@ class GraphHarness:
         obs, _ = self.env.reset()
         allids = torch.arange(self.num_envs, device=self.device)
         self.apply_random_init(allids)
-        if self.tracker_type != 'vendor':
-            self.tracker.reset(allids)
+        self.tracker.reset(allids)
         self._last_obs = obs
         return obs
 
@@ -407,8 +403,7 @@ class GraphHarness:
         n = self.num_envs
         allids = torch.arange(n, device=self.device)
         self.apply_random_init(allids)
-        if self.tracker_type != 'vendor':
-            self.tracker.reset(allids)
+        self.tracker.reset(allids)
         e0 = torch.full((n,), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(allids, rb, e0)
@@ -431,8 +426,7 @@ class GraphHarness:
         if len(env_ids) == 0:
             return
         self.apply_random_init(env_ids)
-        if self.tracker_type != 'vendor':
-            self.tracker.reset(torch.as_tensor(env_ids, device=self.device))
+        self.tracker.reset(torch.as_tensor(env_ids, device=self.device))
         e0 = torch.full((len(env_ids),), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(env_ids, rb, e0)
@@ -481,14 +475,13 @@ class GraphHarness:
         for _ in range(self.macro_len):
             actions = torch.zeros(n, 2, 29, device=dev)
             for rb in (0, 1):
-                if self.tracker_type != 'vendor':
+                which = 'robot_a' if rb == 0 else 'robot_b'
+                if getattr(self.tracker, 'needs_raw_window', True):
                     window = self.graph_lib.build_raw_ref_window(
                         self.motion_id[:, rb], self.frame_id[:, rb], rb, self.tracker.ref_spec)
-                    which = 'robot_a' if rb == 0 else 'robot_b'
-                    actions[:, rb] = self.tracker.act(self.env.scene[which], window, rb)
                 else:
-                    ref = self.graph_lib.get_future(self.motion_id[:, rb], self.frame_id[:, rb], rb)
-                    actions[:, rb] = self.policy(self.history[:, rb], ref)
+                    window = None  # 宽契约适配器(cordev)自取参考,跳过无用 gather
+                actions[:, rb] = self.tracker.act(self.env.scene[which], window, rb)
             joint_action = torch.cat((actions[:, 0], actions[:, 1]), dim=-1)
             obs, reward, terminated, time_out, extras = self.env.step(joint_action)
             self._last_obs = obs
