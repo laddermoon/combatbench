@@ -196,8 +196,9 @@ class GraphHarness:
         self.libdir = libdir
         padded_manifest = padded_manifest or (libdir / 'padded_clips/manifest.json')
         if not Path(padded_manifest).exists():
-            from measure_transition_costs import build_padded_manifest
-            build_padded_manifest(LIB / 'padded_clips')
+            raise FileNotFoundError(
+                f'padded manifest 不存在: {padded_manifest}; '
+                '锚点库需先由 data/build_library_*.py 构建')
         self.graph_lib = MotionGraphLibrary(padded_manifest, num_envs, device)
         self.env = make_g1_combat_env(num_envs=num_envs, device=device, seed=seed, auto_reset=auto_reset,
                                       render_mode=render_mode)
