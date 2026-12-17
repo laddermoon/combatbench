@@ -1,11 +1,16 @@
-"""rsl-rl VecEnv 适配器:macro harness + 奖励方案 v1 + 冻结对手轮换。
+"""rsl-rl VecEnv 适配器:macro harness + 奖励方案 + 冻结对手轮换。
 
-奖励(REWARD_SCHEME.md):
-  R = w_hit*(dmg_dealt - dmg_taken) - w_face*max(0,θ-30°) - w_dist*max(0,d-0.7)
+奖励(默认与 v1 完全一致):
+  R = w_dealt*dmg_dealt - w_taken*dmg_taken - w_face*max(0,θ-30°) - w_dist*max(0,d-0.7)
+  默认 w_dealt=w_taken=w_hit=100,即旧式 w_hit*(dealt-taken)。
   shaping 在 macro 结束后评估;打击/被击为 5 个控制步的伤害量累积。
 
-对手:同构 MLPModel(含 categorical 分布),确定性(argmax)推理。
-gen0 = 随机初始化冻结;每 300 update 训练循环快照学习者 → set_opponent。
+终止语义(League r2):
+  - KO 是真终止(time_outs=0);
+  - 环境固定超时与训练用随机截断都是 truncation(time_outs=1),由 rsl-rl 做 bootstrap;
+  - 随机截断仅在 trunc_min 非 None 时开启,评测/旧流程默认关闭。
+
+对手:同构 MLPModel(含 categorical 分布),经 masked stochastic forward 推理。
 """
 from __future__ import annotations
 
@@ -45,7 +50,9 @@ class MacroCombatVecEnv:
 
     def __init__(self, num_envs=512, device='cuda:0', seed=0,
                  w_hit=100.0, w_face=0.05, w_dist=0.02, w_fall=50.0, w_fall_opp=10.0,
-                 theta_lo=0.5236, theta_hi=1.5708, d_free=0.7, lib=V4, tracker=None):
+                 w_dealt=None, w_taken=None,
+                 theta_lo=0.5236, theta_hi=1.5708, d_free=0.7, lib=V4, tracker=None,
+                 trunc_min: int | None = None, trunc_max: int | None = None):
         self.num_envs = num_envs
         self.device = device
         self.num_actions = 1  # 离散标量动作(n_choices 选 1)——storage 形状 (steps,nenv,1)
@@ -55,12 +62,25 @@ class MacroCombatVecEnv:
         self.n_choices = self.h.n_anchors
         self.h.reset()
         self.h.reset_macro()
-        # 奖励权重
-        self.w_hit, self.w_face, self.w_dist, self.w_fall, self.w_fall_opp = w_hit, w_face, w_dist, w_fall, w_fall_opp
+        # 奖励权重。w_dealt/w_taken 缺省时回退到旧版对称 w_hit,保证旧入口默认行为不变。
+        self.w_hit = w_hit
+        self.w_dealt = w_hit if w_dealt is None else w_dealt
+        self.w_taken = w_hit if w_taken is None else w_taken
+        self.w_face, self.w_dist, self.w_fall, self.w_fall_opp = w_face, w_dist, w_fall, w_fall_opp
         self.theta_lo, self.theta_hi, self.d_free = theta_lo, theta_hi, d_free
         # rsl-rl 接口需要的属性
         self.max_episode_length = 300  # macro 步 = 30s
         self.episode_length_buf = torch.zeros(num_envs, device=device, dtype=torch.long)
+        # 随机截断(仅训练):T ~ U{trunc_min..trunc_max},None 关闭保持旧行为。
+        self.trunc_min = trunc_min
+        self.trunc_max = self.max_episode_length if trunc_max is None else trunc_max
+        if self.trunc_min is not None:
+            if not (1 <= int(self.trunc_min) <= int(self.trunc_max) <= self.max_episode_length):
+                raise ValueError(f'随机截断范围非法: [{self.trunc_min}, {self.trunc_max}], '
+                                 f'max_episode_length={self.max_episode_length}')
+        self.trunc_T = torch.zeros(num_envs, device=device, dtype=torch.long)
+        if self.trunc_enabled:
+            self._draw_trunc(torch.arange(num_envs, device=device))
         self.cfg = {}
         # 观测维度
         obs = self._obs_all()
@@ -73,6 +93,19 @@ class MacroCombatVecEnv:
         self.opp_pool = []
         self.opp_pool_size = 10
         self.opp_assign = torch.zeros(num_envs, dtype=torch.long, device=device)
+
+    @property
+    def trunc_enabled(self):
+        return self.trunc_min is not None
+
+    def _draw_trunc(self, env_ids):
+        """为重开回合的 env 重抽随机截断步数(上界包含)。"""
+        if not self.trunc_enabled or len(env_ids) == 0:
+            return
+        env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
+        self.trunc_T[env_ids] = torch.randint(
+            int(self.trunc_min), int(self.trunc_max) + 1, (len(env_ids),),
+            device=self.device, dtype=torch.long)
 
     def _make_actor(self):
         from rsl_rl.models import MLPModel
@@ -119,10 +152,15 @@ class MacroCombatVecEnv:
         必须走 actor(td, stochastic_output=True) 让 MaskedCategorical 生效;
         直接取 mlp logits 的裸采样会让非法锚点残留概率质量被抽中
         (实测最终快照非法质量 12-24%,防守者出拳那种)。
+        只对当前分派中实际出现的 pool_idx 前向,避免遍历完整版本池。
         """
         out = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+        if len(self.opp_pool) == 0:
+            raise RuntimeError('opponent pool 为空,不能进行对手推理')
         obs_b = self._obs_b()
-        for idx in range(len(self.opp_pool)):
+        for idx in torch.unique(self.opp_assign).cpu().tolist():
+            if idx < 0 or idx >= len(self.opp_pool):
+                raise IndexError(f'opp_assign 越界: pool_idx={idx}, pool_size={len(self.opp_pool)}')
             mask = (self.opp_assign == idx).nonzero(as_tuple=False).squeeze(-1)
             if len(mask) == 0:
                 continue
@@ -134,6 +172,16 @@ class MacroCombatVecEnv:
     def _reassign_opponents(self, did):
         """episode 结束时重抽对手。默认均匀;子类可覆盖实现加权/角色编排。"""
         self.opp_assign[did] = torch.randint(len(self.opp_pool), (len(did),), device=self.device)
+
+    # ---------- League 记账钩子(默认关闭;league_envs 覆盖) ----------
+    def _on_macro_damage(self, dmg_dealt, dmg_taken):
+        """每个 macro 在 reset/关段前调用,伤害先计入进行中段。"""
+
+    def _close_episode_segments(self, env_ids):
+        """回合结束时关闭段(League 子类覆盖)。"""
+
+    def _start_episode_segments(self, env_ids):
+        """新回合开段(League 子类覆盖)。"""
 
     # ---------- 奖励状态量 ----------
     def _facing_error(self):
@@ -151,6 +199,27 @@ class MacroCombatVecEnv:
         b = -rel
         return (self.theta_lo - b).clamp(min=0) + (b - self.theta_hi).clamp(min=0)
 
+    def _write_back_reset_obs(self, obs_reset, env_ids):
+        """env.reset(env_ids) 返回全量 obs buffer;只把 reset 行写回 harness 缓存。"""
+        missing = [k for k in self.h._last_obs if k not in obs_reset]
+        if missing:
+            raise RuntimeError(f'env.reset 返回 obs 缺少组: {missing}')
+        for key, val in obs_reset.items():
+            if torch.is_tensor(val):
+                self.h._last_obs[key][env_ids] = val[env_ids]
+            elif isinstance(val, dict):
+                for sub_key, sub_val in val.items():
+                    self.h._last_obs[key][sub_key][env_ids] = sub_val[env_ids]
+            else:
+                raise TypeError(f'未知 obs 组类型: {key}: {type(val)}')
+
+    def _force_reset_physical(self, env_ids):
+        """随机截断的物理/环境层重置(auto-reset 不会替我们触发)。"""
+        if len(env_ids) == 0:
+            return
+        obs_reset, _ = self.h.env.reset(env_ids=env_ids)
+        self._write_back_reset_obs(obs_reset, env_ids)
+
     # ---------- 主接口 ----------
     def step(self, actions):
         act_a = actions.squeeze(-1).long()
@@ -158,7 +227,7 @@ class MacroCombatVecEnv:
         _obs, _rew_env, done, extras = self.h.macro_step(act_a, act_b)
         self.episode_length_buf += 1
 
-        # ---- 奖励方案 v1 + 倒地惩罚 ----
+        # ---- 奖励参数化:默认等价旧版 w_hit*(dealt-taken) ----
         dmg_dealt = extras['dmg_dealt']
         dmg_taken = extras['dmg_taken']
         fell_a = extras['fell_a']
@@ -167,18 +236,44 @@ class MacroCombatVecEnv:
         p_face = self.w_face * theta
         p_dist = self.w_dist * (d - self.d_free).clamp(min=0)
         p_fall = self.w_fall * fell_a.float() - self.w_fall_opp * extras['fell_b'].float()
-        rew = self.w_hit * (dmg_dealt - dmg_taken) - p_face - p_dist - p_fall
+        rew = self.w_dealt * dmg_dealt - self.w_taken * dmg_taken - p_face - p_dist - p_fall
+
+        # ---- terminal/truncation 分解 + 随机截断 ----
+        terminated_any = extras['terminated_any'].bool()
+        timeout_any = extras['timeout_any'].bool()
+        natural_done = terminated_any | timeout_any
+        if not torch.equal(done.bool(), natural_done):
+            raise RuntimeError('macro_step done 与 terminated/timeout 分解不一致')
+        random_trunc = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        if self.trunc_enabled:
+            random_trunc = (self.episode_length_buf >= self.trunc_T) & ~natural_done
+        final_done = natural_done | random_trunc
+        # KO 优先:同一 macro 同时出现 terminal 与 timeout 时按 terminal,不做 bootstrap。
+        time_outs = (timeout_any | random_trunc) & ~terminated_any
+
+        # League 段记账:本 macro 伤害先计入旧段,然后才因回合结束关段。
+        self._on_macro_damage(dmg_dealt, dmg_taken)
 
         # ---- done / reset ----
-        did = done.nonzero(as_tuple=False).squeeze(-1)
+        did = final_done.nonzero(as_tuple=False).squeeze(-1)
         if len(did):
+            self._close_episode_segments(did)
+            forced_ids = random_trunc.nonzero(as_tuple=False).squeeze(-1)
+            if len(forced_ids):
+                # 自然 done 已由 mjlab auto-reset 物理重置;随机截断必须显式重置。
+                self._force_reset_physical(forced_ids)
             self.h.reset_envs_macro(did)
             self.episode_length_buf[did] = 0
+            self._draw_trunc(did)
             self._reassign_opponents(did)
+            self._start_episode_segments(did)
 
         self._obs_cache = self._obs_all()
-        dones = done.clone().float()
-        ex = {'time_outs': torch.zeros_like(dones),
+        dones = final_done.clone().float()
+        ex = {'time_outs': time_outs.float(),
+              'terminated_any': terminated_any.float(),
+              'timeout_any': timeout_any.float(),
+              'random_trunc': random_trunc.float(),
               'dmg_dealt': dmg_dealt, 'dmg_taken': dmg_taken,
               'p_face': p_face, 'p_dist': p_dist, 'p_fall': p_fall,
               'fell_a': fell_a.float(), 'fell_b': extras['fell_b'].float()}
@@ -188,5 +283,7 @@ class MacroCombatVecEnv:
         self.h.reset()
         self.h.reset_macro()
         self.episode_length_buf.zero_()
+        all_ids = torch.arange(self.num_envs, device=self.device)
+        self._draw_trunc(all_ids)
         self._obs_cache = self._obs_all()
         return self.get_observations()

@@ -80,6 +80,22 @@ def damage_step(dmg, rb):
     return 0.0
 
 
+def damage_step_pre_reset(env_extras, rb):
+    """本控制步伤害(auto-reset 前的 termination extras 快照)。
+
+    combat_damage 传感器在 auto-reset 的 _reset_idx 中会被清零;若直接读传感器,
+    终止控制步的伤害会丢。termination term 在 reset 前已把同一步快照写入
+    env.extras['combat'],这里必须使用该快照。该快照在非终止步与传感器读数一致。
+    """
+    if not isinstance(env_extras, dict) or 'combat' not in env_extras:
+        raise RuntimeError("mjlab combat env extras 缺少 'combat' 快照,无法可靠结算终止步伤害")
+    key = f'damage_taken_{rb}_step'
+    if key not in env_extras['combat']:
+        raise RuntimeError(f"mjlab combat extras 缺少 {key}")
+    v = env_extras['combat'][key]
+    return v.squeeze(-1) if v.dim() > 1 else v
+
+
 def anchor_ori_feature(robot_quat, motion_quat):
     rotation = quat_mul_torch(quat_conj(robot_quat), motion_quat)
     rotation = rotation / rotation.norm(dim=-1, keepdim=True).clamp(min=1e-9)
@@ -427,11 +443,18 @@ class GraphHarness:
     def reset_envs_macro(self, env_ids):
         if len(env_ids) == 0:
             return
+        env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
         self.apply_random_init(env_ids)
-        self.tracker.reset(torch.as_tensor(env_ids, device=self.device))
+        self.tracker.reset(env_ids)
         e0 = torch.full((len(env_ids),), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(env_ids, rb, e0)
+        # 倒地状态必须与 reset 后的新骨盆高度一致;否则下一 macro 会把
+        # "旧回合倒地 -> 新回合站立" 或反向边沿误记成一次摔倒事件。
+        za = self.env.scene['robot_a'].data.body_link_pos_w[:, 0, 2]
+        zb = self.env.scene['robot_b'].data.body_link_pos_w[:, 0, 2]
+        self.down_a[env_ids] = za[env_ids] < self.fall_height
+        self.down_b[env_ids] = zb[env_ids] < self.fall_height
         cur = self._make_obs()
         self.history[env_ids] = cur[env_ids][:, :, None, :].expand(-1, -1, HIST, -1).clone()
 
@@ -468,13 +491,15 @@ class GraphHarness:
         # 2) macro_len 控制步
         rew_sum = torch.zeros(n, device=dev)
         done_any = torch.zeros(n, dtype=torch.bool, device=dev)
-        env_term = torch.zeros(n, dtype=torch.bool, device=dev)  # env 层终止(自动物理重置)
+        terminated_any = torch.zeros(n, dtype=torch.bool, device=dev)  # 真终止(当前仅 KO)
+        timeout_any = torch.zeros(n, dtype=torch.bool, device=dev)     # 环境固定超时(truncation)
+        env_term = torch.zeros(n, dtype=torch.bool, device=dev)  # env 层终止(自动物理重置),兼容旧字段
         fall_evt_a = torch.zeros(n, dtype=torch.bool, device=dev)  # 本 macro 内 a 摔倒事件(站→倒边沿)
         fall_evt_b = torch.zeros(n, dtype=torch.bool, device=dev)
-        dmg = self.env.scene['combat_damage']
         dmg_a_sum = torch.zeros(n, device=dev)  # robot_a 受到的伤害
         dmg_b_sum = torch.zeros(n, device=dev)  # robot_b 受到的伤害(a 输出)
         for _ in range(self.macro_len):
+            active = ~done_any  # auto-reset 后同一 macro 的剩余控制步属于下一回合,不计入本 macro
             actions = torch.zeros(n, 2, 29, device=dev)
             for rb in (0, 1):
                 which = 'robot_a' if rb == 0 else 'robot_b'
@@ -485,13 +510,16 @@ class GraphHarness:
                     window = None  # 宽契约适配器(cordev)自取参考,跳过无用 gather
                 actions[:, rb] = self.tracker.act(self.env.scene[which], window, rb)
             joint_action = torch.cat((actions[:, 0], actions[:, 1]), dim=-1)
-            obs, reward, terminated, time_out, extras = self.env.step(joint_action)
+            obs, reward, terminated, time_out, env_extras = self.env.step(joint_action)
             self._last_obs = obs
             if self.render_hook is not None:
                 self.render_hook()
-            rew_sum += reward
-            dmg_a_sum += damage_step(dmg, 'a')
-            dmg_b_sum += damage_step(dmg, 'b')
+            active_f = active.float()
+            rew_sum += reward * active_f
+            dmg_a_sum += damage_step_pre_reset(env_extras, 'a') * active_f
+            dmg_b_sum += damage_step_pre_reset(env_extras, 'b') * active_f
+            terminated_any |= terminated.bool()
+            timeout_any |= time_out.bool()
             env_term |= (terminated | time_out).bool()
             done_any |= (terminated | time_out).bool()
             # 倒地状态跟踪(不终止):骨盆高度低于阈值记为 down,站→倒边沿记摔倒事件
@@ -516,5 +544,7 @@ class GraphHarness:
         done = done_any
         return self._last_obs, rew_sum, done, {'dmg_dealt': dmg_b_sum, 'dmg_taken': dmg_a_sum,
                                                'fell_a': fall_evt_a, 'fell_b': fall_evt_b,
-                                               'env_term': env_term}
+                                               'env_term': env_term,
+                                               'terminated_any': terminated_any,
+                                               'timeout_any': timeout_any}
 
