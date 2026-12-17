@@ -1,0 +1,177 @@
+"""track_render_clips.py: tracker 全 clip 单机器人跟踪视频(参考视频格式)。
+
+与 render_all_clips.py 的区别:不在竞技场里直接渲染双机器人,而是
+  Phase1(GPU): harness 物理跟踪 rollout,逐控制步录制 robot_a 的
+               root pos/quat + joint_pos → 存成与 amass_core_v1 同格式的 npz
+  Phase2(CPU): 复用 data/amass/scripts/render_reference_clips.py 运动学回放渲染,
+               输出与 v2_base/videos 完全同款的单机器人跟踪相机视频
+
+视频语义: 红=无,只有一个机器人,画面为 tracker **实际物理跟踪结果**(含摔倒/漂移),
+与参考视频并排即可肉眼判断跟踪质量。episode 终止(摔倒)则录制到此为止——本身就是失败信号。
+
+用法:
+  python track_render_clips.py --tracker gencoord --out-dir clipviz_ref/gencoord --device cuda:0
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+
+from graph_harness import GraphHarness  # noqa: E402
+from rslrl_adapter import AMASS_RF  # noqa: E402
+
+RENDERER = '/data1/mono/things/combatbench/envs/g1/baseline/data/amass/scripts/render_reference_clips.py'
+G1_XML_DIR = '/data1/mono/things/combatbench/envs/g1/.venv/lib/python3.11/site-packages/mjlab/asset_zoo/robots/unitree_g1/xmls/g1.xml'
+
+
+def xml_joint_order():
+    """g1.xml(含ground场景)的关节顺序——输出npz的列序基准。"""
+    import re
+
+    import mujoco
+    def inner(path):
+        return re.search(r'<mujoco[^>]*>(.*)</mujoco>', Path(path).read_text(), re.S).group(1)
+    robot = inner(G1_XML_DIR).replace('meshdir="assets"', f'meshdir="{Path(G1_XML_DIR).parent / "assets"}"')
+    ground = inner('/data1/mono/things/combatbench/envs/g1/ground_flat.xml')
+    m = mujoco.MjModel.from_xml_string(f'<mujoco>{ground}{robot}</mujoco>')
+    return [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, i) for i in range(1, m.njnt)]
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--out-dir', required=True)
+    p.add_argument('--tracker', default='gencoord')
+    p.add_argument('--device', default='cuda:0')
+    p.add_argument('--lib', default=str(AMASS_RF))
+    p.add_argument('--fps', type=int, default=50)
+    p.add_argument('--tail-macros', type=int, default=2)
+    p.add_argument('--render-workers', type=int, default=4)
+    p.add_argument('--overwrite', action='store_true')
+    args = p.parse_args()
+
+    import json
+    import subprocess
+    import traceback
+
+    outdir = Path(args.out_dir)
+    recdir = outdir / 'rec_npz'
+    recdir.mkdir(parents=True, exist_ok=True)
+    report = {'tracker': args.tracker, 'clips': {}, 'fatal': None}
+
+    try:
+        h = GraphHarness(num_envs=1, device=args.device, render_mode=None,
+                         lib=args.lib, tracker=args.tracker)
+        h.reset()
+        h.reset_macro()
+    except Exception as e:
+        report['fatal'] = f'construct: {type(e).__name__}: {e}'
+        json.dump(report, open(outdir / 'report.json', 'w'), indent=1)
+        print(f'[fatal] {args.tracker} 构造失败: {e}', flush=True)
+        return
+
+    # entity 关节序 → xml 关节序 的列置换(按名字,通常恒等,稳妥起见仍算)
+    xml_j = xml_joint_order()
+    ent_j = list(h.env.scene['robot_a'].joint_names) if hasattr(h.env.scene['robot_a'], 'joint_names') \
+        else list(h.env.scene['robot_a'].data.joint_names) if hasattr(h.env.scene['robot_a'].data, 'joint_names') else None
+    if ent_j is None:
+        # mjlab entity: 从 action spec 拿(harness 已断言 entity 序 == target 序)
+        ent_j = list(h.action_spec.joint_names_entity)
+    perm = [ent_j.index(n) for n in xml_j]
+
+    meta = json.load(open(Path(args.lib) / 'clips_meta.json'))
+    idle = h.a_idle
+    n_ok = 0
+    ent = h.env.scene['robot_a']
+
+    rec_pos, rec_quat, rec_jp = [], [], []
+
+    def record_hook():
+        rec_pos.append(ent.data.body_link_pos_w[0, 0].cpu().numpy().copy())
+        rec_quat.append(ent.data.body_link_quat_w[0, 0].cpu().numpy().copy())
+        rec_jp.append(ent.data.joint_pos[0].cpu().numpy().copy())
+
+    for mid, m in enumerate(meta):
+        cname = m['name']
+        T = m['nframes']
+        if (outdir / f'{cname}.mp4').exists() and not args.overwrite:
+            report['clips'][cname] = 'exists'
+            continue
+        try:
+            anchor_rows = (h.a_motion == mid).nonzero(as_tuple=False).squeeze(-1)
+            if len(anchor_rows) == 0:
+                report['clips'][cname] = 'no_anchor'
+                print(f'[skip] {cname}: 无锚点', flush=True)
+                continue
+            a0 = anchor_rows[0].expand(1)
+
+            rec_pos.clear(); rec_quat.clear(); rec_jp.clear()
+            h.render_hook = record_hook
+
+            h.reset()
+            h.reset_macro()
+            env0 = torch.zeros(1, dtype=torch.long, device=args.device)
+            h._jump_anchor(env0, 0, a0)
+            idle_arr = torch.full((1,), idle, dtype=torch.long, device=args.device)
+            h._jump_anchor(env0, 1, idle_arr)
+
+            n_macro = (T + h.macro_len - 1) // h.macro_len + args.tail_macros
+            term_at = None
+            for mi in range(n_macro):
+                cur = h.current_anchors(0)
+                cont = h.a_cont_of[cur].clamp(min=0)
+                aa = torch.where(h.a_cont_of[cur] >= 0, cont, cur)
+                try:
+                    h.macro_step(aa, idle_arr)
+                except RuntimeError as e:
+                    if 'must be reset' in str(e):
+                        term_at = mi
+                        break
+                    raise
+            h.render_hook = None
+
+            if len(rec_jp) < 5:
+                report['clips'][cname] = 'too_short'
+                print(f'[clip-fail] {cname}: 录制帧数过少 {len(rec_jp)}', flush=True)
+                continue
+            jp = np.stack(rec_jp)[:, perm]  # (T,29) 重排到 xml 序
+            np.savez(recdir / f'{cname}.npz',
+                     joint_pos=jp.astype(np.float32),
+                     body_pos_w=np.stack(rec_pos)[:, None, :].astype(np.float32),
+                     body_quat_w=np.stack(rec_quat)[:, None, :].astype(np.float32),
+                     joint_names=np.array(xml_j),
+                     fps=np.array([float(args.fps)], dtype=np.float32))
+            report['clips'][cname] = 'ok' if term_at is None else f'terminated@macro{term_at}/{n_macro}'
+            n_ok += 1
+            print(f'[rec] {cname} ok ({len(rec_jp)}帧)', flush=True)
+        except Exception as e:
+            h.render_hook = None
+            report['clips'][cname] = f'{type(e).__name__}: {str(e)[:200]}'
+            print(f'[clip-fail] {cname}: {type(e).__name__}: {str(e)[:120]}', flush=True)
+            traceback.print_exc()
+
+    # Phase2: 复用参考渲染器(CPU 运动学回放,单机器人跟踪相机)
+    print('[render] 调用 render_reference_clips.py ...', flush=True)
+    cmd = [sys.executable, RENDERER,
+           '--input-dir', str(recdir), '--output-dir', str(outdir),
+           '--workers', str(args.render_workers), '--exclude', '__none__']
+    if args.overwrite:
+        cmd.append('--overwrite')
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    print(r.stdout[-2000:], flush=True)
+    if r.returncode != 0:
+        report['fatal'] = f'render: {r.stderr[-300:]}'
+        print(f'[render-fail] {r.stderr[-500:]}', flush=True)
+
+    json.dump(report, open(outdir / 'report.json', 'w'), indent=1)
+    print(f'[done] {args.tracker}: {n_ok}/{len(meta)} clips → {outdir}', flush=True)
+
+
+if __name__ == '__main__':
+    main()
