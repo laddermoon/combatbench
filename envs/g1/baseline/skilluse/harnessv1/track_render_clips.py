@@ -7,7 +7,7 @@
                输出与 v2_base/videos 完全同款的单机器人跟踪相机视频
 
 视频语义: 红=无,只有一个机器人,画面为 tracker **实际物理跟踪结果**(含摔倒/漂移),
-与参考视频并排即可肉眼判断跟踪质量。episode 终止(摔倒)则录制到此为止——本身就是失败信号。
+与参考视频并排即可肉眼判断跟踪质量。robot_b 在物理环境中仍按 idle 运行,但会被移到远处且不参与画面。
 
 用法:
   python track_render_clips.py --tracker gencoord --out-dir clipviz_ref/gencoord --device cuda:0
@@ -53,6 +53,7 @@ def main():
     p.add_argument('--fps', type=int, default=50)
     p.add_argument('--tail-macros', type=int, default=2)
     p.add_argument('--render-workers', type=int, default=4)
+    p.add_argument('--clips', default='', help='逗号分隔的 clip 名过滤;空表示全部')
     p.add_argument('--overwrite', action='store_true')
     args = p.parse_args()
 
@@ -86,9 +87,11 @@ def main():
     perm = [ent_j.index(n) for n in xml_j]
 
     meta = json.load(open(Path(args.lib) / 'clips_meta.json'))
+    only_clips = {x for x in args.clips.split(',') if x}
     idle = h.a_idle
     n_ok = 0
     ent = h.env.scene['robot_a']
+    ent_b = h.env.scene['robot_b']
 
     rec_pos, rec_quat, rec_jp = [], [], []
 
@@ -99,6 +102,8 @@ def main():
 
     for mid, m in enumerate(meta):
         cname = m['name']
+        if only_clips and cname not in only_clips:
+            continue
         T = m['nframes']
         if (outdir / f'{cname}.mp4').exists() and not args.overwrite:
             report['clips'][cname] = 'exists'
@@ -128,7 +133,10 @@ def main():
             quat = libf['body_quat_w'][:, 0, :]
             lv = libf['body_lin_vel_w'][:, 0, :] if 'body_lin_vel_w' in libf else torch.zeros_like(pos)
             av = libf['body_ang_vel_w'][:, 0, :] if 'body_ang_vel_w' in libf else torch.zeros_like(pos)
-            ent.write_root_state_to_sim(torch.cat([pos, quat, lv, av], dim=-1), env0)
+            zero_lv = torch.zeros_like(lv)
+            zero_av = torch.zeros_like(av)
+            ent.write_root_state_to_sim(torch.cat([pos, quat, zero_lv, zero_av], dim=-1), env0)
+            ent.write_root_com_velocity_to_sim(torch.cat([lv, av], dim=-1), env0)
             jp_lib, jv_lib = libf['joint_pos'], libf['joint_vel']
             ent_names = list(h.action_spec.joint_names_entity)
             lib_names = list(h.action_spec.joint_names_library)
@@ -136,6 +144,13 @@ def main():
                 p2e = torch.as_tensor([lib_names.index(n) for n in ent_names], device=args.device)
                 jp_lib, jv_lib = jp_lib[:, p2e], jv_lib[:, p2e]
             ent.write_joint_state_to_sim(jp_lib, jv_lib, env_ids=env0)
+            b_pos = ent_b.data.body_link_pos_w[:, 0, :].clone()
+            b_quat = ent_b.data.body_link_quat_w[:, 0, :].clone()
+            xy = pos[0, :2]
+            away = -xy / xy.norm().clamp(min=1e-6) if xy.norm() > 0.1 else torch.tensor([1.0, 0.0], device=xy.device)
+            b_pos[:, :2] = away * 2.6
+            b_zero = torch.zeros_like(b_pos)
+            ent_b.write_root_state_to_sim(torch.cat([b_pos, b_quat, b_zero, b_zero], dim=-1), env0)
             h.env.sim.forward()
             h._jump_anchor(env0, 0, a0)
             idle_arr = torch.full((1,), idle, dtype=torch.long, device=args.device)
