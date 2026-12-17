@@ -66,11 +66,12 @@ class MacroCombatVecEnv:
         obs = self._obs_all()
         self.num_obs = obs.shape[-1]
         self._obs_cache = obs
-        # FSP 对手池:gen0 = 随机初始化。每 env 分派一个对手,episode 内固定,
-        # reset 时重新均匀抽样;池上限 10,FIFO 淘汰。
+        # FSP 对手池:由子类装载(专员=snapshot池/meta=冻结专员池)。
+        # 不再内置无掩码随机 sentinel——它曾被算进攻击席位、绕过 FIFO 永久占位,
+        # 属于实现层乱加戏。空池期由子类兜底(专员路径首 refresh 必拿到
+        # 自己 gen0 快照,meta 路径构造后立即整体装载)。
         self.opp_pool = []
         self.opp_pool_size = 10
-        self._add_opponent(None)  # gen0 随机初始化
         self.opp_assign = torch.zeros(num_envs, dtype=torch.long, device=device)
 
     def _make_actor(self):
@@ -113,15 +114,21 @@ class MacroCombatVecEnv:
 
     @torch.no_grad()
     def _opponent_anchors(self):
-        """按每 env 分派的对手推理,原生概率采样(非 argmax)。"""
+        """按每 env 分派的对手推理,经各自分布掩码随机采样。
+
+        必须走 actor(td, stochastic_output=True) 让 MaskedCategorical 生效;
+        直接取 mlp logits 的裸采样会让非法锚点残留概率质量被抽中
+        (实测最终快照非法质量 12-24%,防守者出拳那种)。
+        """
         out = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         obs_b = self._obs_b()
         for idx in range(len(self.opp_pool)):
             mask = (self.opp_assign == idx).nonzero(as_tuple=False).squeeze(-1)
             if len(mask) == 0:
                 continue
-            logits = self.opp_pool[idx].mlp(self.opp_pool[idx].obs_normalizer(obs_b[mask]))
-            out[mask] = torch.distributions.Categorical(logits=logits).sample()
+            td = TensorDict({'policy': obs_b[mask]}, batch_size=[len(mask)])
+            act = self.opp_pool[idx](td, stochastic_output=True)
+            out[mask] = act.squeeze(-1).long()
         return out
 
     def _reassign_opponents(self, did):

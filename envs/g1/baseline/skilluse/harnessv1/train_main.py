@@ -77,21 +77,6 @@ class MainVecEnv(MacroCombatVecEnv):
         out[use_def] = nseat - 1
         self.opp_assign[did] = out
 
-    def _opponent_anchors(self):
-        """按每 env 分派的对手推理,经掩码分布随机采样(修复裸 logits 泄漏)。"""
-        out = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
-        obs_b = self._obs_b()
-        with torch.no_grad():
-            for idx in range(len(self.opp_pool)):
-                mask = (self.opp_assign == idx).nonzero(as_tuple=False).squeeze(-1)
-                if len(mask) == 0:
-                    continue
-                td = TensorDict({'policy': obs_b[mask]}, batch_size=[len(mask)])
-                act = self.opp_pool[idx](td, stochastic_output=True)
-                out[mask] = act.squeeze(-1).long()
-        return out
-
-
 def make_cfg(num_steps=8):
     from rsl_rl.algorithms.ppo import PPO
     from actor_categorical import CategoricalDistribution

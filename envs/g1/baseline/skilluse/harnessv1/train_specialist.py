@@ -41,9 +41,10 @@ class SpecialistVecEnv(MacroCombatVecEnv):
         self.n_attack = n_attack
         self.sync_dir = sync_dir
         super().__init__(*args, **kwargs)
-        # 座位元数据:opp_roles[k] = ('defender'|'attacker'|'random', aid)
-        self.opp_roles = [('random', -1)]
-        self.opp_versions = [0]
+        # 座位元数据:opp_roles[k] = ('defender'|'attacker', aid)——空池开局,
+        # 首个 refresh 由各专员 gen0 快照(掩码版随机初始化)填充,含自己(镜像合规)
+        self.opp_roles = []
+        self.opp_versions = []
 
     # ---------- 掩码 actor 工厂 ----------
     def _make_actor(self, legal_indices=None):
@@ -70,8 +71,7 @@ class SpecialistVecEnv(MacroCombatVecEnv):
         seats = list(range(len(self.opp_pool)))
         defender_seats = [k for k in seats if self.opp_roles[k][0] == 'defender']
         attacker_seats = [k for k in seats
-                          if self.opp_roles[k][0] in ('attacker', 'random')
-                          and self.opp_roles[k][1] != self.agent_id]
+                          if self.opp_roles[k][0] == 'attacker']  # 含自己=镜像局
         out = torch.zeros(len(did), dtype=torch.long)
         if self.my_role == 'defender':
             pool = attacker_seats or seats
@@ -96,7 +96,7 @@ class SpecialistVecEnv(MacroCombatVecEnv):
     def refresh_opponents(self):
         if self.sync_dir is None:
             return []
-        metas = scan_others(self.sync_dir, self.agent_id, N_AGENTS)
+        metas = scan_others(self.sync_dir, -1, N_AGENTS)  # -1=不排除自己:gen0兜底+镜像局
         loaded = []
         for aid, meta in sorted(metas.items()):
             ver = meta['update']
