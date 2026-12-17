@@ -135,6 +135,26 @@ clipviz 的离线渲染只回放 robot_a，因此视频里看不到 robot_b；�
 
 即使重新生成后仍可能比旧 MotionChallenge 视频差，这也可能是合理结果，因为 harness 的摩擦、solver、执行器语义都更难/不同。这不一定是 adapter 接错。
 
+### 摩擦因果性的受控 A/B 证据
+
+用 `holomotion-v1-5-0 / reverse_spin` 做了四次同 clip、同 tracker、同初始化对照，只切换脚部切向摩擦和初始速度写法：
+
+| 变体 | pelvis min z | z<0.45 | mean joint err(rad) |
+|---|---:|---:|---:|
+| harness 默认摩擦 0.6 + 旧初始速度写法 | 0.125 | frame 70 起 | 0.242 |
+| 摩擦 0.6 + COM velocity 修正 | 0.129 | frame 71 起 | 0.229 |
+| 摩擦 1.0 + 旧初始速度写法 | 0.607 | 无 | 0.116 |
+| 摩擦 1.0 + COM velocity 修正 | 0.620 | 无 | 0.115 |
+
+这说明对 HoloMotion 的 `reverse_spin`，**脚部摩擦 0.6 vs 1.0 是主导因果因素**；初始 COM/link 速度 bug 是明确实现错误，但不是该案例摔倒的主因。
+
+修复脚本后的整套录制也符合这个分解：
+
+- `sonic-v1-1`：非 getup clip 中 z<0.45 的数量从旧录制的 3/37 降为 1/37；`reverse_spin` 从 0.121 恢复到 0.713，`double_kick` 从 0.095 恢复到 0.713，剩下主要失败仍是 `capoera`。
+- `holomotion-v1-5-0`：非 getup clip 中 z<0.45 仍是 4/37；这更像 harness 摩擦/物理难度导致的真实退化，而不是隐形 robot_b 或初始速度 artifact。
+
+注意 `capoera` 在旧 MotionChallenge 结果里本来就不是稳定成功案例，因此不能当 regression 证据。
+
 ## 6. 本次代码修复与验证
 
 修改文件：
@@ -161,6 +181,20 @@ CUDA_VISIBLE_DEVICES=3 PYTHONPATH=/data1/mono/things/combatbench MUJOCO_GL=osmes
 ```
 
 结果：录制 130 帧并渲染成功；pelvis 最低 z `0.716m`，最终 z `0.744m`。
+
+另外已用修复后的脚本完整重生成两个对照 tracker 的 39 条视频：
+
+- `/data1/dev/tracker_scout/clipviz_fixed/sonic-v1-1/`
+- `/data1/dev/tracker_scout/clipviz_fixed/holomotion-v1-5-0/`
+
+非 getup clip 的 pelvis z 粗略扫描：
+
+| tracker | 旧 clipviz_ref z<0.45 | 修复后 z<0.45 |
+|---|---:|---:|
+| `sonic-v1-1` | 3/37 | 1/37 |
+| `holomotion-v1-5-0` | 4/37 | 4/37 |
+
+这与本文结论一致：一部分“摔倒”是 clipviz 脚本/旧录制 artifact；另一部分（尤其 HoloMotion 的旋转踢）是 harness 摩擦等物理差异导致的真实难度上升。
 
 ## 7. 建议下一步
 
