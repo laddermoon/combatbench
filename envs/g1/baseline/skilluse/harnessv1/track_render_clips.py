@@ -117,6 +117,26 @@ def main():
             h.reset()
             h.reset_macro()
             env0 = torch.zeros(1, dtype=torch.long, device=args.device)
+            # 显式顺移 robot_a 到 clip 首帧参考状态(原始世界坐标)。
+            # 注意:harness 的 _jump_anchor 只做重锚定记账、从不顺移(combat 训练的正确设计,
+            # 顺移=作弊);但评测视频需要机器人从参考起始姿态开始,否则开头是随机初始化姿态。
+            # 顺移后再 jump,锚定变换近似恒等,参考在原始坐标系播放——与参考真值视频完全同起点。
+            mid_t = torch.full((1,), mid, dtype=torch.long, device=args.device)
+            f0_t = torch.zeros(1, dtype=torch.long, device=args.device)
+            libf = h.graph_lib.lib.get_frame(mid_t, f0_t)
+            pos = libf['body_pos_w'][:, 0, :]
+            quat = libf['body_quat_w'][:, 0, :]
+            lv = libf['body_lin_vel_w'][:, 0, :] if 'body_lin_vel_w' in libf else torch.zeros_like(pos)
+            av = libf['body_ang_vel_w'][:, 0, :] if 'body_ang_vel_w' in libf else torch.zeros_like(pos)
+            ent.write_root_state_to_sim(torch.cat([pos, quat, lv, av], dim=-1), env0)
+            jp_lib, jv_lib = libf['joint_pos'], libf['joint_vel']
+            ent_names = list(h.action_spec.joint_names_entity)
+            lib_names = list(h.action_spec.joint_names_library)
+            if ent_names != lib_names:
+                p2e = torch.as_tensor([lib_names.index(n) for n in ent_names], device=args.device)
+                jp_lib, jv_lib = jp_lib[:, p2e], jv_lib[:, p2e]
+            ent.write_joint_state_to_sim(jp_lib, jv_lib, env_ids=env0)
+            h.env.sim.forward()
             h._jump_anchor(env0, 0, a0)
             idle_arr = torch.full((1,), idle, dtype=torch.long, device=args.device)
             h._jump_anchor(env0, 1, idle_arr)
