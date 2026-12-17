@@ -75,9 +75,9 @@ bash harnessv1/train_elite.sh <tracker> <run_root> [updates] [--smoke]
 ```
 
 现行方案(已跑一轮 elite_sm1):异步快照同步,2000 updates/专员。
-**已定稿的下一版**: `TRAINING_PLAN_LEAGUE_V1.md`——代际联盟制
-(16Gen×50u barrier同步、全Gen对手池、最难版本优先采样、
-奖励非对称2:1、镜像局、meta bandit对手选择)。实施待启动。
+**已定稿的下一版**: `TRAINING_PLAN_LEAGUE_V1.md`(r2)——代际联盟制
+(16Gen×50u barrier同步+代边界热切换对手、50%最新+50% PFSP(段胜平负/计数衰减/收缩先验)、
+奖励非对称2:1、镜像局、随机截断错峰+truncation bootstrap、meta 用G16专员×224版本PFSP)。实施待启动。
 
 ## 6. 已踩的坑(Review 时不用怀疑这些)
 
