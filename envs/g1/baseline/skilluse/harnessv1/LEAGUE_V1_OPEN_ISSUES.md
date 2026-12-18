@@ -66,6 +66,47 @@
 - 已修:这些步的伤害/reward 不再计入本 macro,避免跨回合泄漏。
 - 未改:物理上剩余控制步仍会走(auto-reset 后的新状态),这是 harness 现有结构;真正的新回合语义从下一 macro 开始。
 
+### C3. padding 尾部 a_lut miss → clamp 误读为 anchor0(已确诊,低危,待修)
+
+**确诊是 bug(2026-03 实测验证),但实测行为影响≈0,定为 hygiene 修复。**
+
+机制链(全部代码级确认):
+
+1. 全部 29 个 clip 末锚点之后都有 13 帧 padding 尾部(padded nframes > L_annotated);
+   `graph_lib.lengths()` 返回 padded 长度,指针合法可达尾部(跳入末锚点后顺播 5 帧即入尾)。
+2. 尾部无任何锚点(锚点止于 max_t),`a_lut` 查表得 -1;
+   `current_anchors()`(`graph_harness.py:441`)的 `.clamp(min=0)` 把 -1 静默变成 **anchor0**
+   (全表第一个锚点 = clip0 roundhouse t0)。
+3. 两个后果:
+   a. **续播误判**:`cont = a_cont_of[0] = 1`;若策略此时恰好选 anchor1,
+      `is_cont=True` → 跳转指令被静默忽略,指针继续沉底 padding(最长可卡到 padded 末)。
+      仅 seat0 及 meta 路由 seat0 时能选 anchor1,其余 seat 掩码不含 anchor1,免疫此路径。
+   b. **观测污染**:`cat_onehot_macro` 同样经 `current_anchors`,尾部中类别 one-hot 错报为
+      roundhouse/anchor0。巧合:clip0 尾部里报错类别恰好仍是 roundhouse(正确);
+      但 movement clip 尾部会错报。
+
+实测(seat0 final vs defender final,1000 macros,baseline 正式策略):
+
+- 决策点落入尾部频率 **6.2%**(62/1000)——尾部进入真实且频繁,不是稀有路径;
+- 误判顺播 **0 次**(62/62 全部正常跳走);策略全程选 anchor1 仅 1/1000;
+- 缓解因素 1:padding 不是冻结帧,是真实恢复/收势动作(关节速度 ~0.4 rad/s,
+  位置持续漂移),骑 padding 本身是合法的收招阶段,设计注释"padding 物理上可播"成立;
+- 缓解因素 2:anchor1(clip0 t5)是烂跳转目标,训练好的策略几乎不选它;
+- 训练期探索噪声会偶尔触发(a 路径),表现为多卡一两拍 macro,被训练吸收。
+
+**影响面结论**:V1.0/V1.1 全部已产出的训练与评估结果有效性不受影响(实测零行为差异);
+但这是真实的语义违反(动作语义被非局部地污染:anchor0/1 的语义泄漏进全部 29 个 clip 的尾部)。
+
+**修复方案(拍板:修,时机=当前 eval 链全部结束后,V1.2 之前)**:
+
+1. off-anchor 处强制 `cont=-1`(任何选择都是跳转),消除误判路径——
+   对已训练策略行为保持(它们本来就在尾部全部跳走);
+2. `cat_onehot` 在 off-anchor 处改用 motion 级类别(当前 clip 自己的类别)而非 anchor0——
+   观测语义更诚实;clip0 尾部不变,movement 尾部从错报修正为正确;
+3. **不**把指针 clamp 到 L_annotated——padding 是合法恢复动作,设计无错。
+4. 修复必须在 repeat1 eval 链完成后落地:评估链后续阶段会新起进程加载代码,
+   中途改会造成 repeat1 评估内部口径不一致。
+
 ## D. 实现口径说明(不是 bug,但 review 时应知道)
 
 1. 终止步伤害改用 `env.extras['combat']` 的 pre-reset 快照;否则 auto-reset 会先把 combat_damage 清零,终止步伤害丢失。
