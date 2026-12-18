@@ -107,6 +107,9 @@ def parse_args():
     p.add_argument('--num-envs', type=int, default=1024)
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--seed', type=int, default=0)
+    # meta 奖励权重:V1/V1.1 均为 100/100 对称;留作后续 ablation 旋钮。
+    p.add_argument('--meta-w-dealt', type=float, default=100.0)
+    p.add_argument('--meta-w-taken', type=float, default=100.0)
     p.add_argument('--total-updates', type=int, default=1000)
     p.add_argument('--final-gen', type=int, default=16)
     p.add_argument('--smoke', action='store_true')
@@ -150,7 +153,7 @@ def main():
         theta=args.theta, pfsp_p=args.pfsp_p, pfsp_eta=args.pfsp_eta,
         ledger_n0=args.ledger_n0, meta_final_gen=args.final_gen,
         seed_offset=4111,
-        w_dealt=100.0, w_taken=100.0, w_dist=0.02, d_free=0.7,
+        w_dealt=args.meta_w_dealt, w_taken=args.meta_w_taken, w_dist=0.02, d_free=0.7,
         trunc_min=args.trunc_min, trunc_max=args.trunc_max)
 
     # 执行侧 G(final) 专员与对手侧 224 池独立装载(对象独立,权重同源)。
