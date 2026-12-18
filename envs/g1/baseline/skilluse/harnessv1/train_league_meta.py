@@ -24,6 +24,7 @@ from torch.utils.tensorboard import SummaryWriter
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
+import cont_bias  # noqa: E402
 from league_envs import LeagueCombatVecEnv, load_version_actor  # noqa: E402
 from league_sync import save_league_checkpoint  # noqa: E402
 from rslrl_adapter import AMASS_RF  # noqa: E402
@@ -49,7 +50,8 @@ class LeagueMetaVecEnv(LeagueCombatVecEnv):
             for seat in torch.unique(meta).cpu().tolist():
                 sel = (meta == seat).nonzero(as_tuple=False).squeeze(-1)
                 td = TensorDict({'policy': obs_a[sel]}, batch_size=[len(sel)])
-                act_a[sel] = self.skills[seat](td, stochastic_output=True).squeeze(-1).long()
+                cand_rows = cont_bias.candidates(self.h, 0)[sel]
+                act_a[sel] = cont_bias.biased_forward(self.skills[seat], td['policy'], cand_rows)
         return super().step(act_a.unsqueeze(-1).float())
 
 

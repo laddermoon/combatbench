@@ -22,6 +22,7 @@ from tensordict import TensorDict
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
+import cont_bias  # noqa: E402
 from league_envs import load_version_actor  # noqa: E402
 from rslrl_adapter import AMASS_RF  # noqa: E402
 
@@ -53,8 +54,8 @@ def eval_one_seat(h, atk, defender, seat: int, nenv: int, macros: int, device: s
     incomplete = 0
 
     for _ in range(macros):
-        act_a = act_sample(atk, obs_cat(0))
-        act_b = act_sample(defender, obs_cat(1))
+        act_a = cont_bias.biased_act(atk, obs_cat(0), h, 0)
+        act_b = cont_bias.biased_act(defender, obs_cat(1), h, 1)
         _, _, done, ex = h.macro_step(act_a, act_b)
         dealt_cur += ex['dmg_dealt']
         taken_cur += ex['dmg_taken']

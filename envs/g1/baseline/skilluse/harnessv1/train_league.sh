@@ -9,7 +9,7 @@
 
 set -u
 if [ $# -lt 2 ]; then
-  echo "usage: bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke] [--seed N] [--def-dist-ref X] [--def-escape-warmup N] [--theta X] [--attack-w-taken X]" >&2
+  echo "usage: bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke] [--seed N] [--def-dist-ref X] [--def-escape-warmup N] [--theta X] [--attack-w-taken X] [--cont-bias Q]" >&2
   exit 2
 fi
 TRACKER=$1
@@ -44,6 +44,8 @@ while [ $# -gt 0 ]; do
       ATTACK_W_DEALT=${2:?--attack-w-dealt needs value}; shift 2 ;;
     --attack-w-taken)
       ATTACK_W_TAKEN=${2:?--attack-w-taken needs value}; shift 2 ;;
+    --cont-bias)
+      CONT_BIAS=${2:?--cont-bias needs value}; shift 2 ;;
     --eval-after)
       EVAL_AFTER=1; shift ;;
     --meta-w-dealt)
@@ -124,6 +126,7 @@ UPDATES_PER_GEN="$UPDATES_PER_GEN" NUM_ENVS="$NUM_ENVS" META_TOTAL="$META_TOTAL"
 META_ENVS="$META_ENVS" DEF_DIST_REF="$DEF_DIST_REF" DEF_ESCAPE_WARMUP="$DEF_ESCAPE_WARMUP" \
 THETA="${THETA:-default0.0287304}" SMOKE="$SMOKE" GPUS_CSV="$GPUS_CSV" GIT_COMMIT="$GIT_COMMIT" \
 ATTACK_W_DEALT="$ATTACK_W_DEALT" ATTACK_W_TAKEN="$ATTACK_W_TAKEN" META_W_DEALT="$META_W_DEALT" META_W_TAKEN="$META_W_TAKEN" \
+FOOT_MU="${G1_FOOT_MU:-1.0}" CONT_BIAS="${CONT_BIAS:-0.0}" \
 $PY - <<'PYCFG' || echo "[warn] league_config.json 写入失败(不影响训练)" >&2
 import json, os, time
 cfg = {
@@ -144,6 +147,8 @@ cfg = {
     'smoke': bool(int(os.environ['SMOKE'])),
     'gpus': os.environ['GPUS_CSV'],
     'git_commit': os.environ['GIT_COMMIT'],
+    'foot_mu': float(os.environ['FOOT_MU']),
+    'cont_bias': float(os.environ['CONT_BIAS']),
     'start_time': time.strftime('%Y-%m-%d %H:%M:%S'),
 }
 path = os.path.join(os.environ['RUN_ROOT'], 'league_config.json')
@@ -172,7 +177,7 @@ for round in $(seq 0 $((PER_GPU - 1))); do
     log="$RUN_ROOT/spec/agent$seat.console.log"
     mkdir -p "$RUN_ROOT/spec/agent$seat"
     echo "[launch] seat $seat -> gpu $gpu (round $round) pid pending"
-    MUJOCO_GL=osmesa CUDA_VISIBLE_DEVICES=$gpu "$PY" train_league_specialist.py \
+    MUJOCO_GL=osmesa CUDA_VISIBLE_DEVICES=$gpu G1_CONT_BIAS="${CONT_BIAS:-0.0}" "$PY" train_league_specialist.py \
       --agent-id "$seat" --sync-dir "$SYNC_DIR" --run-dir "$RUN_ROOT/spec/agent$seat" \
       --device cuda:0 --num-envs "$NUM_ENVS" \
       --gen-count "$GEN_COUNT" --updates-per-gen "$UPDATES_PER_GEN" \
@@ -249,7 +254,7 @@ fi
 if [ -n "$THETA" ]; then
   META_ARGS+=(--theta "$THETA")
 fi
-MUJOCO_GL=osmesa CUDA_VISIBLE_DEVICES=$META_GPU "$PY" train_league_meta.py \
+MUJOCO_GL=osmesa CUDA_VISIBLE_DEVICES=$META_GPU G1_CONT_BIAS="${CONT_BIAS:-0.0}" "$PY" train_league_meta.py \
   "${META_ARGS[@]}" > "$RUN_ROOT/meta.console.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then

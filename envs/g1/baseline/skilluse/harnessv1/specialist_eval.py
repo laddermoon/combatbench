@@ -22,6 +22,7 @@ from tensordict import TensorDict
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import cont_bias  # noqa: E402
 from specialist_common import build_masks  # noqa: E402
 
 LIB = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2'
@@ -89,8 +90,8 @@ def main():
         def_hist = Counter()
         with torch.no_grad():
             for t in range(args.macros):
-                act_a = act_sample(atk, obs_cat(0))
-                act_b = act_sample(defender, obs_cat(1))
+                act_a = cont_bias.biased_act(atk, obs_cat(0), h, 0)
+                act_b = cont_bias.biased_act(defender, obs_cat(1), h, 1)
                 for idx in act_a.cpu().tolist():
                     atk_hist[a_cats[idx]] += 1
                 for idx in act_b.cpu().tolist():

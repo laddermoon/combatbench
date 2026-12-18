@@ -22,6 +22,7 @@ from tensordict import TensorDict
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import cont_bias  # noqa: E402
 from graph_harness import GraphHarness  # noqa: E402
 
 V4 = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v4'
@@ -91,6 +92,7 @@ class MacroCombatVecEnv:
         # 属于实现层乱加戏。空池期由子类兜底(专员路径首 refresh 必拿到
         # 自己 gen0 快照,meta 路径构造后立即整体装载)。
         self.opp_pool = []
+        self.learner_actor = None  # 训练脚本注入 runner.alg.actor;V1.2 续播偏置重算 π 用
         self.opp_pool_size = 10
         self.opp_assign = torch.zeros(num_envs, dtype=torch.long, device=device)
 
@@ -164,9 +166,8 @@ class MacroCombatVecEnv:
             mask = (self.opp_assign == idx).nonzero(as_tuple=False).squeeze(-1)
             if len(mask) == 0:
                 continue
-            td = TensorDict({'policy': obs_b[mask]}, batch_size=[len(mask)])
-            act = self.opp_pool[idx](td, stochastic_output=True)
-            out[mask] = act.squeeze(-1).long()
+            cand_rows = cont_bias.candidates(self.h, 1)[mask]
+            out[mask] = cont_bias.biased_forward(self.opp_pool[idx], obs_b[mask], cand_rows)
         return out
 
     def _reassign_opponents(self, did):
@@ -223,6 +224,11 @@ class MacroCombatVecEnv:
     # ---------- 主接口 ----------
     def step(self, actions):
         act_a = actions.squeeze(-1).long()
+        # V1.2 续播偏置(学习者,robot_a): runner 内部采样/记账不变,
+        # 这里对同一 obs 重算 π 应用混合覆盖——覆盖是环境动力学,见 cont_bias.py。
+        if cont_bias.enabled() and self.learner_actor is not None:
+            probs = cont_bias.actor_probs(self.learner_actor, self._obs_cache)
+            act_a = cont_bias.apply_mixture(act_a, probs, cont_bias.candidates(self.h, 0))
         act_b = self._opponent_anchors()
         _obs, _rew_env, done, extras = self.h.macro_step(act_a, act_b)
         self.episode_length_buf += 1

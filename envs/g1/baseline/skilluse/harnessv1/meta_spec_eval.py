@@ -20,6 +20,7 @@ from tensordict import TensorDict
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import cont_bias  # noqa: E402
 from main_eval import load_spec_actor, act_sample, SPEC_ROOT, LIB  # noqa: E402
 from train_main import load_frozen_specialists  # noqa: E402
 from league_envs import load_version_actor  # noqa: E402
@@ -75,8 +76,8 @@ def run_match(h, meta, skills, spec, nenv, macros, dev):
             if len(sel) == 0:
                 continue
             td = TensorDict({'policy': obs_a[sel]}, batch_size=[len(sel)])
-            act_a[sel] = skills[seat](td, stochastic_output=True).squeeze(-1).long()
-        act_b = act_sample(spec, obs_cat(1))
+            act_a[sel] = cont_bias.biased_act(skills[seat], td['policy'], h, 0, sel)
+        act_b = cont_bias.biased_act(spec, obs_cat(1), h, 1)
         _, _, _, ex = h.macro_step(act_a, act_b)
         dealt += ex['dmg_dealt']
         taken += ex['dmg_taken']

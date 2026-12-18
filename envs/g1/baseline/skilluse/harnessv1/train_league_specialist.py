@@ -162,6 +162,7 @@ def main():
     from rsl_rl.runners.on_policy_runner import OnPolicyRunner
     cfg = make_cfg(legal, n_choices=env.n_choices)
     runner = OnPolicyRunner(env, cfg, log_dir=str(run_dir), device=args.device)
+    env.learner_actor = runner.alg.actor  # V1.2 续播偏置: VecEnv.step 重算 π 用
     print(f'[league-spec{args.agent_id}|{role}] runner ready', flush=True)
 
     tb = SummaryWriter(log_dir=str(run_dir / 'league_tb'), flush_secs=10)

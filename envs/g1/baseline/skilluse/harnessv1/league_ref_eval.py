@@ -22,6 +22,7 @@ from tensordict import TensorDict
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
+import cont_bias  # noqa: E402
 from league_calib import eval_one_seat  # noqa: E402
 from league_envs import load_version_actor  # noqa: E402
 from rslrl_adapter import AMASS_RF  # noqa: E402
@@ -55,12 +56,12 @@ def eval_defender_vs_elite_attackers(h, defender, attackers, nenv: int, macros: 
     episodes = []
     for _ in range(macros):
         obs_a = obs_cat(0)
-        act_a = act_sample(defender, obs_a)
+        act_a = cont_bias.biased_act(defender, obs_a, h, 0)
         obs_b = obs_cat(1)
         act_b = torch.zeros(nenv, dtype=torch.long, device=device)
         for idx in torch.unique(assign).cpu().tolist():
             sel = (assign == idx).nonzero(as_tuple=False).squeeze(-1)
-            act_b[sel] = act_sample(attackers[idx], obs_b[sel])
+            act_b[sel] = cont_bias.biased_act(attackers[idx], obs_b[sel], h, 1, sel)
         _, _, done, ex = h.macro_step(act_a, act_b)
         dealt_cur += ex['dmg_dealt']
         taken_cur += ex['dmg_taken']

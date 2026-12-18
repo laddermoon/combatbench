@@ -37,6 +37,18 @@ EV="$RUN_ROOT/eval"
 mkdir -p "$EV/logs"
 export MUJOCO_GL=osmesa
 
+# V1.2: 从 league_config.json 自动检测续播偏置 q,评估与训练世界一致性。
+CONT_BIAS=$("$PY" - "$RUN_ROOT/league_config.json" <<'PYCB' 2>/dev/null || echo 0.0
+import json, sys
+try:
+    print(json.load(open(sys.argv[1])).get('cont_bias', 0.0))
+except Exception:
+    print(0.0)
+PYCB
+)
+export G1_CONT_BIAS="$CONT_BIAS"
+echo "[config] cont_bias=$CONT_BIAS" | tee -a "$EV/chain.log"
+
 IFS=',' read -ra GPU_LIST <<< "$GPUS_CSV"
 N_GPUS=${#GPU_LIST[@]}
 MAIN_GPU=${GPU_LIST[0]}
