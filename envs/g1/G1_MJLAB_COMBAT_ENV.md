@@ -310,3 +310,15 @@ cd /data1/mono/things/combatbench/envs/g1
 - 无犯规和出界规则。
 
 这些与 `MJLAB_COMBAT_DESIGN_PLAN.md` 的 v1 决策一致。
+
+---
+
+## 9. 环境变更记录
+
+详见 `G1_ENV_CHANGES.md`(权威变更表)。
+
+- **CH-001(2026-12-18 生效)**: 手部视觉替换为与碰撞胶囊逐参数一致的胶囊
+  (纯视觉,物理逐位不变;拳头颜色与各自 torso tint 一致: A 红/B 蓝);
+  脚底滑动摩擦 0.6 → 1.0(**物理变更**,前后伤害量级/对局结果/训练曲线不可直接比较,
+  `G1_FOOT_MU=0.6` 可回退)。验证: `tests/verify_hand_capsule_visual.py`、
+  `tests/verify_foot_friction.py`。

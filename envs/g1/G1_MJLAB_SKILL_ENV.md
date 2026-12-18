@@ -273,3 +273,15 @@ PYTHONPATH=$PWD .venv/bin/python scripts/skill_rollout_video.py \
 5. 当前不是 CombatBench Humanoid21 `EnvRuntime` 接口；
 6. 视频画面偏暗，但机器人和地面接触过程可见；
 7. throughput benchmark 使用随机 raw actions，不包含真实神经网络 policy inference 开销。
+
+---
+
+## 8. 环境变更记录
+
+详见 `G1_ENV_CHANGES.md`(权威变更表)。
+
+- **CH-001(2026-12-18 生效)**: 手部视觉替换为与碰撞胶囊逐参数一致的胶囊
+  (纯视觉,物理逐位不变;胶囊继承 visual 默认外观,与 torso 一致);
+  脚底滑动摩擦 0.6 → 1.0(**物理变更**,前后 clipviz/评测指标不可直接比较,
+  `G1_FOOT_MU=0.6` 可回退)。验证: `tests/verify_hand_capsule_visual.py`、
+  `tests/verify_foot_friction.py`。

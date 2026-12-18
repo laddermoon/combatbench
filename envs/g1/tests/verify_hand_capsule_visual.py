@@ -25,23 +25,31 @@ import numpy as np
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mjlab_common.robots import make_g1_robot_cfg  # noqa: E402
+from mjlab_common.robots import capsule_hand_visuals, make_g1_robot_cfg  # noqa: E402
 from mjlab_combat.robots import (  # noqa: E402
     ROBOT_A_TORSO_RGBA,
-    _with_capsule_hand_visuals,
     _with_torso_tint,
     make_g1_combat_robot_cfg,
 )
 
 
-def spec_before():
+def combat_before():
     cfg = make_g1_robot_cfg(pos=(-1.0, 0.0, 0.76), yaw=0.0)
     cfg = _with_torso_tint(cfg, "torso_a_tint", ROBOT_A_TORSO_RGBA)
     return cfg.spec_fn()
 
 
-def spec_after():
+def combat_after():
     return make_g1_combat_robot_cfg("robot_a").spec_fn()
+
+
+def skill_before():
+    return make_g1_robot_cfg(pos=(0.0, 0.0, 0.76), yaw=0.0).spec_fn()
+
+
+def skill_after():
+    cfg = capsule_hand_visuals(make_g1_robot_cfg(pos=(0.0, 0.0, 0.76), yaw=0.0))
+    return cfg.spec_fn()
 
 
 def colliding_geom_signature(model: mujoco.MjModel) -> list[tuple]:
@@ -179,19 +187,24 @@ def main() -> None:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    sb, sa = spec_before(), spec_after()
-    # spec-level: the added visual must be massless/non-colliding by construction
-    spec_visuals = [g for g in sa.geoms if g.name.endswith("_hand_visual_capsule")]
-    assert len(spec_visuals) == 2, f"expect 2 capsule hand visuals in spec, got {len(spec_visuals)}"
-    for g in spec_visuals:
-        assert g.density == 0.0 and g.contype == 0 and g.conaffinity == 0, \
-            f"{g.name}: density/contype/conaffinity must be zero"
-    mb, ma = sb.compile(), sa.compile()
-    check_static(mb, ma)
-    check_after_visuals(ma)
-    check_dynamic(spec_before, spec_after)
-    render(spec_before, out / "hand_before.png")
-    render(spec_after, out / "hand_after.png")
+    for label, before_fn, after_fn in (
+        ("combat", combat_before, combat_after),
+        ("skill", skill_before, skill_after),
+    ):
+        print(f"--- {label} ---")
+        sb, sa = before_fn(), after_fn()
+        # spec-level: the added visual must be massless/non-colliding by construction
+        spec_visuals = [g for g in sa.geoms if g.name.endswith("_hand_visual_capsule")]
+        assert len(spec_visuals) == 2, f"expect 2 capsule hand visuals in spec, got {len(spec_visuals)}"
+        for g in spec_visuals:
+            assert g.density == 0.0 and g.contype == 0 and g.conaffinity == 0, \
+                f"{g.name}: density/contype/conaffinity must be zero"
+        mb, ma = sb.compile(), sa.compile()
+        check_static(mb, ma)
+        check_after_visuals(ma)
+        check_dynamic(before_fn, after_fn)
+        render(before_fn, out / f"{label}_hand_before.png")
+        render(after_fn, out / f"{label}_hand_after.png")
     print("ALL CHECKS PASSED")
 
 
