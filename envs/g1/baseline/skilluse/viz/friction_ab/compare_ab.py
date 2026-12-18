@@ -18,7 +18,7 @@ import numpy as np
 
 BASE = Path('/data1/mono/things/combatbench/envs/g1')
 REF_DIR = BASE / 'baseline/skilluse/data/atom_skill/v2_base/npz'
-RUNS = {'mu06': Path(__file__).parent / 'mu06', 'mu10': Path(__file__).parent / 'mu10'}
+RUNS = {p.name: p for p in sorted(Path(__file__).parent.glob('mu*')) if (p / 'rec_npz').exists()}
 FEET = ['left_ankle_roll_link', 'right_ankle_roll_link']
 FPS = 50.0
 Z_BAND = 0.04
@@ -95,10 +95,11 @@ def main():
                for k, v in RUNS.items()}
     clips = sorted(p.stem for p in (RUNS['mu06'] / 'rec_npz').glob('*.npz'))
     rows = []
+    tags = list(RUNS.keys())
     for c in clips:
         row = {'clip': c}
         ref = np.load(REF_DIR / f'{c}.npz', allow_pickle=True) if (REF_DIR / f'{c}.npz').exists() else None
-        for tag in ('mu06', 'mu10'):
+        for tag in tags:
             p = RUNS[tag] / 'rec_npz' / f'{c}.npz'
             r = reports[tag].get(c, '')
             row[f'{tag}_status'] = r
@@ -119,27 +120,28 @@ def main():
             row[f'{tag}_slip_p90'] = ss['p90']
         rows.append(row)
 
-    hdr = f"{'clip':52s} | {'jrmse':>13s} | {'rerr':>13s} | {'slip_mean':>13s} | status"
-    print(hdr + f"{'':>8s}")
-    print(f"{'':52s} | {'06':>6s} {'10':>6s} | {'06':>6s} {'10':>6s} | {'06':>6s} {'10':>6s} | 06 / 10")
-    agg = {k: [] for k in ('jrmse', 'rerr', 'slip', 'slip_p90')}
+    short = {t: t.replace('mu', '').replace('0', '06').replace('1', '10').replace('2', '20') for t in tags}
+    print(f"{'clip':52s} | {'jrmse':>{7*len(tags)}s} | {'rerr':>{7*len(tags)}s} | {'slip':>{7*len(tags)}s} | status")
+    print(f"{'':52s} | " + ' '.join(f'{short[t]:>6s}' for t in tags) + ' | '
+          + ' '.join(f'{short[t]:>6s}' for t in tags) + ' | '
+          + ' '.join(f'{short[t]:>6s}' for t in tags) + ' | ' + '/'.join(short[t] for t in tags))
+    agg = {k: [] for k in ('jrmse', 'rerr', 'slip')}
     for row in rows:
-        def g(k):
-            a, b = row.get(f'mu06_{k}'), row.get(f'mu10_{k}')
-            return a, b
-        j6, j10 = g('jrmse'); r6, r10 = g('rerr'); s6, s10 = g('slip')
-        for k, v in (('jrmse', (j6, j10)), ('rerr', (r6, r10)), ('slip', (s6, s10))):
+        vals = {k: [row.get(f'{t}_{k}') for t in tags] for k in ('jrmse', 'rerr', 'slip')}
+        for k, v in vals.items():
             for i, x in enumerate(v):
                 if x is not None and not (isinstance(x, float) and np.isnan(x)):
                     agg[k].append((i, x))
+        status = '/'.join(str(row.get(f'{t}_status', ''))[:14] for t in tags)
         print(f"{row['clip'][:52]:52s} | "
-              f"{_f(j6)} {_f(j10)} | {_f(r6)} {_f(r10)} | {_f(s6)} {_f(s10)} | "
-              f"{str(row.get('mu06_status',''))[:16]} / {str(row.get('mu10_status',''))[:16]}")
-    print('\n=== 均值(mu06 / mu10)===')
+              + ' '.join(_f(x) for x in vals['jrmse']) + ' | '
+              + ' '.join(_f(x) for x in vals['rerr']) + ' | '
+              + ' '.join(_f(x) for x in vals['slip']) + f' | {status}')
+    print('\n=== 均值(' + ' / '.join(tags) + ')===')
     for k in agg:
-        a = np.mean([x for i, x in agg[k] if i == 0]) if any(i == 0 for i, _ in agg[k]) else float('nan')
-        b = np.mean([x for i, x in agg[k] if i == 1]) if any(i == 1 for i, _ in agg[k]) else float('nan')
-        print(f'{k:10s}: {a:.4f} / {b:.4f}')
+        means = [np.mean([x for i, x in agg[k] if i == j]) if any(i == j for i, _ in agg[k]) else float('nan')
+                 for j in range(len(tags))]
+        print(f"{k:10s}: " + ' / '.join(f'{m:.4f}' for m in means))
     json.dump(rows, open(Path(__file__).parent / 'ab_compare.json', 'w'), indent=1, default=str)
 
 
