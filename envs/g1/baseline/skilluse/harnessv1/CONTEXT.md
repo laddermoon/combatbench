@@ -109,6 +109,7 @@ TRAINING_PLAN_LEAGUE_V1.md    League训练方案(数学级;第一轮正式训练
 IMPL_LEAGUE_V1.md             League 方案实现说明(改哪里/怎么验收,给实施Agent)
 LEAGUE_V1_REVIEW.md           给 Reviewer 的现实实施状态说明(先读)
 LEAGUE_V1_RESULTS.md          第一轮正式训练结果/评估/视频索引
+LEAGUE_V1_BASELINE.md         V1.0 supermimic 基线锁定说明
 LEAGUE_V1_OPEN_ISSUES.md      League 实施遗留问题/待人工确认项
 bootstrip.md                  用户新训练思想原始稿(league方案的来源)
 graph_harness.py              核心引擎,重点看 macro_step/_jump_anchor/reset 机制
