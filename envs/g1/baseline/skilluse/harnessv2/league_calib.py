@@ -22,20 +22,24 @@ from tensordict import TensorDict
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
-from league_envs import load_version_actor  # noqa: E402
+from league_envs import load_version_actor, harness_seat_bias  # noqa: E402
 from rslrl_adapter import AMASS_RF  # noqa: E402
+from specialist_common import build_masks  # noqa: E402
 
 ELITE_SM1 = HERE / 'runs' / 'elite_sm1' / 'spec'
 
 
 @torch.no_grad()
-def act_sample(actor, obs):
+def act_sample(actor, obs, bias):
+    # V2: 动态掩码必注——锁定期 singleton cont,自由期 role \ interior
+    actor.distribution.set_batch_bias(bias)
     td = TensorDict({'policy': obs}, batch_size=[obs.shape[0]])
     return actor(td, stochastic_output=True).squeeze(-1).long()
 
 
 @torch.no_grad()
-def eval_one_seat(h, atk, defender, seat: int, nenv: int, macros: int, device: str):
+def eval_one_seat(h, atk, defender, seat: int, nenv: int, macros: int, device: str,
+                  atk_role=None, def_role=None):
     """评估一个攻击席位;返回完整回合列表与按 env×300macro 归一的均值。"""
     def obs_cat(rb):
         base = h._last_obs['actor_a'] if rb == 0 else h._last_obs['actor_b']
@@ -53,8 +57,10 @@ def eval_one_seat(h, atk, defender, seat: int, nenv: int, macros: int, device: s
     incomplete = 0
 
     for _ in range(macros):
-        act_a = act_sample(atk, obs_cat(0))
-        act_b = act_sample(defender, obs_cat(1))
+        bias_a = harness_seat_bias(h, 0, atk_role, nenv, device)
+        bias_b = harness_seat_bias(h, 1, def_role, nenv, device)
+        act_a = act_sample(atk, obs_cat(0), bias_a)
+        act_b = act_sample(defender, obs_cat(1), bias_b)
         _, _, done, ex = h.macro_step(act_a, act_b)
         dealt_cur += ex['dmg_dealt']
         taken_cur += ex['dmg_taken']
@@ -141,6 +147,8 @@ def main():
     else:
         seats = [int(x) for x in args.seats.split(',')]
 
+    seat_masks, n_attack = build_masks()
+    def_role = seat_masks[n_attack]
     per_seat = {}
     all_eps = []
     dist_weighted_sum = 0.0
@@ -151,7 +159,8 @@ def main():
         if not path.exists():
             raise FileNotFoundError(f'缺少攻击专员: {path}')
         atk, _ = load_version_actor(path, num_obs, h.n_anchors, args.device)
-        res = eval_one_seat(h, atk, defender, seat, args.nenv, args.macros, args.device)
+        res = eval_one_seat(h, atk, defender, seat, args.nenv, args.macros, args.device,
+                            atk_role=seat_masks[seat], def_role=def_role)
         eps = res.pop('episodes')
         margins_att = [2.0 * e['dealt'] - e['taken'] for e in eps]
         margins_def = [-e['taken'] for e in eps]

@@ -21,6 +21,31 @@ from rslrl_adapter import MacroCombatVecEnv
 from specialist_common import role_of
 
 
+def harness_seat_bias(h, rb: int, role_legal, nenv: int, device: str) -> torch.Tensor:
+    """直接驱动 GraphHarness 的评估回路用的动态掩码(M5)。
+
+    与 LeagueCombatVecEnv.get_action_mask_bias 同一语义,但不依赖 vecenv:
+    free → role \ 全部 interior;locked → 单行 singleton cont(cur)。
+    role_legal 为该席位角色锚点集合(list/set of int)。
+    """
+    from dyn_masked_categorical import NEG_INF
+    locked, cont = h.lock_state(rb)
+    interior = h.atom_tab.a_is_interior
+    legal_free = torch.as_tensor(
+        [a for a in sorted(role_legal) if not bool(interior[a])],
+        dtype=torch.long, device=device)
+    bias = torch.full((nenv, h.n_anchors), float(NEG_INF), device=device)
+    free_rows = (~locked).nonzero(as_tuple=False).squeeze(-1)
+    if len(free_rows):
+        bias[free_rows.unsqueeze(-1), legal_free.unsqueeze(0)] = 0.0
+    if bool(locked.any()):
+        ids = locked.nonzero(as_tuple=False).squeeze(-1)
+        if bool((cont[ids] < 0).any()):
+            raise RuntimeError('locked 但 cont=-1——不变量应已在 harness 层拦截')
+        bias[ids, cont[ids]] = 0.0
+    return bias
+
+
 def build_masked_actor(num_obs: int, n_choices: int, legal_indices, device,
                        state_dict: dict | None = None):
     """按 harness 约定构造动态掩码 actor。

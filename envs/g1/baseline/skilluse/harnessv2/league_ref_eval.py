@@ -23,21 +23,23 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
 from league_calib import eval_one_seat  # noqa: E402
-from league_envs import load_version_actor  # noqa: E402
+from league_envs import load_version_actor, harness_seat_bias  # noqa: E402
+from specialist_common import build_masks  # noqa: E402
 from rslrl_adapter import AMASS_RF  # noqa: E402
 
 ELITE_SM1 = HERE / 'runs' / 'elite_sm1' / 'spec'
 
 
 @torch.no_grad()
-def act_sample(actor, obs):
+def act_sample(actor, obs, bias):
+    actor.distribution.set_batch_bias(bias)
     td = TensorDict({'policy': obs}, batch_size=[obs.shape[0]])
     return actor(td, stochastic_output=True).squeeze(-1).long()
 
 
 @torch.no_grad()
 def eval_defender_vs_elite_attackers(h, defender, attackers, nenv: int, macros: int, device: str,
-                                     rng: np.random.Generator):
+                                     rng: np.random.Generator, def_role=None, atk_roles=None):
     """seat13 版本(robot_a) vs elite_sm1 攻击专员池(robot_b,均匀分派)。"""
     def obs_cat(rb):
         base = h._last_obs['actor_a'] if rb == 0 else h._last_obs['actor_b']
@@ -55,12 +57,14 @@ def eval_defender_vs_elite_attackers(h, defender, attackers, nenv: int, macros: 
     episodes = []
     for _ in range(macros):
         obs_a = obs_cat(0)
-        act_a = act_sample(defender, obs_a)
+        bias_a = harness_seat_bias(h, 0, def_role, nenv, device)
+        act_a = act_sample(defender, obs_a, bias_a)
         obs_b = obs_cat(1)
         act_b = torch.zeros(nenv, dtype=torch.long, device=device)
         for idx in torch.unique(assign).cpu().tolist():
             sel = (assign == idx).nonzero(as_tuple=False).squeeze(-1)
-            act_b[sel] = act_sample(attackers[idx], obs_b[sel])
+            bias_b = harness_seat_bias(h, 1, atk_roles[idx], nenv, device)
+            act_b[sel] = act_sample(attackers[idx], obs_b[sel], bias_b[sel])
         _, _, done, ex = h.macro_step(act_a, act_b)
         dealt_cur += ex['dmg_dealt']
         taken_cur += ex['dmg_taken']
@@ -189,6 +193,8 @@ def main():
         actor, _ = load_version_actor(elite_root / f'agent{seat}' / 'final_policy.pt',
                                       num_obs, h.n_anchors, args.device)
         elite_attackers.append(actor)
+    seat_masks, n_attack = build_masks()
+    def_role = seat_masks[n_attack]
 
     rng = np.random.default_rng(args.seed)
     rows = []
@@ -200,12 +206,15 @@ def main():
                 raise FileNotFoundError(f'缺少 league 版本: {path}')
             actor, _ = load_version_actor(path, num_obs, h.n_anchors, args.device)
             if seat <= 12:
-                res = eval_one_seat(h, actor, elite_defender, seat, args.nenv, args.macros, args.device)
+                res = eval_one_seat(h, actor, elite_defender, seat, args.nenv, args.macros, args.device,
+                                    atk_role=seat_masks[seat], def_role=def_role)
                 res.pop('episodes', None)
                 role = 'attacker'
             else:
                 res = eval_defender_vs_elite_attackers(h, actor, elite_attackers,
-                                                       args.nenv, args.macros, args.device, rng)
+                                                       args.nenv, args.macros, args.device, rng,
+                                                       def_role=def_role,
+                                                       atk_roles=[seat_masks[s] for s in range(len(elite_attackers))])
                 role = 'defender'
             row = {'role': role, 'seat': seat, 'gen': gen, **res}
             rows.append(row)
