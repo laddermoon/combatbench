@@ -227,7 +227,11 @@ class MacroCombatVecEnv:
         # V1.2 续播偏置(学习者,robot_a): runner 内部采样/记账不变,
         # 这里对同一 obs 重算 π 应用混合覆盖——覆盖是环境动力学,见 cont_bias.py。
         if cont_bias.enabled() and self.learner_actor is not None:
-            probs = cont_bias.actor_probs(self.learner_actor, self._obs_cache)
+            # runner.act() 刚用本步 obs 完成随机前向并更新了分布状态——直接读取,
+            # 与 runner 采样严格同源,零额外 forward。形状校验防时序错位。
+            probs = cont_bias.dist_probs(self.learner_actor)
+            if probs.shape[0] != act_a.shape[0]:
+                raise RuntimeError(f'learner 分布状态 batch={probs.shape[0]} 与 nenv={act_a.shape[0]} 错位')
             act_a = cont_bias.apply_mixture(act_a, probs, cont_bias.candidates(self.h, 0))
         act_b = self._opponent_anchors()
         _obs, _rew_env, done, extras = self.h.macro_step(act_a, act_b)

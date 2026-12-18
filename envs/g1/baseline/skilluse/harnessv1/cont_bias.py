@@ -74,13 +74,28 @@ def apply_mixture(actions: torch.Tensor, probs: torch.Tensor,
 
 
 @torch.no_grad()
-def actor_probs(actor, obs_rows: torch.Tensor) -> torch.Tensor:
-    """手工前向重建掩码后概率 [B,N]。stochastic_output=False 返回裸 mlp logits,
-    掩码偏置在 distribution.mask_bias(无掩码分布则无此属性)。"""
+def actor_logits(actor, obs_rows: torch.Tensor) -> torch.Tensor:
+    """复制 forward 前半段重建掩码后 logits [B,N](不消耗采样 RNG,测量/诊断用)。
+
+    注意: 不能用 actor(td, stochastic_output=False)——那返回的是 deterministic_output
+    (argmax 索引 [B,1]),不是裸 logits!这里手动复现 get_latent→mlp→mask_bias。
+    """
     td = TensorDict({'policy': obs_rows}, batch_size=[obs_rows.shape[0]])
-    mlp_out = actor(td, stochastic_output=False)
+    latent = actor.get_latent(td)
+    mlp_out = actor.mlp(latent)
     bias = getattr(actor.distribution, 'mask_bias', None)
-    logits = mlp_out if bias is None else mlp_out + bias
+    return mlp_out + bias if bias is not None else mlp_out
+
+
+def dist_probs(actor) -> torch.Tensor:
+    """读取最近一次随机前向更新的分布状态(掩码后 logits)→softmax [B,N]。
+
+    CategoricalDistribution.update 把(掩码后)logits 存进 params——与当次采样
+    严格同源,零近似零额外 forward。调用方须保证时序:前向之后、下一次前向之前。
+    """
+    logits = actor.distribution.params[0]
+    if logits is None:
+        raise RuntimeError('分布状态为空——需先做一次 stochastic 前向')
     return torch.softmax(logits, dim=-1)
 
 
@@ -90,12 +105,12 @@ def biased_forward(actor, obs_rows: torch.Tensor, cand_rows: torch.Tensor) -> to
 
     q=0 时回退标准随机前向(保证与 V1.1 逐位一致,包括 RNG 消耗)。
     """
+    td = TensorDict({'policy': obs_rows}, batch_size=[obs_rows.shape[0]])
+    a = actor(td, stochastic_output=True).squeeze(-1).long()
     if not enabled():
-        td = TensorDict({'policy': obs_rows}, batch_size=[obs_rows.shape[0]])
-        return actor(td, stochastic_output=True).squeeze(-1).long()
-    probs = actor_probs(actor, obs_rows)
-    a = torch.multinomial(probs, 1).squeeze(1)
-    return apply_mixture(a, probs, cand_rows)
+        return a
+    # 该前向已更新分布状态:采样与概率严格同源,无额外 forward。
+    return apply_mixture(a, dist_probs(actor), cand_rows)
 
 
 def biased_act(actor, obs_rows: torch.Tensor, h, rb: int, env_ids=None) -> torch.Tensor:
