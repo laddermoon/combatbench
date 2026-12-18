@@ -66,9 +66,15 @@
 - 已修:这些步的伤害/reward 不再计入本 macro,避免跨回合泄漏。
 - 未改:物理上剩余控制步仍会走(auto-reset 后的新状态),这是 harness 现有结构;真正的新回合语义从下一 macro 开始。
 
-### C3. padding 尾部 a_lut miss → clamp 误读为 anchor0(已确诊,低危,待修)
+### C3. padding 尾部 a_lut miss → clamp 误读为 anchor0(**已修复**)
 
 **确诊是 bug(2026-03 实测验证),但实测行为影响≈0,定为 hygiene 修复。**
+**已修复**:按既定方案落地——off-anchor 强制 cont=-1(任何选择都是跳转),
+cat_onehot 在 off-anchor 处改用 motion 级类别(新增 motion_cat/a_last_of_motion
+派生表),不 clamp 指针(padding 合法)。viz/track_render_clips.py 同类
+误读一并修复(原会把非 clip0 尾部错跳进 clip0 锚点)。
+验证:padding 中 current_anchors=-1、全 probe 判跳转、cat_onehot 报
+clip 自身类别、在锚点续播路径回归正常、3 macro smoke 通过。
 
 机制链(全部代码级确认):
 

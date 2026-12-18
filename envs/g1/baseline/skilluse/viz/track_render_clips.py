@@ -167,8 +167,12 @@ def main():
             term_at = None
             for mi in range(n_macro):
                 cur = h.current_anchors(0)
-                cont = h.a_cont_of[cur].clamp(min=0)
-                aa = torch.where(h.a_cont_of[cur] >= 0, cont, cur)
+                cont = torch.where(cur >= 0, h.a_cont_of[cur.clamp(min=0)],
+                                   torch.full_like(cur, -1))
+                # 无续播(末锚点/padding 尾):回本 clip 末锚点,保持渲染同 clip 尾部;
+                # 修复前 off-anchor 被 clamp 成 anchor0,非 clip0 会错跳进 clip0(C3)
+                aa = torch.where(cont >= 0, cont,
+                                 h.a_last_of_motion[h.motion_id[:, 0]])
                 try:
                     h.macro_step(aa, idle_arr)
                 except RuntimeError as e:

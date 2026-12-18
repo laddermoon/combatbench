@@ -279,6 +279,18 @@ class GraphHarness:
             alut = torch.full((n_motions, maxlen), -1, dtype=torch.long, device=device)
             alut[self.a_motion, self.a_frame] = torch.arange(self.n_anchors, device=device)
             self.a_lut = alut
+            # motion 级派生表(padding 区等 off-anchor 位置的诚实回退):
+            # motion_cat = 该 clip 类别(clip 内锚点 cat 一致,已验证无混合);
+            # a_last_of_motion = 该 clip 末锚点(尾部"保持在 clip 内"语义用)
+            motion_cat = torch.zeros(n_motions, dtype=torch.long, device=device)
+            a_last = torch.zeros(n_motions, dtype=torch.long, device=device)
+            for m in range(n_motions):
+                sel = (self.a_motion == m).nonzero(as_tuple=False).squeeze(-1)
+                motion_cat[m] = self.a_cat[sel[0]]
+                a_last[m] = sel[self.a_frame[sel].argmax()]
+                assert self.a_cont_of[a_last[m]].item() < 0, '末锚点应有 cont=-1'
+            self.motion_cat = motion_cat
+            self.a_last_of_motion = a_last
             idles = [k for k, c in enumerate(self.a_cats) if c == 'idle']
             if idles:
                 self.a_idle = idles[0]
@@ -438,7 +450,12 @@ class GraphHarness:
         self.frame_id[env_ids, rb] = f
 
     def current_anchors(self, rb):
-        return self.a_lut[self.motion_id[:, rb], self.frame_id[:, rb]].clamp(min=0)
+        """位置对应的锚点索引;非锚点位置(末锚点后的 padding 区)返回 -1。
+
+        -1 是诚实语义:padding 无锚点,调用方必须显式处理 off-anchor 分支;
+        历史版本在此 clamp(min=0) 静默读 anchor0,造成续播误判/类别误报(C3)。
+        """
+        return self.a_lut[self.motion_id[:, rb], self.frame_id[:, rb]]
 
     def reset_envs_macro(self, env_ids):
         if len(env_ids) == 0:
@@ -466,7 +483,9 @@ class GraphHarness:
 
     def cat_onehot_macro(self, rb):
         cur = self.current_anchors(rb)
-        return torch.nn.functional.one_hot(self.a_cat[cur], self.n_cats).float()
+        cat = torch.where(cur >= 0, self.a_cat[cur.clamp(min=0)],
+                          self.motion_cat[self.motion_id[:, rb]])
+        return torch.nn.functional.one_hot(cat, self.n_cats).float()
 
     def macro_step(self, anchors_a, anchors_b):
         """执行一个 macro 决策(macro_len 个控制步)。
@@ -480,8 +499,11 @@ class GraphHarness:
         # 1) macro 边界决策
         for rb, anchors in ((0, anchors_a), (1, anchors_b)):
             cur = self.current_anchors(rb)
-            cont = self.a_cont_of[cur]
-            is_cont = (cont >= 0) & (anchors == cont.clamp(min=0))
+            # off-anchor(padding 尾):强制 cont=-1,任何选择都是跳转——
+            # 无续播可误判(C3);clamp 仅为安全索引,结果立即被 where 覆盖
+            cont = torch.where(cur >= 0, self.a_cont_of[cur.clamp(min=0)],
+                               torch.full_like(cur, -1))
+            is_cont = (cont >= 0) & (anchors == cont)
             jump_ids = allids[~is_cont]
             if len(jump_ids):
                 self._jump_anchor(jump_ids, rb, anchors[~is_cont])
