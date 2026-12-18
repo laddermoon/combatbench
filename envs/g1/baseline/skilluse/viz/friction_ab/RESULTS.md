@@ -1,0 +1,46 @@
+# FRICTION_AB 结果 —— supermimic × μ=0.6 vs μ=1.0(CH-001 采纳验证)
+
+> 日期: 2026-12-18。方法: `track_render_clips.py` 同款管线,`G1_FOOT_MU=0.6/1.0`
+> 各跑一遍 supermimic × 全部 29 个 ELITE clip,录 rec_npz 后离线算指标
+> (`compare_ab.py`)。参考滑板测量见 `reference_skate.json`(`measure_reference_skate.py`)。
+
+## 结论: μ=1.0 显著减滑、零代价,采纳
+
+| 指标 | μ=0.6 | μ=1.0 | 变化 |
+|---|---|---|---|
+| 支撑帧脚底滑移速度(均值) | **0.123 m/s** | **0.084 m/s** | **-31%** |
+| 关节跟踪 RMSE | 0.119 rad | 0.117 rad | 持平(-1.4%) |
+| 骨盆位置跟踪误差 | 0.111 m | 0.110 m | 持平 |
+| 摔倒(terminated) | 0/29 | 0/29 | 无回归 |
+
+- 滑移改善是**系统性**的:29 个 clip 中 26 个改善,且改善幅度与 clip 动态强度正相关
+  (roundhouse_left 0.174→0.063、getup_prone 0.563→0.227、quick_retreat 0.215→0.103);
+  逐 clip 跟踪误差 ±0.01–0.02 的波动是轨迹发散噪声,均值持平才是真信号。
+- **参考自身滑板(L2)**: 参考数据支撑帧滑移均值 0.220 m/s(p90 0.40,动态 clip 峰值 2.2)。
+  即"虚滑"的大头是 tracker 在忠实模仿 AMaaSS retarget 残留的 foot skate,
+  物理摩擦只治物理那一半。μ=1.0 后实测滑移(0.084)已**低于参考滑板(0.22)**——
+  tracker 本来就无法完全复现参考的滑,物理再把实际滑移进一步压低。
+
+## 解读
+
+1. 机制成立:priority 覆盖规则下脚 geom 摩擦 1.0 直接生效(MuJoCo 3.11 实测确认);
+2. tracker 无代价:supermimic 训练摩擦域随机化 U(0.3,1.2),1.0 在分布内,
+   跟踪精度、摔倒率均不变;
+3. 视觉残留预期:参考动作本身滑 0.22 m/s,加摩擦后实际滑移 0.084——
+   "虚滑"观感应明显改善但不会完全消失,残留主要来自模仿,不是物理。
+
+## 数据位置
+
+- `mu06/rec_npz/*.npz`, `mu10/rec_npz/*.npz`: 跟踪录制(关节序列+root 状态,50fps)
+- `mu06/report.json`, `mu10/report.json`: 逐 clip ok/terminated 状态
+- `mu06/*.mp4`, `mu10/*.mp4`: 跟踪视频(可肉眼复核滑移观感)
+- `ab_compare.json`: 逐 clip 全部指标;`reference_skate.json`: 参考滑板逐 clip 统计
+
+## 复现
+
+```bash
+cd viz/
+G1_FOOT_MU=0.6 MUJOCO_GL=osmesa $PY track_render_clips.py --tracker supermimic --out-dir friction_ab/mu06
+G1_FOOT_MU=1.0 MUJOCO_GL=osmesa $PY track_render_clips.py --tracker supermimic --out-dir friction_ab/mu10
+$PY friction_ab/compare_ab.py && $PY friction_ab/measure_reference_skate.py
+```
