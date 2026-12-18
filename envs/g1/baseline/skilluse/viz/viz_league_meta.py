@@ -152,8 +152,15 @@ def main():
               f'taken {taken:.3f} dist {dist_sum / args.steps:.2f}m', flush=True)
 
     summary_path = out_dir / 'meta_video_summary.json'
+    merged = {}
+    if summary_path.exists():
+        try:
+            merged = json.load(open(summary_path))
+        except json.JSONDecodeError:
+            merged = {}
+    merged.update(summaries)
     with open(summary_path, 'w') as f:
-        json.dump(summaries, f, indent=1, sort_keys=True)
+        json.dump(merged, f, indent=1, sort_keys=True)
     h.env.close()
     print(f'[viz] summary: {summary_path}', flush=True)
 
