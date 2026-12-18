@@ -17,6 +17,7 @@ RUN_ROOT=$2
 shift 2
 GPUS_CSV="0,2,3,4,5,6,7"
 SMOKE=0
+EVAL_AFTER=${EVAL_AFTER:-0}
 DEF_DIST_REF="1.1994"
 DEF_ESCAPE_WARMUP="4"
 SEED="0"
@@ -43,6 +44,8 @@ while [ $# -gt 0 ]; do
       ATTACK_W_DEALT=${2:?--attack-w-dealt needs value}; shift 2 ;;
     --attack-w-taken)
       ATTACK_W_TAKEN=${2:?--attack-w-taken needs value}; shift 2 ;;
+    --eval-after)
+      EVAL_AFTER=1; shift ;;
     --meta-w-dealt)
       META_W_DEALT=${2:?--meta-w-dealt needs value}; shift 2 ;;
     --meta-w-taken)
@@ -258,3 +261,11 @@ fi
 echo "== 完成 =="
 echo "最终策略: $RUN_ROOT/meta/final_policy.pt"
 echo "评估示例: $PY meta_spec_eval.py --league-root $RUN_ROOT --meta-path $RUN_ROOT/meta/final_policy.pt --out-prefix $RUN_ROOT/meta_eval"
+
+if [ "$EVAL_AFTER" -eq 1 ] && [ "$SMOKE" -eq 0 ]; then
+  echo "== [eval-after] 自动启动评估链: eval_league.sh $RUN_ROOT --gpus $GPUS_CSV =="
+  mkdir -p "$RUN_ROOT/eval/logs"
+  nohup bash "$(dirname "$0")/eval_league.sh" "$RUN_ROOT" --gpus "$GPUS_CSV" \
+    > "$RUN_ROOT/eval/orchestrator.log" 2>&1 &
+  echo "[eval-after] orchestrator pid $! (日志: $RUN_ROOT/eval/chain.log)"
+fi
