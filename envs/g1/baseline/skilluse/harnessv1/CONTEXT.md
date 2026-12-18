@@ -72,7 +72,7 @@ skilluse/
 旧流程(保留,默认参数行为不变):
 bash harnessv1/train_elite.sh <tracker> <run_root> [updates] [--smoke]
 
-League V1(已实现,smoke 已跑通):
+League V1(已实现,第一轮正式训练已完成):
 bash harnessv1/train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke]
   [1] ELITE库构建(幂等) → [2] 14专员代际 barrier(16Gen×50u,同卡错峰)
   → [3] 监控/ABORT → [4] meta(冻结G16专员14选1,224版本PFSP)
@@ -80,9 +80,10 @@ bash harnessv1/train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--sm
 
 League 已实现要点:terminal/timeout 区分+随机截断 bootstrap、非对称奖励、
 版本池/段胜平负 Ledger/PFSP、代边界热切换、断点续跑、每代 stats、
-elite_sm1 标定/固定参照评估/meta 分层评估。smoke 验证:
-14专员3代+meta4u端到端通过;`--resume-gen` 单席位续跑通过。
-正式16代全量训练未启动。遗留问题统一见 `LEAGUE_V1_OPEN_ISSUES.md`。
+elite_sm1 标定/固定参照评估/meta 分层评估。第一轮正式 run `runs/league_v1_sm_formal`:
+14专员×16代+meta1000u已完成;meta League分层评估 2458/105/125(W/L/D),
+对elite_sm1外部参照均为正净伤;结果见 `LEAGUE_V1_RESULTS.md`。
+遗留问题统一见 `LEAGUE_V1_OPEN_ISSUES.md`。
 
 ## 6. 已踩的坑(Review 时不用怀疑这些)
 
@@ -104,9 +105,10 @@ elite_sm1 标定/固定参照评估/meta 分层评估。smoke 验证:
 ```
 HARNESS.md                    系统设计与语义全貌(先读这个)
 CONTEXT.md                    本文档
-TRAINING_PLAN_LEAGUE_V1.md    League训练方案(数学级;已实现,正式跑未启动)
+TRAINING_PLAN_LEAGUE_V1.md    League训练方案(数学级;第一轮正式训练已完成)
 IMPL_LEAGUE_V1.md             League 方案实现说明(改哪里/怎么验收,给实施Agent)
 LEAGUE_V1_REVIEW.md           给 Reviewer 的现实实施状态说明(先读)
+LEAGUE_V1_RESULTS.md          第一轮正式训练结果/评估/视频索引
 LEAGUE_V1_OPEN_ISSUES.md      League 实施遗留问题/待人工确认项
 bootstrip.md                  用户新训练思想原始稿(league方案的来源)
 graph_harness.py              核心引擎,重点看 macro_step/_jump_anchor/reset 机制
@@ -123,5 +125,5 @@ data/atom_skill/SKILL_LIB_ELITE.md  动作库台账
 
 ELITE 库 + tracker 适配器体系 + 训练管线**全部就位且可跑**;
 第一轮全量训练(elite_sm1, supermimic, 14专员)已完成产出;
-League 方案已实现并 smoke 跑通,正式全量训练未启动;对外 Review 的对象 = 这套 baseline 的
-方法合理性与实现正确性。
+League 第一轮正式训练已完成并产出积极但有限的结果;对外 Review 的对象 = 这套 baseline 的
+方法合理性、实现正确性,以及 seat6/12 强分化/meta 集中路由是否可接受。

@@ -29,26 +29,28 @@
 
 ## B. 尚未完成或只做了冒烟级验证
 
-### B1. 正式全量训练(M7)未启动
+### B1. 第一轮正式训练已完成,但还需要多 seed/复核
 
 已完成:
-- `train_league.sh supermimic runs/league_smoke_test2 --gpus 0,2,3,4,5,6,7 --smoke` 端到端跑通:14 专员 ×3 代 → meta 4u → `final_policy.pt`。
-- `--resume-gen 1` 单席位续跑在复制 sync 上跑通 Gen2/Gen3。
-- meta 段统计边界修正后用 `/tmp/league_meta_patch_check` 验证:每窗口 8 个 env 段、mean_len=16,符合 2 updates × 8 steps。
+- smoke:14 专员 ×3 代 → meta 4u。
+- 正式 run `runs/league_v1_sm_formal`:14 专员 ×16 代 ×50u + meta 1000u 全部完成,无 ABORT/OOM/RuntimeError。
+- 正式 wall-clock:专员约 52min,meta 约 34min,总链路约 86min。
+- 防守逃跑未触发;warmup 后 d_mean 稳定在约 1.32–1.41m。
+- 结果汇总见 `LEAGUE_V1_RESULTS.md`。
 
-未完成:
-- 16 代 ×50u 专员 + 1000u meta 的正式训练。
-- 因此没有正式 wall-clock、正式显存占用、H(q)/逃跑预案/_PFSP 退化_ 的真实训练曲线。
+仍需复核:
+- 目前只有单 run/单 seed;PFSP、meta 路由和 seat6/12 强分化是否可复现未知。
+- 固定参照显示并非所有专员都变强,不能宣称 League 全面优于 elite_sm1。
 
 ### B2. ABORT 全局 kill 未做破坏性实测
 
 - `train_league.sh` 已实现:任一 PID 消失且无 final_policy → touch `sync/ABORT` → 按 `pids.txt` kill 其他席位 → 打印 tail → exit 1。
 - 但本次没有为了验证而手动杀死一个正式席位进程;该路径只经过代码审查,未做端到端破坏性验收。
 
-### B3. 224 版本池显存只按参数量推算,未做真实满载测量
+### B3. 224 版本池已实测可跑,但缺精确显存峰值
 
-- smoke 用 final_gen=3,只装载 42 个对手版本;正式 meta 是 224 个。
-- 按 actor 约 0.59M 参数估算约 0.6GB/进程,理论上可接受;但正式 224 池的 fragmentation/activation/obs batch 峰值尚未实测。
+- 第一轮正式 meta 已真实装载 224 个版本并跑完 1000u,说明在 4090 上容量/速度可行。
+- 但没有专门记录峰值显存;若未来改 batch、并行度或 tracker,仍需要 profiling。
 
 ## C. 已知但刻意保留的旧语义
 
