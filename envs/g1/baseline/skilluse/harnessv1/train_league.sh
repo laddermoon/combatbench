@@ -3,13 +3,13 @@
 #
 # 用法:
 #   bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke]
-#   可选: [--def-dist-ref X] [--def-escape-warmup N] [--theta X]
+#   可选: [--seed N] [--def-dist-ref X] [--def-escape-warmup N] [--theta X]
 #
 # --smoke: 专员 G=3/ΔU=2/num_envs=64,meta 4u,用于全链路冒烟。
 
 set -u
 if [ $# -lt 2 ]; then
-  echo "usage: bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke] [--def-dist-ref X] [--def-escape-warmup N] [--theta X]" >&2
+  echo "usage: bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke] [--seed N] [--def-dist-ref X] [--def-escape-warmup N] [--theta X]" >&2
   exit 2
 fi
 TRACKER=$1
@@ -19,6 +19,7 @@ GPUS_CSV="0,2,3,4,5,6,7"
 SMOKE=0
 DEF_DIST_REF="1.1994"
 DEF_ESCAPE_WARMUP="4"
+SEED="0"
 THETA=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,6 +31,8 @@ while [ $# -gt 0 ]; do
       DEF_DIST_REF=${2:?--def-dist-ref needs value}; shift 2 ;;
     --def-escape-warmup)
       DEF_ESCAPE_WARMUP=${2:?--def-escape-warmup needs value}; shift 2 ;;
+    --seed)
+      SEED=${2:?--seed needs value}; shift 2 ;;
     --theta)
       THETA=${2:?--theta needs value}; shift 2 ;;
     *)
@@ -104,6 +107,7 @@ fi
 if [ -n "$DEF_ESCAPE_WARMUP" ]; then
   EXTRA_ARGS+=(--def-escape-warmup "$DEF_ESCAPE_WARMUP")
 fi
+EXTRA_ARGS+=(--seed "$SEED")
 if [ -n "$THETA" ]; then
   EXTRA_ARGS+=(--theta "$THETA")
 fi
@@ -184,7 +188,8 @@ done
 echo "== [4/4] Meta League 训练 =="
 META_GPU=${GPU_LIST[0]}
 META_ARGS=(--run-dir "$RUN_ROOT/meta" --sync-dir "$SYNC_DIR" --device cuda:0 \
-  --num-envs "$META_ENVS" --total-updates "$META_TOTAL" --final-gen "$GEN_COUNT")
+  --num-envs "$META_ENVS" --total-updates "$META_TOTAL" --final-gen "$GEN_COUNT" \
+  --seed "$SEED")
 if [ "$SMOKE" -eq 1 ]; then
   META_ARGS+=(--smoke)
 fi

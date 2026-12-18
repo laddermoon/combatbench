@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
@@ -123,6 +125,13 @@ def main():
     sync_dir.mkdir(parents=True, exist_ok=True)
 
     seed = args.seed + args.agent_id * 101
+    # 显式控制本进程全部主要 RNG,使 --seed 实验具有可解释的复现语义。
+    # CUDA kernel 原子序仍可能存在底层非确定性,但采样/初始化/探索噪声均由 seed 控制。
+    random.seed(seed)
+    np.random.seed(seed % (2 ** 32))
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
     # League 奖励:攻击 2:1 非对称;防守纯失分;shaping 三者一致,初始 w_dist=0.02。
     w_dealt = 0.0 if is_defender else 100.0
     w_taken = 50.0
@@ -135,7 +144,7 @@ def main():
         w_dealt=w_dealt, w_taken=w_taken, w_dist=0.02, d_free=0.7,
         trunc_min=args.trunc_min, trunc_max=args.trunc_max)
     print(f'[league-spec{args.agent_id}|{role}] env ready: legal={len(legal)} '
-          f'nenv={args.num_envs} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)
+          f'nenv={args.num_envs} seed={seed} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)
 
     from rsl_rl.runners.on_policy_runner import OnPolicyRunner
     cfg = make_cfg(legal, n_choices=env.n_choices)

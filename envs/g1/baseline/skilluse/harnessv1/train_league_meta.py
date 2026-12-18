@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import torch
 from tensordict import TensorDict
 from torch.utils.tensorboard import SummaryWriter
@@ -135,6 +137,13 @@ def main():
     run_dir = Path(args.run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
 
+    # 显式控制 meta 进程 RNG;PFSP sampler 另用 seed+4111 派生。
+    random.seed(args.seed)
+    np.random.seed(args.seed % (2 ** 32))
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
+
     env = LeagueMetaVecEnv(
         num_envs=args.num_envs, device=args.device, seed=args.seed, lib=AMASS_RF,
         masks=masks, agent_id=0, n_attack=n_attack, league_mode='meta',
@@ -151,7 +160,7 @@ def main():
     # 不在此处 hot_swap:训练循环每 decay_interval 边界统一切换;否则会在 0 macro
     # 时立刻关掉首轮空段。首个 hot_swap 发生在 runner.learn 之前,不影响PPO数据一致性。
     print(f'[league-meta] env ready: skills={len(env.skills)} opponent_versions={len(env.version_pool)} '
-          f'nenv={args.num_envs}', flush=True)
+          f'nenv={args.num_envs} seed={args.seed}', flush=True)
 
     from rsl_rl.runners.on_policy_runner import OnPolicyRunner
     runner = OnPolicyRunner(env, make_cfg(len(env.skills)), log_dir=str(run_dir), device=args.device)

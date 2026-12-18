@@ -6,8 +6,8 @@
 ## 1. 锁定对象
 
 - 基线名：`league_v1.0_supermimic`
-- 训练代码 commit：`a2426730784203985783fe0f221cdf858f8ffeac`
-- git tag：`league-v1.0`
+- git tag：`league-v1.0`（指向**含 seed 透传的代码版本**，即 V1.0 的 canonical 代码）
+- 基线产物实际训练 commit：`a2426730784203985783fe0f221cdf858f8ffeac`（当时尚无显式 seed 透传；seed 透传只新增 RNG 控制，不改变默认配置语义）
 - tracker：`supermimic`
 - run root：`runs/league_v1_sm_formal`
 - 结果报告：`LEAGUE_V1_RESULTS.md`
@@ -26,8 +26,15 @@
 ## 2. 训练口径
 
 ```bash
-bash train_league.sh supermimic runs/league_v1_sm_formal --gpus 0,2,3,4,5,6,7
+bash train_league.sh supermimic runs/league_v1_sm_formal --gpus 0,2,3,4,5,6,7 --seed 0
 ```
+
+seed 语义（自 seed 透传版本起）：
+
+- `--seed N` 同时透传给 14 个专员进程与 meta 进程；
+- 专员进程实际 seed = `N + agent_id * 101`；meta 进程 seed = `N`；
+- 显式控制 `random` / `numpy` / `torch`（含 CUDA）RNG；env 内部 seed 与 PFSP sampler 派生 seed 随之一致变化；
+- CUDA kernel 原子序仍可能有底层非确定性，因此同 seed 不保证 bitwise 一致，但不同 seed 是真正意义上的独立随机实验。
 
 关键配置：
 
@@ -79,17 +86,15 @@ H_q           = 4.423
 
 ### 稳定性复跑
 
-目的：同代码、同 tracker、不同 run seed/进程随机性，验证结果是否稳定。
-
-建议 run root：
+目的：同代码、同 tracker、不同 seed，验证结果是否稳定。
 
 ```text
-runs/league_v1_sm_repeat1
-runs/league_v1_sm_repeat2
+runs/league_v1_sm_repeat1   # --seed 1
+runs/league_v1_sm_repeat2   # --seed 2
 ...
 ```
 
-注意：当前训练 CLI 只有基础 `--seed` 默认值；如果完全同命令复跑，它验证的是“工程/采样/环境随机性 + CUDA/进程调度不确定性”的稳定性，不是独立随机种子实验。若要严格 seed replication，需要先给编排脚本加 seed 参数。
+注意：基线 `league_v1_sm_formal` 产物本身是在显式 seeding 加入**之前**训练的，其 torch/np 进程 RNG 当时未受控；配置上它等价于 seed0 口径的一次随机实现。repeatN 使用独立受控 seed，与基线对比即构成稳定性证据。
 
 ### Tracker 对照
 
