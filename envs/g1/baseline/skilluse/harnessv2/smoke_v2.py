@@ -41,6 +41,11 @@ def main():
     h = env.h
     print('[smoke] env ready', flush=True)
 
+    # ---------- L0 评审验收断言(P0-1/P0-2 回归守卫) ----------
+    print('L0: 观测契约断言', flush=True)
+    check('num_obs == 174(171+3 锁定特征)', env.num_obs == 174, f'got {env.num_obs}')
+    check('history 末维 == 103(cordev tracker 契约)', h.history.shape[-1] == 103,
+          f'got {h.history.shape[-1]}')
     # ---------- L1 机制层 ----------
     print('L1: 掩码结构与锁定转移', flush=True)
     bias, free = env.get_action_mask_bias()
@@ -75,6 +80,15 @@ def main():
     check('locked after entry jump (or at interior next boundary)',
           bool(locked[0].item()) or int(h.frame_id[0, 0]) > e,
           f'locked={bool(locked[0])} frame={int(h.frame_id[0,0])} e={e}')
+    # P0-1 验收:锁定行策略观测末 3 维为锁定特征(规格 §3 进观测的回归守卫)
+    obsL = env._obs_all()
+    lids = locked.nonzero(as_tuple=False).squeeze(-1)
+    if len(lids):
+        feat = obsL[lids[0], -3:]
+        check('locked 行观测末 3 维 = (1, remain>0, phase) 非零',
+              bool(feat[0] == 1.0) and bool(feat.abs().sum() > 0), f'feat={feat.tolist()}')
+    else:
+        check('locked 行观测末 3 维 = (1, remain>0, phase) 非零', False, 'entry 跳后无锁定行')
 
     # 连续 cont 推进:验证锁定掩码 singleton + in_atom + 不变量无违反,直到解锁
     steps = 0

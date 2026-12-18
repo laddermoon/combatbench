@@ -43,7 +43,8 @@ def eval_defender_vs_elite_attackers(h, defender, attackers, nenv: int, macros: 
     """seat13 版本(robot_a) vs elite_sm1 攻击专员池(robot_b,均匀分派)。"""
     def obs_cat(rb):
         base = h._last_obs['actor_a'] if rb == 0 else h._last_obs['actor_b']
-        return torch.cat((base, h.cat_onehot_macro(rb)), dim=-1)
+        # P0-1 连带:观测必须含锁定特征,与训练口径一致(174 维)
+        return torch.cat((base, h.cat_onehot_macro(rb), h._lock_obs_features(rb)), dim=-1)
 
     h.reset()
     h.reset_macro()
@@ -185,7 +186,7 @@ def main():
                      lib=AMASS_RF, tracker=args.tracker)
     h.reset()
     h.reset_macro()
-    num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats
+    num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats + 3  # +3 锁定特征(规格 §3)
     elite_defender, _ = load_version_actor(elite_root / 'agent13' / 'final_policy.pt',
                                            num_obs, h.n_anchors, args.device)
     elite_attackers = []

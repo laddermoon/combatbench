@@ -32,7 +32,7 @@ def main():
     nenv, macros = 16, 40
     h = GraphHarness(num_envs=nenv, device=dev, auto_reset=True, lib=AMASS_RF, tracker='supermimic')
     h.reset(); h.reset_macro()
-    num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats
+    num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats + 3  # +3 锁定特征
 
     # 合成随机权重 actor(版本文件格式: actor/legal_indices)
     rng = torch.Generator().manual_seed(0)
@@ -72,7 +72,7 @@ def main():
     lock_violations = 0
     for step in range(30):
         bias = harness_seat_bias(h, 0, masks[0], nenv, dev)
-        acts = act_sample(actors[0], torch.cat((h._last_obs['actor_a'], h.cat_onehot_macro(0)), dim=-1), bias)
+        acts = act_sample(actors[0], torch.cat((h._last_obs['actor_a'], h.cat_onehot_macro(0), h._lock_obs_features(0)), dim=-1), bias)
         locked, cont = h.lock_state(0)
         if bool(locked.any()):
             ids = locked.nonzero(as_tuple=False).squeeze(-1)
@@ -84,7 +84,7 @@ def main():
         # robot_b 按防守角色动态掩码采样(与真实评估一致),测试脚本自身不泄漏
         bias_b = harness_seat_bias(h, 1, masks[n_attack], nenv, dev)
         act_b = act_sample(actors[n_attack],
-                           torch.cat((h._last_obs['actor_b'], h.cat_onehot_macro(1)), dim=-1), bias_b)
+                           torch.cat((h._last_obs['actor_b'], h.cat_onehot_macro(1), h._lock_obs_features(1)), dim=-1), bias_b)
         h.macro_step(acts, act_b)
     check('no interior anchor picked in eval inference', interior_picked == 0, f'count={interior_picked}')
     check('locked rows output cont exactly', lock_violations == 0, f'violations={lock_violations}')

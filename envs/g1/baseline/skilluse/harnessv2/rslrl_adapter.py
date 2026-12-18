@@ -120,11 +120,13 @@ class MacroCombatVecEnv:
     # ---------- 观测 ----------
     def _obs_all(self):
         h = self.h
-        return torch.cat((h._last_obs['actor_a'], h.cat_onehot_macro(0)), dim=-1)
+        return torch.cat((h._last_obs['actor_a'], h.cat_onehot_macro(0),
+                          h._lock_obs_features(0)), dim=-1)  # V2 规格 §3:策略/critic 可见锁定
 
     def _obs_b(self):
         h = self.h
-        return torch.cat((h._last_obs['actor_b'], h.cat_onehot_macro(1)), dim=-1)
+        return torch.cat((h._last_obs['actor_b'], h.cat_onehot_macro(1),
+                          h._lock_obs_features(1)), dim=-1)
 
     def get_observations(self):
         return TensorDict({'policy': self._obs_cache}, batch_size=[self.num_envs])
@@ -269,7 +271,8 @@ class MacroCombatVecEnv:
         time_outs = (timeout_any | random_trunc) & ~terminated_any
 
         # League 段记账:本 macro 伤害先计入旧段,然后才因回合结束关段。
-        self._on_macro_damage(dmg_dealt, dmg_taken, extras=extras, distance=d)
+        # P1-1: 账本 dealt 用奖励口径 credit(防守/meta 时 credit==dealt 语义不变)
+        self._on_macro_damage(credit, dmg_taken, extras=extras, distance=d)
 
         # ---- done / reset ----
         did = final_done.nonzero(as_tuple=False).squeeze(-1)

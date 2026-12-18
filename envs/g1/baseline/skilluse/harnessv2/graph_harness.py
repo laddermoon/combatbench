@@ -41,7 +41,7 @@ TRACKED_BODIES = ('pelvis', 'left_hip_roll_link', 'left_knee_link', 'left_ankle_
 ANCHOR_IDX = 7  # torso_link
 FUTURE = 10
 HIST = 10
-OBS_DIM = 106  # 97 proprio + 6 anchor ori + 3 lock features(V2 规格 §3)
+OBS_DIM = 103  # 97 proprio + 6 anchor ori;tracker history 契约,勿加锁特征(P0 评审)
 
 def yaw_quat_torch(yaw):
     half = yaw * 0.5
@@ -439,8 +439,7 @@ class GraphHarness:
             ref = self.graph_lib.get_frame(self.motion_id[:, rb], self.frame_id[:, rb], rb)
             _, _, torso_q = self._robot_state(which)
             ori6 = anchor_ori_feature(torso_q, ref['body_quat_w'][:, ANCHOR_IDX, :])
-            lockfeat = self._lock_obs_features(rb)
-            outs.append(torch.cat((obsx, ori6, lockfeat), dim=-1))
+            outs.append(torch.cat((obsx, ori6), dim=-1))
         return torch.stack(outs, dim=1)
 
     def reset_macro(self):

@@ -43,7 +43,8 @@ def eval_one_seat(h, atk, defender, seat: int, nenv: int, macros: int, device: s
     """评估一个攻击席位;返回完整回合列表与按 env×300macro 归一的均值。"""
     def obs_cat(rb):
         base = h._last_obs['actor_a'] if rb == 0 else h._last_obs['actor_b']
-        return torch.cat((base, h.cat_onehot_macro(rb)), dim=-1)
+        # P0-1 连带:观测必须含锁定特征,与训练口径一致(174 维)
+        return torch.cat((base, h.cat_onehot_macro(rb), h._lock_obs_features(rb)), dim=-1)
 
     h.reset()
     h.reset_macro()
@@ -139,7 +140,7 @@ def main():
                      lib=AMASS_RF, tracker=args.tracker)
     h.reset()
     h.reset_macro()
-    num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats
+    num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats + 3  # +3 锁定特征(规格 §3)
     defender, _ = load_version_actor(defender_path, num_obs, h.n_anchors, args.device)
 
     if args.seats is None:

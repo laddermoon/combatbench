@@ -403,6 +403,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         for clip, cnt in sorted(st['v2_atom_fall_by_clip'].items()):
             starts = max(st['v2_atom_start_by_clip'].get(clip, 0), 1)
             cname = self.h.libdir and self._clip_name(clip)
+            if str(cname).startswith('getup'):
+                continue  # P1-2: 起身首帧即倒地姿态,站→倒边沿非 tracker 失败,排除口径污染
             fall_rate[cname] = cnt / starts
         return {
             'locked_frac': st['v2_locked_bnd_count'] / mcnt,
