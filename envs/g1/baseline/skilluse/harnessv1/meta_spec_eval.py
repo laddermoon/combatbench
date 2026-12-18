@@ -114,7 +114,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--seats', default=None, help='旧模式必填;逗号分隔对手专员席位')
     p.add_argument('--device', default='cuda:0')
-    p.add_argument('--tracker', choices=('supermimic', 'cordev', 'vendor'), default='supermimic')
+    p.add_argument('--tracker', default='auto',
+                   help='tracker 注册名;auto=从 league_root/league_config.json 检测,无 config 回退 supermimic')
     p.add_argument('--nenv', type=int, default=24)
     p.add_argument('--macros', type=int, default=300)
     p.add_argument('--out-prefix', required=True)
@@ -132,6 +133,20 @@ def main():
     league_mode = args.league_root is not None
     if not league_mode and args.seats is None:
         raise ValueError('旧模式必须提供 --seats;league 模式使用 --league-root')
+
+    # tracker 解析:显式 CLI > league_config.json 自动检测 > supermimic 回退(与 viz_league_final_matrix 同约定)
+    tracker = args.tracker
+    if tracker == 'auto':
+        cfg_path = Path(args.league_root) / 'league_config.json' if league_mode else None
+        if cfg_path is not None and cfg_path.exists():
+            tracker = json.load(open(cfg_path)).get('tracker')
+            if not tracker:
+                raise KeyError(f'{cfg_path} 缺少 tracker 字段;请修正 config 或显式传 --tracker')
+            print(f'[meta-spec-eval] tracker 自动检测: {tracker} (来自 {cfg_path.name})', flush=True)
+        else:
+            tracker = 'supermimic'
+            print('[meta-spec-eval] 无 league_config.json,tracker 回退默认 supermimic', flush=True)
+    args.tracker = tracker
 
     from graph_harness import GraphHarness
     # league/elite 策略动作空间是 467 锚点;旧 v2 spec 是 656 锚点。两种模式不能用同一个库。

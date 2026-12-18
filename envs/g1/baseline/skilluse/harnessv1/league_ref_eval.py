@@ -144,7 +144,8 @@ def main():
     p.add_argument('--calib', default=str(HERE / 'runs' / 'elite_sm1' / 'calib.json'))
     p.add_argument('--out-prefix', required=True)
     p.add_argument('--device', default='cuda:0')
-    p.add_argument('--tracker', default='supermimic')
+    p.add_argument('--tracker', default='auto',
+                   help='tracker 注册名;auto=从 sync-dir 父目录 league_config.json 检测,无 config 回退 supermimic')
     p.add_argument('--nenv', type=int, default=64)
     p.add_argument('--macros', type=int, default=300)
     p.add_argument('--gens', default=None, help='默认 1..16;逗号列表用于多卡切分')
@@ -154,6 +155,19 @@ def main():
 
     sync_dir = Path(args.sync_dir)
     elite_root = Path(args.elite_root)
+
+    # tracker 解析:显式 CLI > league_config.json 自动检测 > supermimic 回退(与 viz_league_final_matrix 同约定)
+    if args.tracker == 'auto':
+        cfg_path = sync_dir.parent / 'league_config.json'
+        if cfg_path.exists():
+            tracker = json.load(open(cfg_path)).get('tracker')
+            if not tracker:
+                raise KeyError(f'{cfg_path} 缺少 tracker 字段;请修正 config 或显式传 --tracker')
+            print(f'[league-ref-eval] tracker 自动检测: {tracker} (来自 {cfg_path.name})', flush=True)
+        else:
+            tracker = 'supermimic'
+            print('[league-ref-eval] 无 league_config.json,tracker 回退默认 supermimic', flush=True)
+        args.tracker = tracker
     gens = parse_list(args.gens) or list(range(1, 17))
     seats = parse_list(args.seats) or list(range(14))
 
