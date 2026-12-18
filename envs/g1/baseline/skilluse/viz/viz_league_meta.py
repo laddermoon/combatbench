@@ -7,7 +7,7 @@
   python viz_league_meta.py \
     --league-root /data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv1/runs/league_v1_sm_formal \
     --out-dir /data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv1/runs/league_v1_sm_formal/videos \
-    --opponents 13:16,12:16 --steps 300 --device cuda:0
+    --opponents 13:16,12:16,elite:13 --steps 300 --device cuda:0
 """
 from __future__ import annotations
 
@@ -34,14 +34,19 @@ from train_league_meta import load_league_skills  # noqa: E402
 
 
 def parse_opponents(text: str):
+    """返回 (kind,seat,gen);kind=sync 时为 seat:gen,kind=elite 时为 elite:seat。"""
     out = []
     for item in text.split(','):
-        if not item.strip():
+        item = item.strip()
+        if not item:
             continue
-        seat_s, gen_s = item.split(':', 1)
-        out.append((int(seat_s), int(gen_s)))
+        if item.startswith('elite:'):
+            out.append(('elite', int(item.split(':', 1)[1]), None))
+        else:
+            seat_s, gen_s = item.split(':', 1)
+            out.append(('sync', int(seat_s), int(gen_s)))
     if not out:
-        raise ValueError('--opponents 为空;格式 seat:gen,seat:gen')
+        raise ValueError('--opponents 为空;格式 seat:gen,seat:gen 或 elite:seat')
     return out
 
 
@@ -56,6 +61,7 @@ def main():
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--tracker', default='supermimic')
+    p.add_argument('--elite-root', default=str(HARNESS / 'runs' / 'elite_sm1' / 'spec'))
     args = p.parse_args()
 
     league_root = Path(args.league_root)
@@ -80,15 +86,22 @@ def main():
 
     import imageio.v2 as imageio
     summaries = {}
-    for seat, gen in opponents:
+    for kind, seat, gen in opponents:
         if not (0 <= seat < n_seats):
             raise ValueError(f'opponent seat 越界: {seat}')
-        opp_path = sync_dir / f'gen{gen:02d}' / f'seat{seat:02d}.pt'
+        if kind == 'elite':
+            opp_path = Path(args.elite_root) / f'agent{seat}' / 'final_policy.pt'
+            tag = f'elite_seat{seat:02d}'
+            default_role = f'elite_agent{seat}'
+        else:
+            opp_path = sync_dir / f'gen{gen:02d}' / f'seat{seat:02d}.pt'
+            tag = f'seat{seat:02d}_gen{gen:02d}'
+            default_role = f'seat{seat}'
         if not opp_path.exists():
             raise FileNotFoundError(f'缺少对手版本: {opp_path}')
         opp, blob = load_version_actor(opp_path, num_obs, h.n_anchors, dev)
-        role = blob.get('role', f'seat{seat}')
-        out = out_dir / f'meta_vs_seat{seat:02d}_gen{gen:02d}.mp4'
+        role = blob.get('role', default_role)
+        out = out_dir / f'meta_vs_{tag}.mp4'
         writer = imageio.get_writer(str(out), fps=25, codec='libx264', quality=8)
         h.reset()
         h.reset_macro()
@@ -119,7 +132,7 @@ def main():
         writer.close()
 
         total_picks = max(sum(picks.values()), 1)
-        summaries[f'seat{seat}_gen{gen}'] = {
+        summaries[tag] = {
             'video': str(out),
             'opponent_role': role,
             'macros': args.steps,
