@@ -121,6 +121,9 @@ def main():
     p.add_argument('--meta-path', default=None)
     p.add_argument('--spec-root', default=str(SPEC_ROOT))
     p.add_argument('--league-root', default=None)
+    p.add_argument('--elite-opponents', default=None,
+                   help='逗号席位(如 13,12,4,10);league 模式下对手改用 elite 冻结专员')
+    p.add_argument('--elite-root', default=str(HERE / 'runs' / 'elite_sm1' / 'spec'))
     p.add_argument('--final-gen', type=int, default=16)
     p.add_argument('--seed', type=int, default=0)
     args = p.parse_args()
@@ -151,19 +154,25 @@ def main():
         meta, _meta_blob = load_meta_actor(meta_path, num_obs, len(skills), dev)
         rng = np.random.default_rng(args.seed)
         keys = stratified_league_keys(n_seats, args.final_gen, rng)
+        if args.elite_opponents:
+            elite_seats = [int(x) for x in args.elite_opponents.split(',')]
+            opponent_list = [(f'elite_seat{seat}',
+                              Path(args.elite_root) / f'agent{seat}' / 'final_policy.pt')
+                             for seat in elite_seats]
+        else:
+            opponent_list = [(f'seat{seat}_gen{gen}', sync_dir / f'gen{gen:02d}' / f'seat{seat:02d}.pt')
+                             for seat, gen in keys]
         aggregate = {'wins': 0, 'losses': 0, 'draws': 0, 'dealt_sum_weighted': 0.0, 'taken_sum_weighted': 0.0}
         min_net = float('inf')
         min_key = None
-        for seat, gen in keys:
-            opp_path = sync_dir / f'gen{gen:02d}' / f'seat{seat:02d}.pt'
+        for key, opp_path in opponent_list:
             if not opp_path.exists():
-                raise FileNotFoundError(f'缺少 league 对手版本: {opp_path}')
+                raise FileNotFoundError(f'缺少对手版本: {opp_path}')
             spec, blob = load_version_actor(opp_path, num_obs, h.n_anchors, dev)
             h.reset()
             h.reset_macro()
             res = run_match(h, meta, skills, spec, args.nenv, args.macros, dev)
-            res['role'] = blob.get('role', f'seat{seat}')
-            key = f'seat{seat}_gen{gen}'
+            res['role'] = blob.get('role', key)
             report[key] = res
             aggregate['wins'] += res['wins']
             aggregate['losses'] += res['losses']
@@ -176,7 +185,7 @@ def main():
             print(f"[eval-league] {key}: net {res['net_mean']:+.3f} "
                   f"W{res['wins']}/L{res['losses']}/D{res['draws']} "
                   f"dealt {res['dealt_per_ep']:.2f} taken {res['taken_per_ep']:.2f}", flush=True)
-        n_keys = len(keys)
+        n_keys = len(opponent_list)
         report['aggregate'] = {
             'opponent_count': n_keys,
             'episodes_per_opponent': args.nenv,
@@ -185,7 +194,8 @@ def main():
             'mean_taken_per_ep': aggregate['taken_sum_weighted'] / n_keys,
             'min_net_over_opponents': min_net,
             'min_net_opponent': min_key,
-            'stratified_keys': [[int(s), int(g)] for s, g in keys],
+            'stratified_keys': [[int(s), int(g)] for s, g in keys] if not args.elite_opponents else None,
+            'elite_opponents': args.elite_opponents,
         }
     else:
         meta_path = Path(args.meta_path) if args.meta_path else META_PATH
