@@ -3,8 +3,10 @@
 从原始源数据到 padded clip 的完整构建管线。**自包含,可全量复现**。
 
 ```bash
-python3 build_clips.py         # 全量 v2(39 clips)→ out/(约1分钟)
-python3 build_clips_elite.py   # ELITE 子集(29 clips)→ out_elite/(约1分钟)
+python3 build_clips.py                # 全量 v2(39 clips)→ out/(约1分钟)
+python3 build_clips_elite.py          # ELITE 子集(29 clips)→ out_elite/(约1分钟)
+python3 build_atom_segments_elite.py  # ELITE 原子段抽取/检查视频 → ../atom_segments_elite/
+                                      # 并生成台账 ../ATOM_SEGMENTS_V2.md
 ```
 
 两个入口共用 `clip_pipeline.py` 的截取/padding/视频实现;输出目录分离,互不覆盖。

@@ -3,6 +3,7 @@
 > 来源: harnessv2/bootstrip.md + 方案讨论定稿(2026-12-18)。
 > 基座: Harness V1 + League V1 r2(`../harnessv1/TRAINING_PLAN_LEAGUE_V1.md`),
 > 本文只写 V2 的**增量**;未提及的一律沿用 League V1 r2。
+> 数据台账: [../data/atom_skill/ATOM_SEGMENTS_V2.md](../data/atom_skill/ATOM_SEGMENTS_V2.md)(原子段相对帧号/抽取 npz/检查视频)。
 > ⚑ = 实现方拍板项(用户未明确指定,取合理默认,可改)。
 
 ## 0. 目标与核心立场
