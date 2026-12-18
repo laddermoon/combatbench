@@ -110,6 +110,7 @@ IMPL_LEAGUE_V1.md             League 方案实现说明(改哪里/怎么验收,�
 LEAGUE_V1_REVIEW.md           给 Reviewer 的现实实施状态说明(先读)
 LEAGUE_V1_RESULTS.md          第一轮正式训练结果/评估/视频索引
 LEAGUE_V1_BASELINE.md         V1.0 supermimic 基线锁定说明
+viz/viz_league_final_matrix.py  终版27视频矩阵生成:13 fighter-vs-defender + 14 meta-vs-seat;tracker 从 league_config.json 自动检测
 LEAGUE_V1_OPEN_ISSUES.md      League 实施遗留问题/待人工确认项
 bootstrip.md                  用户新训练思想原始稿(league方案的来源)
 graph_harness.py              核心引擎,重点看 macro_step/_jump_anchor/reset 机制
