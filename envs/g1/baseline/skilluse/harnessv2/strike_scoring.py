@@ -44,19 +44,32 @@ class StrikeScorer:
             raise ValueError(f'set_attacker 长度不一致: envs={len(env_ids)} seats={len(seats)}')
         if int(seats.min()) < 0 or int(seats.max()) >= len(self.seat_clip):
             raise ValueError(f'攻击者席位越界: {seats.tolist()}')
-        self.att_rb[env_ids] = int(rb)
-        self.att_clip[env_ids] = self.seat_clip[seats]
-        self.att_gmask[env_ids] = self.seat_groups[seats]
-        self.exec_active[env_ids] = False
-        self.p_j[env_ids] = 0.0
+        # clone-inplace-rebind 模式——clone 与写入同上下文产生的是全新张量,
+        # rebind 后原 tensor 对象不再被就地触碰;根除 inference tensor 混合上下文崩溃
+        # (process_macro 在 rollout 的 inference_mode 内 rebind 使状态变为 inference tensor,
+        #  代际热切换在推理模式外就地写入即 RuntimeError——P10 编排 smoke 实锤)。
+        for attr, vals in (('att_rb', torch.full((len(env_ids),), int(rb), dtype=torch.long, device=self.device)),
+                           ('att_clip', self.seat_clip[seats])):
+            nv = getattr(self, attr).clone()
+            nv[env_ids] = vals
+            setattr(self, attr, nv)
+        nv = self.att_gmask.clone()
+        nv[env_ids] = self.seat_groups[seats]
+        self.att_gmask = nv
+        nv = self.exec_active.clone(); nv[env_ids] = False
+        self.exec_active = nv
+        nv = self.p_j.clone(); nv[env_ids] = 0.0
+        self.p_j = nv
 
     def end_episode(self, env_ids) -> None:
         """回合结束清理:未完结执行不罚 −1(SPEC §4),直接丢弃状态。"""
         env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
         if len(env_ids) == 0:
             return
-        self.exec_active[env_ids] = False
-        self.p_j[env_ids] = 0.0
+        nv = self.exec_active.clone(); nv[env_ids] = False
+        self.exec_active = nv
+        nv = self.p_j.clone(); nv[env_ids] = 0.0
+        self.p_j = nv
 
     def process_macro(self, extras) -> dict:
         """处理一个 macro 的逐控制步数据,返回攻击者视角计分事件(全部 [n] float)。

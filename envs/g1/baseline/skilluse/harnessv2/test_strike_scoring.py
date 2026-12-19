@@ -148,7 +148,29 @@ def run():
     assert out['hit_points'].item() == 0.0, '反方向接触不应计分'
     passed.append('case5 robot_b direction + seat group selectivity')
 
-    print(f'T-scoring PASS {len(passed)}/5:')
+    # ---- 用例6:inference_mode 混合上下文回归(P10 编排 smoke 实锤崩溃) ----
+    # rollout 在 inference_mode 内 process_macro(rebind 使状态变 inference tensor),
+    # 代际热切换在推理模式外 set_attacker/end_episode——不得 RuntimeError。
+    sc = StrikeScorer(2, FakeAtomTab(dev), clips, groups, dev)
+    sc.set_attacker(torch.arange(2), 1, [1, 1])
+    ex = make_extras(4, 2, dev)
+    ex['motion_b_steps'][:] = 7
+    ex['frame_b_steps'][0] = 2
+    ex['frame_b_steps'][1] = 3
+    ex['frame_b_steps'][2] = 12
+    ex['strike_steps'][1, :, 1, 0, 1] = True
+    with torch.inference_mode():
+        out = sc.process_macro(ex)     # rebind 在 inference_mode 内 → 状态成 inference tensor
+    assert out['hit_points'][0].item() == 3.0
+    # 推理模式外做代际热切换/回合清理(P10 崩溃点)——rebind 风格下应静默通过
+    sc.end_episode(torch.arange(2))
+    sc.set_attacker(torch.arange(2), 1, [0, 1])
+    with torch.inference_mode():
+        out = sc.process_macro(ex)     # 再次混合:inference 内 process + 之后外部读取
+    _ = float(sc.p_j.sum())            # 外部读 inference tensor 合法(只有 inplace 非法)
+    passed.append('case6 inference_mode mixed-context no crash')
+
+    print(f'T-scoring PASS {len(passed)}/6:')
     for p in passed:
         print('  ok:', p)
 
