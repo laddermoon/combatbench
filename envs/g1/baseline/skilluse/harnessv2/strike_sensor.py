@@ -142,7 +142,9 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         geom = wp.to_torch(self._data.contact.geom).long()
         worldid = wp.to_torch(self._data.contact.worldid).long()
         nacon = wp.to_torch(self._data.nacon).reshape(-1)[0]
-        valid = (self._contact_ids_torch < nacon) & (force_mag > 0.0)
+        # SPEC_V2_1 §3:任何接触即算命中,不设力阈值——求解力在轻触/贴靠时可归零,
+        # 力过滤会把真实擦碰误杀(隔离测试实锤:0.35m 贴靠接触力为零被全灭)。
+        valid = self._contact_ids_torch < nacon
         if not bool(valid.any()):
             self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
             return
@@ -157,16 +159,15 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
             s_base = 0 if d == 0 else 4   # 攻击方 striker bit 起点
             core_bit = 10 if d == 0 else 8
             limb_bit = 11 if d == 0 else 9
-            core_m = torch.tensor(0, dtype=torch.int32, device=self._device)
             for g in range(4):
                 sbit = 1 << (s_base + g)
-                for tgt_bit, cls in ((core_bit, 1), (limb_bit, 0)):
-                    m01 = valid & ((role0 & sbit) != 0) & ((role1 & tgt_bit) != 0)
-                    m10 = valid & ((role1 & sbit) != 0) & ((role0 & tgt_bit) != 0)
+                for tgt_pos, cls in ((core_bit, 1), (limb_bit, 0)):
+                    tbit = 1 << tgt_pos   # tgt_pos 是位号——必须移位成掩码(曾是全零 bug 的根源)
+                    m01 = valid & ((role0 & sbit) != 0) & ((role1 & tbit) != 0)
+                    m10 = valid & ((role1 & sbit) != 0) & ((role0 & tbit) != 0)
                     m = m01 | m10
                     if bool(m.any()):
                         self.step_hits[worldid[m], d, g, cls] = True
-            del core_m
         self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
 
     def _compute_data(self) -> dict[str, torch.Tensor]:
