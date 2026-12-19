@@ -1,0 +1,133 @@
+"""打击计分状态机(strike_scoring.py)——SPEC_V2_1 §4/§6 的数学实现。
+
+角色知识在 league_envs:每 env 配置攻击者 robot 索引(恒定的)与攻击者席位
+(防守席位训练时随对手分派变化)。本模块只做状态机数学,全部 vectorized。
+
+执行(SPEC §4):一次执行 = 一次连续锁定(跳入 entry → f≥e 解锁)。
+  窗口半开 [s,e):hit 只在 s<=f<e 帧判定;
+  锁定释放 ⇒ 必达 e ⇒ 执行必然完整 ⇒ 未命中 −1 在释放当控制步结算;
+  回合终止/截断造成的未完结执行不罚 −1(由 active_steps 掩码 + end_episode 清理保证)。
+
+得分:p_j 从 0 开始;核心命中 → 补到 3(增量发放 3-p_j);四肢命中且 p_j==0 → +1。
+"""
+from __future__ import annotations
+
+import torch
+
+
+class StrikeScorer:
+    def __init__(self, num_envs: int, atom_tab, attack_clip_ids: list[int],
+                 seat_groups: torch.Tensor, device: str):
+        """seat_groups: [n_attack, 4] bool——seat 可用的击打组(dim1 序 = sensor GROUP 序)。"""
+        self.n = int(num_envs)
+        self.device = device
+        self.c_s = atom_tab.c_atom_s  # [n_clips] long
+        self.c_e = atom_tab.c_atom_e
+        self.seat_clip = torch.as_tensor(list(attack_clip_ids), dtype=torch.long, device=device)
+        self.seat_groups = seat_groups.to(device).bool()  # [n_attack,4]
+        if self.seat_groups.shape != (len(attack_clip_ids), 4):
+            raise ValueError(f'seat_groups 形状 {tuple(self.seat_groups.shape)} 与 n_attack={len(attack_clip_ids)} 不符')
+        # ---- 每 env 攻击者配置 ----
+        self.att_rb = torch.zeros(self.n, dtype=torch.long, device=device)   # 0=robot_a 1=robot_b
+        self.att_clip = torch.full((self.n,), -1, dtype=torch.long, device=device)
+        self.att_gmask = torch.zeros(self.n, 4, dtype=torch.bool, device=device)
+        # ---- 执行状态机 ----
+        self.exec_active = torch.zeros(self.n, dtype=torch.bool, device=device)
+        self.p_j = torch.zeros(self.n, dtype=torch.float32, device=device)
+
+    def set_attacker(self, env_ids, rb: int, seats) -> None:
+        """配置 env 的攻击者。席位变化意味着换对手,执行状态重置
+        (热切换中变更等价于段边界,未完结执行不结算——与回合计径一致)。"""
+        env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
+        seats = torch.as_tensor(list(seats), dtype=torch.long, device=self.device)
+        if len(env_ids) != len(seats):
+            raise ValueError(f'set_attacker 长度不一致: envs={len(env_ids)} seats={len(seats)}')
+        if int(seats.min()) < 0 or int(seats.max()) >= len(self.seat_clip):
+            raise ValueError(f'攻击者席位越界: {seats.tolist()}')
+        self.att_rb[env_ids] = int(rb)
+        self.att_clip[env_ids] = self.seat_clip[seats]
+        self.att_gmask[env_ids] = self.seat_groups[seats]
+        self.exec_active[env_ids] = False
+        self.p_j[env_ids] = 0.0
+
+    def end_episode(self, env_ids) -> None:
+        """回合结束清理:未完结执行不罚 −1(SPEC §4),直接丢弃状态。"""
+        env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
+        if len(env_ids) == 0:
+            return
+        self.exec_active[env_ids] = False
+        self.p_j[env_ids] = 0.0
+
+    def process_macro(self, extras) -> dict:
+        """处理一个 macro 的逐控制步数据,返回攻击者视角计分事件(全部 [n] float)。
+
+        键:
+          hit_points  命中得分(正,含升级增量)
+          miss_pen    未命中罚(负,-1 per miss)
+          exec_starts/exec_ends/core_hits/limb_hits/misses  统计计数
+        """
+        dev = self.device
+        n = self.n
+        arange = torch.arange(n, device=dev)
+        hit_points = torch.zeros(n, device=dev)
+        miss_pen = torch.zeros(n, device=dev)
+        c_start = torch.zeros(n, device=dev)
+        c_end = torch.zeros(n, device=dev)
+        c_core = torch.zeros(n, device=dev)
+        c_limb = torch.zeros(n, device=dev)
+        c_miss = torch.zeros(n, device=dev)
+
+        mo_a = extras['motion_a_steps']
+        mo_b = extras['motion_b_steps']
+        fr_a = extras['frame_a_steps']
+        fr_b = extras['frame_b_steps']
+        strike = extras['strike_steps']      # [L,n,2,4,2]
+        active = extras['active_steps']      # [L,n]
+        L = strike.shape[0]
+        clip_safe = self.att_clip.clamp(min=0)
+        s_env = self.c_s[clip_safe]
+        e_env = self.c_e[clip_safe]
+        configured = self.att_clip >= 0
+
+        for l in range(L):
+            act = active[l] & configured
+            rb = self.att_rb
+            mo = torch.where(rb == 0, mo_a[l], mo_b[l])
+            fr = torch.where(rb == 0, fr_a[l], fr_b[l])
+            on_own = mo == self.att_clip
+            locked_own = on_own & (fr < e_env) & act
+            in_win = on_own & (fr >= s_env) & (fr < e_env) & act
+
+            # 1) 执行开始(锁定上升沿)
+            start = locked_own & ~self.exec_active
+            self.exec_active = self.exec_active | start
+            self.p_j = torch.where(start, torch.zeros_like(self.p_j), self.p_j)
+            c_start += start.float()
+
+            # 2) 命中判定:方向 dim1 = rb(攻击者 robot 索引即方向索引)
+            hits = strike[l][arange, rb]                     # [n,4,2]
+            grp = hits & self.att_gmask[:, :, None]
+            core_hit = grp[:, :, 1].any(dim=1) & in_win & self.exec_active
+            limb_hit = grp[:, :, 0].any(dim=1) & in_win & self.exec_active
+            up_core = core_hit & (self.p_j < 3.0)
+            hit_points += torch.where(up_core, 3.0 - self.p_j, torch.zeros_like(self.p_j))
+            c_core += up_core.float()
+            self.p_j = torch.where(up_core, torch.full_like(self.p_j, 3.0), self.p_j)
+            up_limb = limb_hit & ~core_hit & (self.p_j == 0.0)
+            hit_points += up_limb.float()
+            c_limb += up_limb.float()
+            self.p_j = torch.where(up_limb, torch.ones_like(self.p_j), self.p_j)
+
+            # 3) 执行结束(锁定释放 ⇒ 必达 e ⇒ 完整执行):p_j==0 罚 −1。
+            # 必须限活跃行:非活跃(post-termination)行 locked_own 恒 False,
+            # 否则会因「回合结束本身」触发伪结算(T-scoring case4 抓到的 bug)。
+            end = self.exec_active & ~locked_own & act
+            miss = end & (self.p_j == 0.0)
+            miss_pen -= miss.float()
+            c_miss += miss.float()
+            c_end += end.float()
+            self.exec_active = self.exec_active & ~end
+
+        return {'hit_points': hit_points, 'miss_pen': miss_pen,
+                'exec_starts': c_start, 'exec_ends': c_end,
+                'core_hits': c_core, 'limb_hits': c_limb, 'misses': c_miss}

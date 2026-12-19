@@ -85,9 +85,10 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
 
     def __init__(self, *args, masks=None, agent_id=0, n_attack=13,
                  league_mode='specialist', theta=0.0287304, pfsp_p=2.0, pfsp_eta=0.1,
-                 ledger_n0=4.0, attack_defender_prob=0.7,
+                 ledger_n0=4.0, attack_defender_prob=1.0,
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
-                 meta_uniform_weight=0.1, seed_offset=0, **kwargs):
+                 meta_uniform_weight=0.1, seed_offset=0,
+                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5, **kwargs):
         if masks is None:
             raise ValueError('LeagueCombatVecEnv 需要 masks')
         if league_mode not in ('specialist', 'meta'):
@@ -99,6 +100,15 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.league_mode = league_mode
         self.meta_final_gen = int(meta_final_gen)
         seed_offset = int(seed_offset)
+        # ---- V2.1 超参(SPEC_V2_1 §11) ----
+        self.r_down = float(r_down)
+        self.c_idle = float(c_idle)
+        self.d_atk = float(d_atk)
+        self.w_fs = float(w_fs)
+        # V2.1 防守者 robot 索引:攻击席位训练时防守者是对手(robot_b=1);
+        # 防守席位训练时防守者是学习者自己(robot_a=0)。harness 初始姿态池按角色过滤。
+        learner_role_pre = role_of(self.agent_id, self.n_attack)
+        kwargs['defender_rb'] = 0 if (league_mode != 'meta' and learner_role_pre == 'defender') else 1
         super().__init__(*args, **kwargs)
 
         learner_role = role_of(self.agent_id, self.n_attack)
@@ -141,6 +151,18 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         else:
             self.own_attack_clip = -1
         self._pool_seats_cache = None
+        # ---- V2.1: 打击计分器(SPEC_V2_1 §4) ----
+        from specialist_common import attack_clip_ids
+        from strike_parts import seat_group_matrix
+        from strike_scoring import StrikeScorer
+        groups, _windows = seat_group_matrix()
+        self.scorer = StrikeScorer(self.num_envs, self.h.atom_tab, attack_clip_ids(),
+                                   torch.as_tensor(groups), self.device)
+        # 攻击者配置:攻击席位 = 学习者自己(robot_a,固定席位);
+        # 防守席位 = 对手(robot_b),席位随分派变化,由 _sync_scorer_attackers 维护。
+        if self.my_role == 'attacker':
+            allids = torch.arange(self.num_envs, device=self.device)
+            self.scorer.set_attacker(allids, 0, [self.agent_id] * self.num_envs)
         self._reset_stats()
 
     # ---------- actor/版本装载 ----------
@@ -227,8 +249,52 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         keys = self._sample_keys(len(did))
         idx = self.version_pool.indices_for(keys).to(self.device)
         self.opp_assign[did] = idx
+        self._sync_scorer_attackers(did)
         for key in keys:
             self._stats['sample_counts'][f'{key[0]}:{key[1]}'] += 1
+
+    # ---------- V2.1: 角色/计分/奖励装配(SPEC_V2_1 §5/§6) ----------
+    def _defender_rb(self):
+        return 0 if self.my_role == 'defender' else 1
+
+    def _sync_scorer_attackers(self, env_ids):
+        """防守席位:按每 env 对手分派同步攻击者席位到计分器。"""
+        if self.my_role != 'defender':
+            return
+        env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
+        if len(env_ids) == 0:
+            return
+        seats = [int(self.version_pool.keys[int(self.opp_assign[i].item())][0]) for i in env_ids.cpu().tolist()]
+        self.scorer.set_attacker(env_ids, 1, seats)
+
+    def _assemble_reward(self, extras, theta, d):
+        """SPEC_V2_1 §6:r_learner = sign·K + S^learner。
+
+        K(攻击者视角)= 命中计分(含未命中 −1)+ R_down×防守者倒地;
+        攻击席位 sign=+1,S^A 含 idle 罚(距离门控)与倒地弱惩罚;
+        防守席位 sign=−1,S^B 仅 face/dist(倒地惩罚即 −R_down 本身)。
+        """
+        if self.my_role == 'meta':
+            raise RuntimeError('V2.1 已移除 meta 阶段(SPEC_V2_1 §1),meta 奖励无定义')
+        sc = self.scorer.process_macro(extras)
+        fell_def = extras['fell_a'].float() if self._defender_rb() == 0 else extras['fell_b'].float()
+        k_att = sc['hit_points'] + sc['miss_pen'] + self.r_down * fell_def
+        shaping = -self.w_face * theta - self.w_dist * (d - self.d_free).clamp(min=0)
+        if self.my_role == 'attacker':
+            free = (~extras['locked_bnd_a']).float()
+            idle = self.c_idle * free * (d < self.d_atk).float()
+            shaping = shaping - idle - self.w_fs * extras['fell_a'].float()
+            sign = 1.0
+        else:
+            idle = torch.zeros_like(d)
+            sign = -1.0
+        rew = sign * k_att + shaping
+        info = {'hit_points': sc['hit_points'], 'miss_pen': sc['miss_pen'],
+                'exec_starts': sc['exec_starts'], 'exec_ends': sc['exec_ends'],
+                'core_hits': sc['core_hits'], 'limb_hits': sc['limb_hits'], 'misses': sc['misses'],
+                'idle_pen': idle}
+        self._last_scorer_out = sc
+        return rew, k_att, info
 
     # ---------- V2: 攻击专员原子段门控(规格 §4) ----------
     def _attack_credit(self, dmg_dealt, extras):
@@ -273,22 +339,33 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         return recs
 
     def _close_episode_segments(self, env_ids):
+        self.scorer.end_episode(env_ids)  # V2.1: 未完结执行不罚 −1(SPEC §4)
         self._close_and_record(env_ids, require_active=True)
 
     def _start_episode_segments(self, env_ids):
         env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
+        self._sync_scorer_attackers(env_ids)
         keys = []
         for env_id in env_ids.cpu().tolist():
             pool_idx = int(self.opp_assign[env_id].item())
             keys.append(self.version_pool.keys[pool_idx])
         self.segments.start(env_ids, keys)
 
-    def _on_macro_damage(self, dmg_dealt, dmg_taken, extras=None, distance=None):
-        self.segments.accumulate(dmg_dealt, dmg_taken)
+    def _on_macro_damage(self, k_att, dmg_taken, extras=None, distance=None):
+        # V2.1:dealt 通道 = 攻击者视角 K(签判定制);dmg_taken 参数保留接口兼容,不再入账。
+        self.segments.accumulate(k_att, torch.zeros_like(k_att))
         st = self._stats
         n = float(self.num_envs)
         st['macro_env_count'] += n
-        st['dealt_sum'] += float(dmg_dealt.sum().item())
+        st['k_sum'] += float(k_att.sum().item())
+        sc = getattr(self, '_last_scorer_out', None)
+        if sc is not None:
+            for sk, tk in (('exec_starts', 'v21_exec_starts'), ('exec_ends', 'v21_exec_ends'),
+                           ('core_hits', 'v21_core_hits'), ('limb_hits', 'v21_limb_hits'),
+                           ('misses', 'v21_misses'), ('hit_points', 'v21_hit_points'),
+                           ('miss_pen', 'v21_miss_pen')):
+                st[tk] += float(sc[sk].sum().item())
+        st['dealt_sum'] += float(dmg_taken.sum().item()) * 0.0  # 口径退役,保持键存在
         st['taken_sum'] += float(dmg_taken.sum().item())
         if distance is not None:
             d = distance.squeeze(-1) if distance.dim() > 1 else distance
@@ -363,6 +440,14 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             'macro_env_count': 0.0,
             'dealt_sum': 0.0,
             'taken_sum': 0.0,
+            'k_sum': 0.0,
+            'v21_exec_starts': 0.0,
+            'v21_exec_ends': 0.0,
+            'v21_core_hits': 0.0,
+            'v21_limb_hits': 0.0,
+            'v21_misses': 0.0,
+            'v21_hit_points': 0.0,
+            'v21_miss_pen': 0.0,
             'dist_sum': 0.0,
             'dist_gt_1p5_count': 0.0,
             'fall_self_count': 0.0,
@@ -432,10 +517,17 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             h_q = {'flat224': self.sampler.meta_entropy(self.version_pool.keys,
                                                         final_gen=self.meta_final_gen)}
             h_q_mean = h_q['flat224']
+        execs = max(st['v21_exec_ends'], 1e-9)
+        hits = st['v21_core_hits'] + st['v21_limb_hits']
         out = {
             'agent_id': self.agent_id,
             'role': self.my_role,
             'gen': self.current_train_gen,
+            'mean_k_per_macro': st['k_sum'] / mcnt,
+            'exec_per_macro': st['v21_exec_starts'] / mcnt,
+            'hit_rate': hits / execs,                       # 命中执行/完结执行
+            'core_share': st['v21_core_hits'] / max(hits, 1e-9),
+            'miss_rate': st['v21_misses'] / execs,
             'mean_dealt_per_macro': st['dealt_sum'] / mcnt,
             'mean_taken_per_macro': st['taken_sum'] / mcnt,
             'mean_dealt_per_segment': st['seg_dealt_sum'] / scnt,

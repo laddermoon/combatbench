@@ -95,7 +95,12 @@ def parse_args():
     p.add_argument('--pfsp-eta', type=float, default=0.1)
     p.add_argument('--ledger-decay', type=float, default=0.7)
     p.add_argument('--ledger-n0', type=float, default=4.0)
-    p.add_argument('--attack-defender-prob', type=float, default=0.7)
+    p.add_argument('--attack-defender-prob', type=float, default=1.0)  # V2.1: 攻击者只打防守者
+    # V2.1 计分超参(SPEC_V2_1 §11)
+    p.add_argument('--r-down', type=float, default=100.0)
+    p.add_argument('--c-idle', type=float, default=0.02)
+    p.add_argument('--d-atk', type=float, default=1.0)
+    p.add_argument('--w-fs', type=float, default=0.5)
     # 防守逃跑预案
     p.add_argument('--def-dist-ref', type=float, default=1.1994)
     p.add_argument('--def-dist-factor', type=float, default=1.5)
@@ -196,6 +201,7 @@ def main():
         ledger_n0=args.ledger_n0, attack_defender_prob=args.attack_defender_prob,
         seed_offset=917,
         w_dealt=w_dealt, w_taken=w_taken, w_dist=0.02, d_free=0.7,
+        r_down=args.r_down, c_idle=args.c_idle, d_atk=args.d_atk, w_fs=args.w_fs,
         trunc_min=args.trunc_min, trunc_max=args.trunc_max)
     print(f'[league-spec{args.agent_id}|{role}] env ready: legal={len(legal)} '
           f'nenv={args.num_envs} seed={seed} wd/wt={w_dealt:.0f}/{w_taken:.0f} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)

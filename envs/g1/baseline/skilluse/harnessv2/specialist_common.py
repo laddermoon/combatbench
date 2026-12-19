@@ -55,7 +55,10 @@ def build_masks(lib=LIB):
         atk_idx = [i for i, x in enumerate(anchors) if x['clip'] == cid]
         masks[seat] = sorted(set(move_idx) | set(atk_idx))
     retreat_idx = {i for i, x in enumerate(anchors) if x['cat'] == 'retreat'}
-    masks[len(clips)] = sorted((set(move_idx) | set(def_idx)) - retreat_idx)  # 防守专员: 无 quick_retreat
+    # V2.1(SPEC_V2_1 §2.2):防守者倒地即回合终止,起身 clip 永远用不到,
+    # entry/cont 全部锚点从防守掩码剔除;攻击者掩码不变(保留起身)。
+    getup_idx = {i for i, x in enumerate(anchors) if x['cat'] == 'getup'}
+    masks[len(clips)] = sorted((set(move_idx) | set(def_idx)) - retreat_idx - getup_idx)  # 防守专员: 无 quick_retreat/getup
     return masks, len(clips)
 
 

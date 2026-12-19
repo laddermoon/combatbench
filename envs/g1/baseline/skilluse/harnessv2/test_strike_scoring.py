@@ -1,0 +1,157 @@
+"""T-scoring:打击计分状态机 truth table(SPEC_V2_1 §4)——纯 torch,无物理依赖。
+
+构造合成逐控制步数据精确验证:
+  窗口半开 [s,e)、命中升级 1→3 增量、−1 结算、截断不罚、链式执行、方向/席位选择。
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).parent))
+from strike_scoring import StrikeScorer
+
+
+class FakeAtomTab:
+    """两 clip:clip5 窗口 [10,20],clip7 窗口 [0,10](其余无原子段)。"""
+
+    def __init__(self, dev):
+        self.c_atom_s = torch.zeros(9, dtype=torch.long, device=dev)
+        self.c_atom_e = torch.zeros(9, dtype=torch.long, device=dev)
+        self.c_atom_s[5] = 10
+        self.c_atom_e[5] = 20
+        self.c_atom_s[7] = 0
+        self.c_atom_e[7] = 10
+
+
+def make_extras(L, n, dev):
+    return {
+        'motion_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
+        'motion_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
+        'frame_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
+        'frame_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
+        'strike_steps': torch.zeros(L, n, 2, 4, 2, dtype=torch.bool, device=dev),
+        'active_steps': torch.ones(L, n, dtype=torch.bool, device=dev),
+    }
+
+
+def run():
+    dev = 'cpu'
+    passed = []
+    # 席位:attack_clip_ids = [5,7](seat0→clip5 window[10,20],seat1→clip7 window[0,10])
+    clips = [5, 7]
+    groups = torch.zeros(2, 4, dtype=torch.bool)
+    groups[0, 3] = True   # seat0: R_FOOT
+    groups[1, 0] = True   # seat1: L_HAND
+
+    # ---- 用例1:四肢命中一次 +1,然后 miss 不再罚(执行已计分) ----
+    sc = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
+    sc.set_attacker(torch.arange(1), 0, [0])
+    ex = make_extras(5, 1, dev)
+    # macro1: motion=5 frame 5..9(起手,窗口外)
+    ex['motion_a_steps'][:] = 5
+    ex['frame_a_steps'][:] = torch.arange(5, 10)[..., None]
+    out = sc.process_macro(ex)
+    assert out['exec_starts'].item() == 1.0, 'frame5<s=10 锁定即执行开始'
+    assert out['hit_points'].item() == 0.0 and out['miss_pen'].item() == 0.0
+    # macro2: frame 10..14(窗口内),frame 12 四肢命中(seat0 R_FOOT=组3,方向0,目标四肢=cls0)
+    ex2 = make_extras(5, 1, dev)
+    ex2['motion_a_steps'][:] = 5
+    ex2['frame_a_steps'][:] = torch.arange(10, 15)[..., None]
+    ex2['strike_steps'][2, 0, 0, 3, 0] = True   # 四肢
+    ex2['strike_steps'][2, 0, 0, 0, 1] = True   # 非本席组(L_HAND)核心——不应计
+    out = sc.process_macro(ex2)
+    assert out['hit_points'].item() == 1.0, f'四肢命中应 +1, got {out["hit_points"].item()}'
+    assert out['limb_hits'].item() == 1.0 and out['core_hits'].item() == 0.0
+    # macro3: frame 15..19 无接触;frame 19 仍是窗口内(半开 [10,20))
+    ex3 = make_extras(5, 1, dev)
+    ex3['motion_a_steps'][:] = 5
+    ex3['frame_a_steps'][:] = torch.arange(15, 20)[..., None]
+    out = sc.process_macro(ex3)
+    assert out['miss_pen'].item() == 0.0 and out['exec_ends'].item() == 0.0, 'frame19 窗口内,执行未结束'
+    # macro4: frame 20..24——frame20=e 锁定释放,执行结束;已得分不罚
+    ex4 = make_extras(5, 1, dev)
+    ex4['motion_a_steps'][:] = 5
+    ex4['frame_a_steps'][:] = torch.arange(20, 25)[..., None]
+    out = sc.process_macro(ex4)
+    assert out['exec_ends'].item() == 1.0, 'frame20=e 执行应结束'
+    assert out['miss_pen'].item() == 0.0, '已命中执行结束不罚 −1'
+    passed.append('case1 limb hit +1, no miss penalty')
+
+    # ---- 用例2:全程无接触 → −1;窗口半开边界 frame==e 不算窗口 ----
+    sc = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
+    sc.set_attacker(torch.arange(1), 0, [0])
+    for base in (5, 10, 15):
+        exx = make_extras(5, 1, dev)
+        exx['motion_a_steps'][:] = 5
+        exx['frame_a_steps'][:] = torch.arange(base, base + 5)[..., None]
+        if base == 15:
+            # frame 19(窗口最后一帧)放接触——验证窗口内最后机会有效
+            pass
+        out = sc.process_macro(exx)
+    exx = make_extras(5, 1, dev)
+    exx['motion_a_steps'][:] = 5
+    exx['frame_a_steps'][:] = torch.arange(20, 25)[..., None]
+    exx['strike_steps'][0, 0, 0, 3, 1] = True   # frame20==e 的核心接触——窗口外,不应计
+    out = sc.process_macro(exx)
+    assert out['hit_points'].item() == 0.0, 'frame==e 半开窗口外命中不应计分'
+    assert out['miss_pen'].item() == -1.0, f'全程无接触应罚 −1, got {out["miss_pen"].item()}'
+    assert out['misses'].item() == 1.0
+    passed.append('case2 whiff -1, half-open window boundary')
+
+    # ---- 用例3:四肢先 +1 后核心,增量升级 1→3 共 +3 ----
+    sc = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
+    sc.set_attacker(torch.arange(1), 0, [0])
+    ex = make_extras(5, 1, dev)
+    ex['motion_a_steps'][:] = 5
+    ex['frame_a_steps'][:] = torch.arange(10, 15)[..., None]
+    ex['strike_steps'][0, 0, 0, 3, 0] = True   # 四肢先
+    ex['strike_steps'][2, 0, 0, 3, 1] = True   # 核心后
+    out = sc.process_macro(ex)
+    assert out['hit_points'].item() == 3.0, f'四肢+核心应合计 3, got {out["hit_points"].item()}'
+    passed.append('case3 upgrade limb->core total 3')
+
+    # ---- 用例4:回合截断不罚 −1(active=0) ----
+    sc = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
+    sc.set_attacker(torch.arange(1), 0, [0])
+    ex = make_extras(5, 1, dev)
+    ex['motion_a_steps'][:] = 5
+    ex['frame_a_steps'][:] = torch.arange(5, 10)[..., None]
+    out = sc.process_macro(ex)  # 执行开始
+    ex2 = make_extras(5, 1, dev)
+    ex2['motion_a_steps'][:] = 5
+    ex2['frame_a_steps'][:] = torch.arange(20, 25)[..., None]
+    ex2['active_steps'][:] = False   # 回合已终止(post-termination 行)
+    out = sc.process_macro(ex2)
+    assert out['miss_pen'].item() == 0.0 and out['exec_ends'].item() == 0.0, '非活跃行不结算'
+    sc.end_episode(torch.arange(1))
+    assert not bool(sc.exec_active.any()), 'end_episode 清理执行状态'
+    passed.append('case4 truncation no penalty')
+
+    # ---- 用例5:robot_b 攻击者(防守席位训练)方向 dim=1 + seat1 L_HAND ----
+    sc = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
+    sc.set_attacker(torch.arange(1), 1, [1])   # rb=1, seat1(clip7,L_HAND=组0)
+    ex = make_extras(5, 1, dev)
+    ex['motion_b_steps'][:] = 7
+    ex['frame_b_steps'][:] = torch.arange(0, 5)[..., None]   # clip7 窗口 [0,10)
+    ex['strike_steps'][1, 0, 1, 0, 1] = True   # 方向1(b 打 a),L_HAND,核心
+    out = sc.process_macro(ex)
+    assert out['hit_points'].item() == 3.0, f'robot_b L_HAND 核心命中应 +3, got {out["hit_points"].item()}'
+    # 方向0(a 打 b)的同类接触不应计
+    sc2 = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
+    sc2.set_attacker(torch.arange(1), 1, [1])
+    ex['strike_steps'][:] = False
+    ex['strike_steps'][1, 0, 0, 0, 1] = True   # 方向0——攻击者是 b,不计
+    out = sc2.process_macro(ex)
+    assert out['hit_points'].item() == 0.0, '反方向接触不应计分'
+    passed.append('case5 robot_b direction + seat group selectivity')
+
+    print(f'T-scoring PASS {len(passed)}/5:')
+    for p in passed:
+        print('  ok:', p)
+
+
+if __name__ == '__main__':
+    run()

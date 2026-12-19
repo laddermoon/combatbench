@@ -58,11 +58,14 @@ class AtomTable:
 
 
 def load_atom_table(clips_meta: list[dict], anchors: list[dict], device,
-                    manifest_path: str | Path = DEFAULT_MANIFEST) -> AtomTable:
+                    manifest_path: str | Path = DEFAULT_MANIFEST,
+                    attack_clips: set[int] | None = None) -> AtomTable:
     """装载 + fail-loud 校验。
 
     clips_meta: frame_library clips_meta.json(按 clip id 排序的 list)
     anchors:    anchor_info.json 的 anchors 列表(含 clip/t 字段)
+    attack_clips: V2.1 原子性仅限攻击 clip(SPEC_V2_1 §2)——传入攻击 clip id 集合后,
+        其余 clip 即使有原子段数据也按无原子段处理(防守/起身永不锁定)。
     """
     man = json.loads(Path(manifest_path).read_text())['clips']
     n_clips = len(clips_meta)
@@ -80,6 +83,8 @@ def load_atom_table(clips_meta: list[dict], anchors: list[dict], device,
         info = man[m['name']]
         if not info['has_atom']:
             continue
+        if attack_clips is not None and cid not in attack_clips:
+            continue  # V2.1: 非攻击 clip 不参与原子锁定
         s, e = info['atom_window_rel_v2lock']
         n_anchor = int(m['n_anchor'])
         if int(info['n_anchor']) != n_anchor:
@@ -117,6 +122,8 @@ def load_atom_table(clips_meta: list[dict], anchors: list[dict], device,
     for cid, m in enumerate(clips_meta):
         info = man[m['name']]
         if not info['has_atom']:
+            continue
+        if attack_clips is not None and cid not in attack_clips:
             continue
         k0 = int(m['n_anchor'])
         roles = info['anchor_roles_v2']

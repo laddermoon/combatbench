@@ -1,11 +1,11 @@
 #!/bin/bash
-# train_league.sh —— League 代际训练端到端编排: 14 专员 barrier 联盟 → meta
+# train_league.sh —— League 代际训练端到端编排(V2.1): 13 攻击专员 + 1 防守专员,无 meta
 #
 # 用法:
 #   bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke]
 #   可选: [--seed N] [--def-dist-ref X] [--def-escape-warmup N] [--theta X] [--attack-w-taken X]
 #
-# --smoke: 专员 G=3/ΔU=2/num_envs=64,meta 4u,用于全链路冒烟。
+# --smoke: 专员 G=3/ΔU=2/num_envs=64,用于全链路冒烟。
 
 set -u
 if [ $# -lt 2 ]; then
@@ -235,26 +235,9 @@ while true; do
   sleep 10
 done
 
-echo "== [4/4] Meta League 训练 =="
-META_GPU=${GPU_LIST[0]}
-META_ARGS=(--run-dir "$RUN_ROOT/meta" --sync-dir "$SYNC_DIR" --device cuda:0 \
-  --num-envs "$META_ENVS" --total-updates "$META_TOTAL" --final-gen "$GEN_COUNT" \
-  --seed "$SEED" --meta-w-dealt "$META_W_DEALT" --meta-w-taken "$META_W_TAKEN")
-if [ "$SMOKE" -eq 1 ]; then
-  META_ARGS+=(--smoke)
-fi
-if [ -n "$THETA" ]; then
-  META_ARGS+=(--theta "$THETA")
-fi
-MUJOCO_GL=osmesa CUDA_VISIBLE_DEVICES=$META_GPU "$PY" train_league_meta.py \
-  "${META_ARGS[@]}" > "$RUN_ROOT/meta.console.log" 2>&1
-rc=$?
-if [ "$rc" -ne 0 ]; then
-  echo "[error] meta 训练失败(exit $rc),tail:" >&2
-  tail -80 "$RUN_ROOT/meta.console.log" >&2 || true
-  exit "$rc"
-fi
-
-echo "== 完成 =="
-echo "最终策略: $RUN_ROOT/meta/final_policy.pt"
-echo "评估示例: $PY meta_spec_eval.py --league-root $RUN_ROOT --meta-path $RUN_ROOT/meta/final_policy.pt --out-prefix $RUN_ROOT/meta_eval"
+echo "== 完成(V2.1:无 meta 阶段,SPEC_V2_1 §1)=="
+echo "13 攻击专员 + 1 防守专员 final_policy 就绪:"
+for i in $(seq 0 $((N_SEATS-1))); do
+  echo "  $RUN_ROOT/spec/agent$i/final_policy.pt"
+done
+echo "跨 tracker 对比评估:用 A 的攻击者打 B 的防守者,反之亦然(per-robot tracker 评估基建待定)"

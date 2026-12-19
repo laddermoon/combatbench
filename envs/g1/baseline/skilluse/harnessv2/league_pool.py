@@ -186,19 +186,22 @@ class Ledger:
         self.S: defaultdict[Key, float] = defaultdict(float)
 
     def margin(self, dealt: float, taken: float) -> float:
+        """V2.1 签判定制(SPEC_V2_1 §9):dealt 通道 = 攻击者视角段落 K 和 Z;
+        攻击者 ledger margin=Z,防守者 ledger margin=−Z(零和一致),taken 弃用。"""
+        del taken
         if self.role == 'attacker':
-            return 2.0 * dealt - taken
+            return dealt
         if self.role == 'defender':
-            return -taken
-        return dealt - taken
+            return -dealt
+        return dealt
 
     def outcome(self, margin: float, length: int) -> float:
+        """V2.1:纯符号判定,θ 退役——Z>0 攻击方胜,Z<0 防守方胜,Z=0 平。"""
         if length <= 0:
             raise ValueError(f'段长必须为正: {length}')
-        theta_l = self.theta * float(length) / float(self.t_max)
-        if margin > theta_l:
+        if margin > 0.0:
             return 1.0
-        if margin < -theta_l:
+        if margin < 0.0:
             return 0.0
         return 0.5
 

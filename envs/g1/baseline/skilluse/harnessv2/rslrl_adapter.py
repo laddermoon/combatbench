@@ -52,13 +52,15 @@ class MacroCombatVecEnv:
                  w_hit=100.0, w_face=0.05, w_dist=0.02, w_fall=50.0, w_fall_opp=10.0,
                  w_dealt=None, w_taken=None,
                  theta_lo=0.5236, theta_hi=1.5708, d_free=0.7, lib=V4, tracker=None,
-                 trunc_min: int | None = None, trunc_max: int | None = None):
+                 trunc_min: int | None = None, trunc_max: int | None = None,
+                 defender_rb=None):
         self.num_envs = num_envs
         self.device = device
         self.num_actions = 1  # 离散标量动作(n_choices 选 1)——storage 形状 (steps,nenv,1)
         self.h = GraphHarness(num_envs=num_envs, device=device, seed=seed,
                               auto_reset=True, lib=lib,
-                              tracker=tracker or __import__('os').environ.get('SKILL_TRACKER', 'supermimic'))
+                              tracker=tracker or __import__('os').environ.get('SKILL_TRACKER', 'supermimic'),
+                              defender_rb=defender_rb)
         self.n_choices = self.h.n_anchors
         self.h.reset()
         self.h.reset_macro()
@@ -191,6 +193,17 @@ class MacroCombatVecEnv:
         """
         raise NotImplementedError('get_action_mask_bias 需要角色掩码,由 LeagueCombatVecEnv 实现')
 
+    # ---------- V2.1: 奖励装配与角色钩子(league_envs 实现) ----------
+    def _assemble_reward(self, extras, theta, d):
+        """V2.1(SPEC_V2_1 §6):返回 (rew[n], k_att[n], info dict)。
+        k_att = 攻击者视角零和核心(命中计分 + R_down×防守者倒地)。
+        基类无角色概念,league 子类必须实现。"""
+        raise NotImplementedError('_assemble_reward 需要角色知识,由 LeagueCombatVecEnv 实现')
+
+    def _defender_rb(self):
+        """防守者 robot 索引:攻击者席位训练=1(对手 robot_b);防守者席位=0(学习者自己)。"""
+        return 1
+
     # ---------- League 记账钩子(默认关闭;league_envs 覆盖) ----------
     def _on_macro_damage(self, dmg_dealt, dmg_taken, extras=None, distance=None):
         """每个 macro 在 reset/关段前调用,伤害先计入进行中段。"""
@@ -245,7 +258,7 @@ class MacroCombatVecEnv:
         _obs, _rew_env, done, extras = self.h.macro_step(act_a, act_b)
         self.episode_length_buf += 1
 
-        # ---- 奖励参数化:V2 攻击专员 dealt 改为原子段门控(规格 §4) ----
+        # ---- V2.1 奖励装配(SPEC_V2_1 §6,league_envs 实现) ----
         dmg_dealt = extras['dmg_dealt']
         dmg_taken = extras['dmg_taken']
         fell_a = extras['fell_a']
@@ -253,34 +266,36 @@ class MacroCombatVecEnv:
         d = self.h.pair_distance()
         p_face = self.w_face * theta
         p_dist = self.w_dist * (d - self.d_free).clamp(min=0)
-        p_fall = self.w_fall * fell_a.float() - self.w_fall_opp * extras['fell_b'].float()
-        credit = self._attack_credit(dmg_dealt, extras)
-        rew = self.w_dealt * credit - self.w_taken * dmg_taken - p_face - p_dist - p_fall
+        rew, k_att, rew_info = self._assemble_reward(extras, theta, d)
 
-        # ---- terminal/truncation 分解 + 随机截断 ----
-        terminated_any = extras['terminated_any'].bool()
+        # ---- terminal/truncation 分解 + 随机截断(V2.1 SPEC §5) ----
+        # mjlab 层终止只剩 round_timeout(ko 已删);防守者倒地 = 真终止,
+        # 在 vecenv 层裁决并按随机截断同一路径显式复位。
+        env_terminated = extras['terminated_any'].bool()   # mjlab 层真终止(V2.1 应为全 False)
         timeout_any = extras['timeout_any'].bool()
-        natural_done = terminated_any | timeout_any
-        if not torch.equal(done.bool(), natural_done):
-            raise RuntimeError('macro_step done 与 terminated/timeout 分解不一致')
+        fell_def = extras['fell_a'].bool() if self._defender_rb() == 0 else extras['fell_b'].bool()
+        env_done = env_terminated | timeout_any            # mjlab auto-reset 覆盖的行
+        if not torch.equal(done.bool(), env_done):
+            raise RuntimeError('macro_step done 与 mjlab 层 terminated/timeout 分解不一致')
+        terminated_all = env_terminated | fell_def         # 真终止(不 bootstrap)
         random_trunc = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         if self.trunc_enabled:
-            random_trunc = (self.episode_length_buf >= self.trunc_T) & ~natural_done
-        final_done = natural_done | random_trunc
-        # KO 优先:同一 macro 同时出现 terminal 与 timeout 时按 terminal,不做 bootstrap。
-        time_outs = (timeout_any | random_trunc) & ~terminated_any
+            random_trunc = (self.episode_length_buf >= self.trunc_T) & ~env_done & ~fell_def
+        final_done = env_done | fell_def | random_trunc
+        # 倒地终止优先:同一 macro 同时 terminal 与 timeout 时按 terminal,不做 bootstrap。
+        time_outs = (timeout_any | random_trunc) & ~terminated_all
 
-        # League 段记账:本 macro 伤害先计入旧段,然后才因回合结束关段。
-        # P1-1: 账本 dealt 用奖励口径 credit(防守/meta 时 credit==dealt 语义不变)
-        self._on_macro_damage(credit, dmg_taken, extras=extras, distance=d)
+        # League 段记账:本 macro 计分先计入旧段,然后才因回合结束关段。
+        # V2.1:dealt 通道 = 攻击者视角 K(签判定制,SPEC_V2_1 §9)。
+        self._on_macro_damage(k_att, dmg_taken, extras=extras, distance=d)
 
         # ---- done / reset ----
         did = final_done.nonzero(as_tuple=False).squeeze(-1)
         if len(did):
             self._close_episode_segments(did)
-            forced_ids = random_trunc.nonzero(as_tuple=False).squeeze(-1)
+            # mjlab auto-reset 只覆盖 env_done 行;倒地终止与随机截断必须显式复位。
+            forced_ids = (final_done & ~env_done).nonzero(as_tuple=False).squeeze(-1)
             if len(forced_ids):
-                # 自然 done 已由 mjlab auto-reset 物理重置;随机截断必须显式重置。
                 self._force_reset_physical(forced_ids)
             self.h.reset_envs_macro(did)
             self.episode_length_buf[did] = 0
@@ -291,12 +306,13 @@ class MacroCombatVecEnv:
         self._obs_cache = self._obs_all()
         dones = final_done.clone().float()
         ex = {'time_outs': time_outs.float(),
-              'terminated_any': terminated_any.float(),
+              'terminated_any': terminated_all.float(),
               'timeout_any': timeout_any.float(),
               'random_trunc': random_trunc.float(),
               'dmg_dealt': dmg_dealt, 'dmg_taken': dmg_taken,
-              'p_face': p_face, 'p_dist': p_dist, 'p_fall': p_fall,
-              'fell_a': fell_a.float(), 'fell_b': extras['fell_b'].float()}
+              'p_face': p_face, 'p_dist': p_dist,
+              'fell_a': fell_a.float(), 'fell_b': extras['fell_b'].float(),
+              'k_att': k_att, **rew_info}
         return self.get_observations(), rew, dones, ex
 
     def reset(self):

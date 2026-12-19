@@ -185,8 +185,9 @@ class MotionGraphLibrary:
 class GraphHarness:
     def __init__(self, num_envs, device='cuda:0', checkpoint=None,
                  padded_manifest=None, seed=0, auto_reset=False, lib=None,
-                 render_mode=None, fall_height=0.45, tracker='supermimic'):
-        from mjlab_combat import make_g1_combat_env
+                 render_mode=None, fall_height=0.45, tracker='supermimic',
+                 defender_rb=None):
+        from mjlab_combat import make_g1_combat_env_cfg
         sys.path.insert(0, str(SM / 'scripts'))
         from sm_port.metadata import robot_metadata
         from sm_port.patches import apply_patches
@@ -217,8 +218,19 @@ class GraphHarness:
                 f'padded manifest 不存在: {padded_manifest}; '
                 '锚点库需先由 data/build_library_*.py 构建')
         self.graph_lib = MotionGraphLibrary(padded_manifest, num_envs, device)
-        self.env = make_g1_combat_env(num_envs=num_envs, device=device, seed=seed, auto_reset=auto_reset,
-                                      render_mode=render_mode)
+        # ---- V2.1 env 定制(SPEC_V2_1 §5,不碰共享 mjlab_combat 代码) ----
+        # 1. 删 ko 终止项:HP 流制退场,防守者倒地即 KO(vecenv 层裁决);
+        # 2. 追加 strike_contact sensor:打击接触的物理事实记录(seat 无关)。
+        cfg = make_g1_combat_env_cfg(num_envs=num_envs, seed=seed, auto_reset=auto_reset)
+        if 'ko' not in cfg.terminations:
+            raise RuntimeError('mjlab_combat env cfg 缺少 ko 终止项——上游结构变化,需重审 V2.1 注入')
+        del cfg.terminations['ko']
+        from strike_sensor import StrikeContactSensorCfg
+        cfg.scene.sensors = tuple(cfg.scene.sensors) + (StrikeContactSensorCfg(decimation=4),)
+        from mjlab.envs import ManagerBasedRlEnv
+        self.env = ManagerBasedRlEnv(cfg=cfg, device=device, render_mode=render_mode)
+        self._strike_sensor = self.env.scene['strike_contact']
+        self.defender_rb = defender_rb  # 防守者 robot 索引(None=双机器人全池,旧行为)
         self.render_hook = None
 
         if True:
@@ -293,7 +305,9 @@ class GraphHarness:
         self.c_n_anchor = torch.as_tensor([int(m['n_anchor']) for m in clips_meta],
                                           dtype=torch.long, device=device)
         from atom_table import load_atom_table
-        self.atom_tab = load_atom_table(clips_meta, ainfo['anchors'], device)
+        from specialist_common import attack_clip_ids as _attack_clip_ids
+        self.atom_tab = load_atom_table(clips_meta, ainfo['anchors'], device,
+                                        attack_clips=set(_attack_clip_ids(self.libdir)))
 
         # ---- 随机 reset 状态池(移动+起身 clip 标注段帧) ----
         self.reset_pool = None
@@ -309,6 +323,7 @@ class GraphHarness:
         POOL_CATS = ('advance', 'retreat', 'sidestep', 'turn', 'bounce', 'idle', 'getup')
         meta = json.load(open(self.libdir / 'clips_meta.json'))
         jp_l, jv_l, quat_l, z_l, lv_l, av_l = [], [], [], [], [], []
+        getup_l = []
         n_frames = 0
         d = None
         for m in meta:
@@ -332,6 +347,7 @@ class GraphHarness:
             av = torch.cat([av_xy, av[:, 2:]], dim=-1)
             jp_l.append(jp); jv_l.append(jv); quat_l.append(nq)
             z_l.append(rz); lv_l.append(lv); av_l.append(av)
+            getup_l.append(torch.full((L,), cat == 'getup', dtype=torch.bool))
             n_frames += L
         dev = self.device
         self.reset_pool = {
@@ -340,7 +356,14 @@ class GraphHarness:
             'lin_vel': torch.cat(lv_l).to(dev), 'ang_vel': torch.cat(av_l).to(dev),
             'joint_names': tuple(d['joint_names'].tolist()),
         }
-        print(f'[harness] reset pool: {n_frames} frames')
+        # V2.1(SPEC_V2_1 §5.3):防守者初始姿态不得取自起身 clip
+        # (倒地即终止,起身帧开场就是倒地姿态 ⇒ 开场第一控制步即终止,退化)。
+        is_getup = torch.cat(getup_l).to(dev)
+        nogetup = torch.nonzero(~is_getup, as_tuple=False).squeeze(-1)
+        if len(nogetup) < int(0.5 * n_frames):
+            raise RuntimeError(f'reset pool nogetup 帧数异常: {len(nogetup)}/{n_frames}(起身 clip 占比不应过半)')
+        self.reset_pool['nogetup_idx'] = nogetup
+        print(f'[harness] reset pool: {n_frames} frames(nogetup {len(nogetup)})')
 
     def apply_random_init(self, env_ids):
         """随机状态初始化: 池帧 + 随机位置(距边>=0.8m,间距>=1m) + 随机朝向。"""
@@ -370,7 +393,11 @@ class GraphHarness:
         yaw = 2 * torch.pi * torch.rand(n, 2, device=dev)
 
         for rb, which in ((0, 'robot_a'), (1, 'robot_b')):
-            sel = torch.randint(P, (n,), device=dev)
+            if self.defender_rb is not None and rb == self.defender_rb:
+                idx_pool = self.reset_pool['nogetup_idx']
+                sel = idx_pool[torch.randint(len(idx_pool), (n,), device=dev)]
+            else:
+                sel = torch.randint(P, (n,), device=dev)
             yq = yaw_quat_torch(yaw[:, rb])
             quat = quat_mul_torch(yq, self.reset_pool['root_quat'][sel])
             lv0 = self.reset_pool['lin_vel'][sel]
@@ -584,8 +611,13 @@ class GraphHarness:
         atom_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)   # robot_a 播放帧 ∈ [s,e]
         atom_b_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)
         motion_a_steps = torch.zeros(L, n, dtype=torch.long, device=dev)
+        motion_b_steps = torch.zeros(L, n, dtype=torch.long, device=dev)   # V2.1: 计分需双边
+        frame_a_steps = torch.zeros(L, n, dtype=torch.long, device=dev)    # V2.1: 打击窗口半开判定
+        frame_b_steps = torch.zeros(L, n, dtype=torch.long, device=dev)
         locked_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)  # 逐控制步锁态(摔倒率/locked_frac)
         fall_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)    # 逐控制步摔倒边沿(atom_fall_rate 归因)
+        strike_steps = torch.zeros(L, n, 2, 4, 2, dtype=torch.bool, device=dev)  # V2.1 打击接触矩阵
+        active_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)   # 逐控制步回合内有效行
         for step_i in range(self.macro_len):
             active = ~done_any  # auto-reset 后同一 macro 的剩余控制步属于下一回合,不计入本 macro
             actions = torch.zeros(n, 2, 29, device=dev)
@@ -614,7 +646,17 @@ class GraphHarness:
             atom_a_steps[step_i] = self.atom_tab.in_atom_frames(self.motion_id[:, 0], self.frame_id[:, 0]) & active
             atom_b_steps[step_i] = self.atom_tab.in_atom_frames(self.motion_id[:, 1], self.frame_id[:, 1]) & active
             motion_a_steps[step_i] = self.motion_id[:, 0]
+            motion_b_steps[step_i] = self.motion_id[:, 1]
+            frame_a_steps[step_i] = self.frame_id[:, 0]
+            frame_b_steps[step_i] = self.frame_id[:, 1]
             locked_a_steps[step_i] = self.atom_tab.locked(self.motion_id[:, 0], self.frame_id[:, 0]) & active
+            # V2.1 打击接触:终止行实时缓冲已被 auto-reset 清零,读 prereset 快照;其余行读实时值
+            reset_rows = (terminated | time_out).bool()
+            hits_now = torch.where(reset_rows[:, None, None, None],
+                                   self._strike_sensor.step_hits_prereset,
+                                   self._strike_sensor.step_hits)
+            strike_steps[step_i] = hits_now & active[:, None, None, None]
+            active_steps[step_i] = active
             terminated_any |= terminated.bool()
             timeout_any |= time_out.bool()
             env_term |= (terminated | time_out).bool()
@@ -656,5 +698,11 @@ class GraphHarness:
                                                'jump_post_a': jump_post,            # [n] 跳入 post
                                                'jump_target_a': jump_target_a,      # [n] 跳转目标锚点(-1=续播)
                                                'fall_a_steps': fall_a_steps,        # [L,n] 逐控制步摔倒边沿
+                                               # ---- V2.1 打击计分输入 ----
+                                               'motion_b_steps': motion_b_steps,    # [L,n]
+                                               'frame_a_steps': frame_a_steps,      # [L,n] 逐控制步帧号
+                                               'frame_b_steps': frame_b_steps,      # [L,n]
+                                               'strike_steps': strike_steps,        # [L,n,2,4,2] 打击接触矩阵
+                                               'active_steps': active_steps,        # [L,n] 逐控制步有效行
                                                }
 
