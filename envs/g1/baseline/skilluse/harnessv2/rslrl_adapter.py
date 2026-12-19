@@ -1,16 +1,13 @@
-"""rsl-rl VecEnv 适配器:macro harness + 奖励方案 + 冻结对手轮换。
+"""rsl-rl VecEnv 适配器:macro harness + V2.1 打击计分制奖励 + 冻结对手轮换。
 
-奖励(默认与 v1 完全一致):
-  R = w_dealt*dmg_dealt - w_taken*dmg_taken - w_face*max(0,θ-30°) - w_dist*max(0,d-0.7)
-  默认 w_dealt=w_taken=w_hit=100,即旧式 w_hit*(dealt-taken)。
-  shaping 在 macro 结束后评估;打击/被击为 5 个控制步的伤害量累积。
-
-终止语义(League r2):
-  - KO 是真终止(time_outs=0);
+V2.1(SPEC_V2_1 §5/§6):
+  - 奖励在 league_envs._assemble_reward 装配:r = sign·K + shaping,
+    K = 打击命中计分(命中 +1/+3、未命中 -1)+ R_down×防守者倒地;sign 按席位角色 ±1;
+  - 防守者倒地 = 真终止(time_outs=0 不 bootstrap);攻击者倒地不终止,仅 w_fs 弱惩罚;
   - 环境固定超时与训练用随机截断都是 truncation(time_outs=1),由 rsl-rl 做 bootstrap;
-  - 随机截断仅在 trunc_min 非 None 时开启,评测/旧流程默认关闭。
+  - KO/HP 制已删除(combat_damage sensor 仍在,仅作物理观察量,不进奖励)。
 
-对手:同构 MLPModel(含 categorical 分布),经 masked stochastic forward 推理。
+对手:league 版本池掩码 actor,经 version_pool.infer(mask_bias=...) 推理(三处掩码一致)。
 """
 from __future__ import annotations
 
@@ -177,12 +174,7 @@ class MacroCombatVecEnv:
         """episode 结束时重抽对手。默认均匀;子类可覆盖实现加权/角色编排。"""
         self.opp_assign[did] = torch.randint(len(self.opp_pool), (len(did),), device=self.device)
 
-    # ---------- V2: 攻击收益门控与动态掩码接口 ----------
-    def _attack_credit(self, dmg_dealt, extras):
-        """计入奖励的攻击输出。默认全部 dealt(meta/防守语义);
-        攻击专员由 league 子类覆盖为原子段门控(规格 §4:仅自己 clip [s,e] 内的 dealt)。"""
-        return dmg_dealt
-
+    # ---------- V2: 动态掩码接口 ----------
     def get_action_mask_bias(self):
         """学习者(robot_a)当步动态掩码 + free 标记,rslrl_v2 runner 每步调用。
 

@@ -296,17 +296,6 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self._last_scorer_out = sc
         return rew, k_att, info
 
-    # ---------- V2: 攻击专员原子段门控(规格 §4) ----------
-    def _attack_credit(self, dmg_dealt, extras):
-        """攻击专员:只计自己 clip 原子段 [s,e] 内造成的伤害(逐控制步判定);
-        防守/meta 沿用全量 dealt(防守 w_dealt=0 本就不计,meta 规格为全部伤害)。"""
-        if self.my_role != 'attacker' or self.own_attack_clip < 0:
-            return dmg_dealt
-        dmg_steps = extras['dmg_dealt_steps']          # [L,n] robot_a 逐控制步输出伤害
-        in_atom = extras['atom_a_steps'].float()       # [L,n] 播放帧 ∈ 当前 clip [s,e]
-        own = (extras['motion_a_steps'] == self.own_attack_clip).float()
-        return (dmg_steps * in_atom * own).sum(dim=0)
-
     # ---------- 段记账钩子 ----------
     def _close_and_record(self, env_ids, require_active: bool):
         env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
@@ -397,8 +386,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             st['v2_entry_hist'][int(aidx)] += 1
             clip = int(self.h.a_motion[aidx].item())
             st['v2_atom_start_by_clip'][clip] += 1
-        # atom_dmg_share: 原子段帧内 dealt / 全部 dealt(任意原子段 clip 口径;
-        # 攻击专员奖励口径的更严版本由 _attack_credit 保证,这里是行为观察指标)
+        # atom_dmg_share: 原子段帧内 dealt / 全部 dealt(任意原子段 clip 口径);
+        # V2.1 奖励不使用伤害量,此为行为观察指标(伤害 sensor 仍在,仅作物理度量)
         atom = extras['atom_a_steps'].float()
         dealt_steps = extras['dmg_dealt_steps']
         st['v2_atom_dmg'] += float((dealt_steps * atom).sum().item())

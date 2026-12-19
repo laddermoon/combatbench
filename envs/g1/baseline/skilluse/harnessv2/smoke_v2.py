@@ -37,7 +37,7 @@ def main():
     env = LeagueCombatVecEnv(
         num_envs=32, device=dev, seed=0, lib=AMASS_RF,
         masks=masks, agent_id=0, n_attack=n_attack, league_mode='specialist',
-        w_dealt=100.0, w_taken=50.0, trunc_min=None)  # 关随机截断,机制层可控
+        trunc_min=None)  # 关随机截断,机制层可控
     h = env.h
     print('[smoke] env ready', flush=True)
 
@@ -121,41 +121,48 @@ def main():
     check('unlock after reaching e', unlocked, f'steps={steps}')
     check('no invariant violation (no exception above)', True)
 
-    # ---------- L2 奖励门控 ----------
-    print('L2: 攻击专员奖励门控(数值构造)', flush=True)
-    # 构造假 extras:步 0 在非 own clip 原子段,步 1 在 own clip 原子段内,步 2 在 own clip 但原子段外
-    L, n = 5, 32
-    fake = {
-        'dmg_dealt_steps': torch.ones(L, n, device=dev),
-        'atom_a_steps': torch.zeros(L, n, dtype=torch.bool, device=dev),
-        'motion_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
-    }
-    fake['atom_a_steps'][0] = True   # 原子段内,但 motion=0 非 own(own!=0 前提——roundhouse 是 clip0!
-    fake['motion_a_steps'][0] = (own_clip + 1) % 29
-    fake['atom_a_steps'][1] = True   # own clip 原子段内 → 计
-    fake['motion_a_steps'][1] = own_clip
-    fake['atom_a_steps'][2] = False  # own clip 但不在原子段 → 不计
-    fake['motion_a_steps'][2] = own_clip
-    fake['atom_a_steps'][3] = True   # 原子段内 own clip → 计
-    fake['motion_a_steps'][3] = own_clip
-    credit = env._attack_credit(None, fake)
-    expect = torch.full((n,), 2.0, device=dev)  # 只有步 1、3 计入
-    check('attack credit gating exact', bool(torch.allclose(credit, expect)),
-          f'got {credit[0].item()} expect 2.0')
+    # ---------- L2 奖励分解一致性(V2.1 SPEC §6) ----------
+    print('L2: V2.1 奖励分解一致性(真实数据不变量)', flush=True)
+    # env.step 触发对手推理——先 bootstrap 版本池(随机初始权重,机制验证不关心质量)
+    from league_envs import build_masked_actor
+    for seat in range(n_attack + 1):
+        env.version_pool.add_actor((seat, 0), build_masked_actor(env.num_obs, env.n_choices, masks[seat], dev, None))
+    allids0 = torch.arange(env.num_envs, device=dev)
+    env._reassign_opponents(allids0)
+    env._start_episode_segments(allids0)
+    # 用真实 macro_step 的 extras 验证装配算术:rew == sign·k_att + shaping 分解。
+    # 攻击席位 sign=+1;shaping = -p_face - p_dist - idle_pen - w_fs·fell_a。
+    act_a = h.a_cont_of[h.current_anchors(0)].clamp(min=0)
+    act_b = h.a_cont_of[h.current_anchors(1)].clamp(min=0)
+    obs_t, rew_t, done_t, ex_t = env.step(act_a.unsqueeze(-1).clone())
+    # ex 各分量由 adapter 在同一 macro 数据上计算;逐项重算装配式
+    recon = (ex_t['k_att'] - ex_t['p_face'] - ex_t['p_dist']
+             - ex_t['idle_pen'] - env.w_fs * ex_t['fell_a'])
+    check('reward decomposition exact on real data',
+          bool(torch.allclose(rew_t, recon, atol=1e-5)),
+          f'max err={float((rew_t - recon).abs().max()):.2e}')
+    check('k_att = hit + miss_pen + r_down*fell_def consistent',
+          bool(torch.allclose(
+              ex_t['k_att'],
+              ex_t['hit_points'] + ex_t['miss_pen'] + env.r_down * ex_t['fell_b'],
+              atol=1e-5)),
+          'k_att 三分量分解')
+    # scorer 键存在性(V2.1 计分链路接线的回归守卫)
+    for k in ('hit_points', 'miss_pen', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits', 'misses'):
+        check(f'extras has scorer key {k}', k in ex_t)
 
     # ---------- L3 PPO 训练链路 ----------
     print('L3: PPO smoke 3 updates', flush=True)
     env2 = LeagueCombatVecEnv(
         num_envs=64, device=dev, seed=1, lib=AMASS_RF,
         masks=masks, agent_id=0, n_attack=n_attack, league_mode='specialist',
-        w_dealt=100.0, w_taken=50.0, trunc_min=150, trunc_max=300)
+        trunc_min=150, trunc_max=300)
     from rslrl_v2.runners.on_policy_runner import OnPolicyRunner
     cfg = make_cfg(n_choices=env2.n_choices)
     cfg['num_steps_per_env'] = 16
     runner = OnPolicyRunner(env2, cfg, log_dir='/tmp/smoke_v2_run', device=dev)
     # gen0 快照入池(模拟 league 编排的自举)
     sd0 = cpu_state_dict(runner.alg._raw_actor)
-    from league_envs import build_masked_actor
     # league 编排中 14 席位各自写 gen0;smoke 用同一权重充全部席位(仅验证链路)
     for seat in range(n_attack + 1):
         opp = build_masked_actor(env2.num_obs, env2.n_choices, masks[seat], dev, sd0)
@@ -167,10 +174,14 @@ def main():
     runner.learn(num_learning_iterations=3, init_at_random_ep_len=False)
     st = env2.pop_stats()
     print(f"  locked_frac={st['locked_frac']:.3f} atom_start={st['atom_start_count']} "
-          f"atom_dmg_share={st['atom_dmg_share']:.3f} post_entry={st['post_entry_count']}", flush=True)
+          f"hit_rate={st['hit_rate']:.3f} miss_rate={st['miss_rate']:.3f} "
+          f"exec/macro={st['exec_per_macro']:.3f}", flush=True)
     check('3 updates completed without crash', True)
     check('locked_frac finite in [0,1]', 0.0 <= st['locked_frac'] <= 1.0)
     check('stats keys present', 'entry_hist' in st and 'atom_fall_rate' in st)
+    check('V2.1 stats keys present',
+          all(k in st for k in ('hit_rate', 'miss_rate', 'core_share', 'exec_per_macro', 'mean_k_per_macro')),
+          'hit_rate/miss_rate/core_share/exec_per_macro/mean_k_per_macro')
 
     print(f"\n=== SMOKE RESULT: {len(PASS)} pass, {len(FAIL)} fail ===", flush=True)
     if FAIL:

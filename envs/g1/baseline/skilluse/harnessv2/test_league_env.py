@@ -1,6 +1,14 @@
-"""League 环境层集成冒烟测试:终止语义/随机截断/奖励参数化。
+"""League 环境层集成测试(V2.1 打击计分制,SPEC_V2_1)。
 
-这些测试会真实构造 mjlab combat 环境,比普通单测慢;默认用 2-4 个 env 控制开销。
+V2.1 语义对照(旧 V2.0 伤害制测试已全部重写):
+  - KO/HP 制删除——防守者倒地 = 真终止(±R_down,time_outs=0 不 bootstrap);
+  - 攻击者倒地不终止,仅 w_fs 弱惩罚(SPEC §6);
+  - 奖励 = sign·K + shaping;K = 命中计分(hit_points+miss_pen) + R_down×防守者倒地;
+  - 随机截断语义不变(truncation,time_outs=1)。
+
+分两层:
+  逻辑层  —— 伪造 extras 驱动真实 scorer+assembly,逐分量精确验证;
+  物理层  —— 真实 env 传送制造倒地,验证终止语义端到端。
 """
 from __future__ import annotations
 
@@ -13,70 +21,234 @@ import torch
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
-from rslrl_adapter import MacroCombatVecEnv, AMASS_RF  # noqa: E402
+from league_envs import LeagueCombatVecEnv, build_masked_actor  # noqa: E402
+from specialist_common import build_masks, attack_clip_ids  # noqa: E402
+from strike_parts import seat_group_matrix  # noqa: E402
+from rslrl_adapter import AMASS_RF  # noqa: E402
+from graph_harness import yaw_quat_torch  # noqa: E402
 
 DEVICE = 'cuda:0' if torch.cuda.is_available() else 'cpu'
 
+_ENVS = {}
 
-def make_env(num_envs=2, **kwargs):
-    env = MacroCombatVecEnv(num_envs=num_envs, device=DEVICE, seed=0, lib=AMASS_RF, **kwargs)
-    actor = env._make_actor().to(DEVICE).eval()
-    env.opp_pool = [actor]
-    env.opp_assign.zero_()
+
+def make_league_env(agent_id=0, num_envs=2, **kwargs):
+    """构造 league env 并按席位 bootstrap 版本池(随机初始权重,仅验证机制)。"""
+    kwargs.setdefault('trunc_min', None)
+    masks, n_attack = build_masks()
+    env = LeagueCombatVecEnv(
+        num_envs=num_envs, device=DEVICE, seed=0, lib=AMASS_RF,
+        masks=masks, agent_id=agent_id, n_attack=n_attack, league_mode='specialist', **kwargs)
+    for seat in range(n_attack + 1):
+        opp = build_masked_actor(env.num_obs, env.n_choices, masks[seat], DEVICE, None)
+        env.version_pool.add_actor((seat, 0), opp)
+    allids = torch.arange(env.num_envs, device=DEVICE)
+    env._reassign_opponents(allids)
+    env._start_episode_segments(allids)
     return env
 
 
-class TestTerminationAndTruncation(unittest.TestCase):
-    def test_random_truncation_exact_step_and_hp_reset(self):
-        env = make_env(num_envs=2, trunc_min=3, trunc_max=3)
-        actions = torch.zeros(env.num_envs, 1, device=DEVICE)
+def get_env(agent_id=0, num_envs=2, **kwargs):
+    """模块级缓存:env 构造重,相同配置复用(注意物理测试会弄脏状态,不复用)。"""
+    key = (agent_id, num_envs, tuple(sorted(kwargs.items())))
+    if key not in _ENVS:
+        _ENVS[key] = make_league_env(agent_id=agent_id, num_envs=num_envs, **kwargs)
+    return _ENVS[key]
+
+
+def fake_extras(env, n, L=5):
+    """伪造一个 macro 的逐控制步 extras——驱动真实 StrikeScorer.process_macro。"""
+    dev = DEVICE
+    return {
+        # motion 默认 -1(非任何 clip)——zeros 会恰好等于 seat0 own clip(roundhouse=clip0)
+        # 导致每个伪造用例都误触发执行状态机并跨用例污染。
+        'motion_a_steps': torch.full((L, n), -1, dtype=torch.long, device=dev),
+        'motion_b_steps': torch.full((L, n), -1, dtype=torch.long, device=dev),
+        'frame_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
+        'frame_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
+        'strike_steps': torch.zeros(L, n, 2, 4, 2, dtype=torch.bool, device=dev),
+        'active_steps': torch.ones(L, n, dtype=torch.bool, device=dev),
+        'fell_a': torch.zeros(n, dtype=torch.bool, device=dev),
+        'fell_b': torch.zeros(n, dtype=torch.bool, device=dev),
+        'locked_bnd_a': torch.ones(n, dtype=torch.bool, device=dev),  # 默认锁定(免 idle 干扰)
+    }
+
+
+def script_execution(env, ex, env_id, grp, with_hit):
+    """编排一次完整执行:frame 5 起手(锁定)→ 窗口内(可命中)→ frame≥e 结束。"""
+    own = int(attack_clip_ids()[0])          # 测试用攻击席位 0;env.scorer 构造时配置 rb=0
+    s = int(env.h.atom_tab.c_atom_s[own]); e = int(env.h.atom_tab.c_atom_e[own])
+    L = ex['motion_a_steps'].shape[0]
+    assert L >= 4
+    ex['motion_a_steps'][:, env_id] = own
+    ex['frame_a_steps'][:, env_id] = e               # 默认停在 e(未锁定,防重启)
+    ex['frame_a_steps'][0, env_id] = max(s - 2, 0)   # 窗口前锁定(locked_own: fr<e)
+    ex['frame_a_steps'][1, env_id] = s + 2           # 窗口内
+    ex['frame_a_steps'][2, env_id] = s + 3
+    ex['frame_a_steps'][3, env_id] = e               # 到 e 释锁 → 执行完结结算
+    if with_hit:
+        ex['strike_steps'][1, env_id, 0, grp, 1] = True  # 窗口内核心命中(dir0=A击B)
+    return s, e
+
+
+class TestRewardAssemblyV21(unittest.TestCase):
+    """SPEC §6:rew = sign·K + shaping 逐分量精确验证(逻辑层,真实 scorer+assembly)。"""
+
+    def setUp(self):
+        # 逻辑用例共享缓存 env;scorer 执行状态跨用例清零,保证隔离。
+        for env in _ENVS.values():
+            env.scorer.exec_active.zero_()
+            env.scorer.p_j.zero_()
+
+    def test_attacker_core_hit_exact(self):
+        env = get_env(agent_id=0)
+        n = 2
+        ex = fake_extras(env, n)
+        grp = max(i for i, v in enumerate(seat_group_matrix()[0][0]) if v)  # seat0 击打组(roundhouse=R_FOOT=3)
+        script_execution(env, ex, 0, grp, with_hit=True)
+        theta = torch.zeros(n, device=DEVICE)
+        d = torch.full((n,), 0.5, device=DEVICE)     # d<d_free → dist 项 0;locked → 无 idle
+        rew, k_att, info = env._assemble_reward(ex, theta, d)
+        # env0:核心命中执行 → hit_points=+3,miss_pen=0;env1:全程 motion=0 非 own clip → 无事件
+        self.assertAlmostEqual(float(k_att[0]), 3.0, places=5)
+        self.assertAlmostEqual(float(info['hit_points'][0]), 3.0, places=5)
+        self.assertAlmostEqual(float(info['exec_starts'][0]), 1.0, places=5)
+        self.assertAlmostEqual(float(info['exec_ends'][0]), 1.0, places=5)
+        self.assertAlmostEqual(float(k_att[1]), 0.0, places=5)
+        # shaping 全零(theta=0,d<d_free,locked 无 idle,无倒地)→ rew == sign·K,攻击席位 sign=+1
+        self.assertAlmostEqual(float(rew[0]), 3.0, places=5)
+        self.assertAlmostEqual(float(rew[1]), 0.0, places=5)
+
+    def test_attacker_whiff_penalty_exact(self):
+        env = get_env(agent_id=0)
+        n = 2
+        ex = fake_extras(env, n)
+        grp = 3
+        script_execution(env, ex, 0, grp, with_hit=False)   # 完整执行零接触
+        theta = torch.zeros(n, device=DEVICE)
+        d = torch.full((n,), 0.5, device=DEVICE)
+        rew, k_att, info = env._assemble_reward(ex, theta, d)
+        self.assertAlmostEqual(float(info['miss_pen'][0]), -1.0, places=5)
+        self.assertAlmostEqual(float(info['misses'][0]), 1.0, places=5)
+        self.assertAlmostEqual(float(k_att[0]), -1.0, places=5)
+        self.assertAlmostEqual(float(rew[0]), -1.0, places=5)
+
+    def test_idle_penalty_distance_gate(self):
+        env = get_env(agent_id=0)
+        n = 2
+        # free(未锁定)+ 近距离 → idle 罚;同 free + 远距离 → 无罚(SPEC §6.2)
+        ex = fake_extras(env, n)
+        ex['locked_bnd_a'][:] = False
+        theta = torch.zeros(n, device=DEVICE)
+        d_in = torch.full((n,), 0.5, device=DEVICE)    # < d_atk=1.0
+        d_out = torch.full((n,), 1.5, device=DEVICE)   # > d_atk
+        _, _, info_in = env._assemble_reward(ex, theta, d_in)
+        rew_out, _, info_out = env._assemble_reward(ex, theta, d_out)
+        self.assertAlmostEqual(float(info_in['idle_pen'][0]), env.c_idle, places=6)
+        self.assertAlmostEqual(float(info_out['idle_pen'][0]), 0.0, places=6)
+        # 远距离还有 dist shaping(d>d_free):rew = -w_dist*(1.5-0.7),不含 idle
+        expect = -env.w_dist * (1.5 - env.d_free)
+        self.assertAlmostEqual(float(rew_out[0]), expect, places=5)
+
+    def test_attacker_fall_weak_penalty(self):
+        env = get_env(agent_id=0)
+        n = 2
+        ex = fake_extras(env, n)
+        ex['fell_a'][0] = True   # 攻击者自己倒地:w_fs 弱惩罚,不进 K
+        theta = torch.zeros(n, device=DEVICE)
+        d = torch.full((n,), 0.5, device=DEVICE)
+        rew, k_att, info = env._assemble_reward(ex, theta, d)
+        self.assertAlmostEqual(float(k_att[0]), 0.0, places=5)         # 不进 K
+        self.assertAlmostEqual(float(rew[0]), -env.w_fs, places=5)     # shaping 弱惩罚
+
+    def test_defender_fall_adds_r_down(self):
+        env = get_env(agent_id=0)
+        n = 2
+        ex = fake_extras(env, n)
+        ex['fell_b'][0] = True   # 防守者(robot_b)倒地 → K += R_down
+        theta = torch.zeros(n, device=DEVICE)
+        d = torch.full((n,), 0.5, device=DEVICE)
+        rew, k_att, info = env._assemble_reward(ex, theta, d)
+        self.assertAlmostEqual(float(k_att[0]), env.r_down, places=4)
+        self.assertAlmostEqual(float(rew[0]), env.r_down, places=4)
+
+    def test_defender_seat_sign_flip(self):
+        envd = get_env(agent_id=13)  # 防守席位(n_attack=13 → seat13)
+        n = 2
+        ex = fake_extras(envd, n)
+        ex['fell_a'][0] = True   # 防守席位学习者=防守者=robot_a,自己倒地 → K_att=+R_down(攻击者视角)
+        theta = torch.zeros(n, device=DEVICE)
+        d = torch.full((n,), 0.5, device=DEVICE)
+        rew, k_att, info = envd._assemble_reward(ex, theta, d)
+        self.assertAlmostEqual(float(k_att[0]), envd.r_down, places=4)   # K 是攻击者视角,符号不变
+        self.assertAlmostEqual(float(rew[0]), -envd.r_down, places=4)    # 防守者奖励 = -K
+        # 防守席位无 idle、无 w_fs 项
+        self.assertAlmostEqual(float(info['idle_pen'][0]), 0.0, places=6)
+
+
+class TestFallTerminationPhysical(unittest.TestCase):
+    """物理层:传送制造倒地,验证 SPEC §5 终止语义端到端。"""
+
+    def _teleport_z(self, env, rb, env_row, z):
+        """传送为平躺姿态制造倒地:绕 x 轴 90° 旋转 + 低 z。
+        直立压低会让腿部深度穿模被求解器暴力弹起(v1 陷地弹飞 bug 同款),
+        z 可能在控制步测量前弹回阈值上;平躺无穿模,z 稳定低于 0.45。"""
+        which = 'robot_a' if rb == 0 else 'robot_b'
+        ent = env.h.env.scene[which]
+        ids = torch.arange(env.num_envs, device=DEVICE)
+        pos = torch.zeros(env.num_envs, 3, device=DEVICE)
+        pos[:, 2] = 0.79
+        pos[env_row, 2] = z
+        # quat (w,x,y,z):绕 x 90° = (cos45, sin45, 0, 0);非目标行保持直立
+        quat = torch.zeros(env.num_envs, 4, device=DEVICE)
+        quat[:, 0] = 1.0
+        quat[env_row, 0] = 2 ** 0.5 / 2
+        quat[env_row, 1] = 2 ** 0.5 / 2
+        root = torch.cat([pos, quat, torch.zeros(env.num_envs, 6, device=DEVICE)], dim=-1)
+        ent.write_root_state_to_sim(root, ids)
+        env.h.env.sim.forward()
+
+    def test_defender_fall_terminal_no_bootstrap(self):
+        env = make_league_env(agent_id=0, num_envs=2)   # 独立实例(物理状态会被弄脏)
+        self._teleport_z(env, rb=1, env_row=0, z=0.30)  # 防守者=robot_b 平躺到倒地阈值下
+        actions = env.h.a_cont_of[env.h.current_anchors(0)].clamp(min=0).unsqueeze(-1).clone()
+        _, _, dones, ex = env.step(actions)
+        self.assertEqual(float(ex['fell_b'][0]), 1.0, '防守者倒地事件应被检测')
+        self.assertEqual(float(dones[0]), 1.0)
+        self.assertEqual(float(ex['terminated_any'][0]), 1.0, '倒地 = 真终止')
+        self.assertEqual(float(ex['time_outs'][0]), 0.0, '真终止不 bootstrap')
+        self.assertEqual(int(env.episode_length_buf[0]), 0, '回合应已复位')
+        self.assertGreater(float(ex['k_att'][0]), 90.0, 'K 应含 +R_down=100')
+        # env1 未倒地,不受影响
+        self.assertEqual(float(dones[1]), 0.0)
+
+    def test_attacker_fall_not_terminal(self):
+        env = make_league_env(agent_id=0, num_envs=2)
+        self._teleport_z(env, rb=0, env_row=0, z=0.30)  # 攻击者=robot_a 平躺
+        actions = env.h.a_cont_of[env.h.current_anchors(0)].clamp(min=0).unsqueeze(-1).clone()
+        _, _, dones, ex = env.step(actions)
+        self.assertEqual(float(ex['fell_a'][0]), 1.0, '攻击者倒地事件应被检测')
+        self.assertEqual(float(dones[0]), 0.0, '攻击者倒地不终止(SPEC §5)')
+        self.assertEqual(float(ex['terminated_any'][0]), 0.0)
+        self.assertGreater(int(env.episode_length_buf[0]), 0, '回合继续')
+
+
+class TestTruncationV21(unittest.TestCase):
+    def test_random_truncation_exact_step(self):
+        env = make_league_env(agent_id=0, num_envs=2, trunc_min=3, trunc_max=3)
+        # cont 跟随驱动:锁定/free 态都合法(零动作会在锁定期触发不变量——机制正确履职)
+        def cont_actions():
+            return env.h.a_cont_of[env.h.current_anchors(0)].clamp(min=0).unsqueeze(-1).clone()
         for _ in range(2):
-            _, _, dones, ex = env.step(actions)
+            _, _, dones, ex = env.step(cont_actions())
             self.assertFalse(bool(dones.any()))
             self.assertFalse(bool(ex['time_outs'].any()))
-        # 人为制造非零 HP 损耗;随机截断的显式 env.reset 必须复位 combat_damage。
-        env.h.env.scene['combat_damage'].hp_a[:] = 50.0
-        _, _, dones, ex = env.step(actions)
+        _, _, dones, ex = env.step(cont_actions())
         self.assertTrue(bool(dones.all()))
-        self.assertTrue(bool(ex['time_outs'].all()))
+        self.assertTrue(bool(ex['time_outs'].all()), '随机截断是 truncation,应 bootstrap')
         self.assertTrue(bool(ex['random_trunc'].all()))
         self.assertTrue(bool((env.episode_length_buf == 0).all()))
-        hp_a = env.h.env.scene['combat_damage'].hp_a
-        self.assertTrue(bool((hp_a == 100.0).all()))
-        # 下一回合 trunc_T 已重抽;trunc_min=trunc_max=3 时仍恒为 3
-        self.assertTrue(bool((env.trunc_T == 3).all()))
-
-    def test_ko_is_terminal_not_timeout(self):
-        env = make_env(num_envs=2, trunc_min=None)
-        env.h.env.scene['combat_damage'].hp_a[0] = 0.0
-        actions = torch.zeros(env.num_envs, 1, device=DEVICE)
-        _, _, dones, ex = env.step(actions)
-        self.assertEqual(float(dones[0]), 1.0)
-        self.assertEqual(float(ex['terminated_any'][0]), 1.0)
-        self.assertEqual(float(ex['time_outs'][0]), 0.0)
-        self.assertEqual(float(ex['random_trunc'][0]), 0.0)
-        self.assertEqual(int(env.episode_length_buf[0]), 0)
-
-
-class TestRewardParameterization(unittest.TestCase):
-    def test_default_reward_matches_manual_legacy_formula(self):
-        env = make_env(num_envs=2)
-        actions = torch.zeros(env.num_envs, 1, device=DEVICE)
-        _, rew, _, ex = env.step(actions)
-        manual = 100.0 * (ex['dmg_dealt'] - ex['dmg_taken']) - ex['p_face'] - ex['p_dist'] - ex['p_fall']
-        self.assertTrue(torch.allclose(rew, manual, atol=1e-6))
-
-    def test_asymmetric_reward_matches_manual_formula(self):
-        env = make_env(num_envs=2, w_dealt=100.0, w_taken=50.0)
-        actions = torch.zeros(env.num_envs, 1, device=DEVICE)
-        _, rew, _, ex = env.step(actions)
-        manual = 100.0 * ex['dmg_dealt'] - 50.0 * ex['dmg_taken'] - ex['p_face'] - ex['p_dist'] - ex['p_fall']
-        self.assertTrue(torch.allclose(rew, manual, atol=1e-6))
-
-        env2 = make_env(num_envs=2, w_dealt=0.0, w_taken=50.0, w_dist=0.02)
-        _, rew2, _, ex2 = env2.step(actions)
-        manual2 = -50.0 * ex2['dmg_taken'] - ex2['p_face'] - ex2['p_dist'] - ex2['p_fall']
-        self.assertTrue(torch.allclose(rew2, manual2, atol=1e-6))
+        self.assertTrue(bool((env.trunc_T == 3).all()), 'trunc_T 重抽后仍为 3(min=max)')
 
 
 if __name__ == '__main__':
