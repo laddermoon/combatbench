@@ -191,11 +191,12 @@ class MotionChallengeTensorAdapter(MotionTrackerAdapter):
     def reset(self, env_ids, rb=None):
         super().reset(env_ids, rb)
         env_ids = torch.as_tensor(env_ids, device=self.device)
-        if rb is None:
-            for impl in self.impls:
-                impl.reset(env_ids)
-        else:
-            self.impls[rb].reset(env_ids)
+        with torch.inference_mode():
+            if rb is None:
+                for impl in self.impls:
+                    impl.reset(env_ids)
+            else:
+                self.impls[rb].reset(env_ids)
 
     def _state_packet(self, entity):
         data = entity.data
