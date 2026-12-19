@@ -125,6 +125,20 @@ def biased_act(actor, obs_rows: torch.Tensor, h, rb: int, env_ids=None) -> torch
         cand = cand[env_ids]
     return biased_forward(actor, obs_rows, cand)
 
+
+@torch.no_grad()
+def det_forward(actor, obs_rows: torch.Tensor, cand_rows: torch.Tensor) -> torch.Tensor:
+    """确定性推理路径(部署语义):策略输出 argmax π,混合覆盖仍作为环境规则生效。
+
+    与 biased_forward 同接口(cand 由 candidates() 预先计算)。
+    q=0 时退化为纯 argmax(无覆盖)。
+    """
+    logits = actor_logits(actor, obs_rows)
+    a = logits.argmax(dim=1)
+    if not enabled():
+        return a
+    return apply_mixture(a, torch.softmax(logits, dim=1), cand_rows)
+
 def mixture_argmax(probs: torch.Tensor, cand: torch.Tensor,
                    q: float | None = None) -> torch.Tensor:
     """确定性推理 argmax π'(诊断用): 质量只朝 cont 单向转移,

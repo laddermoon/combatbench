@@ -47,7 +47,7 @@ def load_meta_actor(path, num_obs, n_choices, device):
 
 
 @torch.no_grad()
-def run_match(h, meta, skills, spec, nenv, macros, dev):
+def run_match(h, meta, skills, spec, nenv, macros, dev, det=False):
     def obs_cat(rb):
         base = h._last_obs['actor_a'] if rb == 0 else h._last_obs['actor_b']
         return torch.cat((base, h.cat_onehot_macro(rb)), dim=-1)
@@ -61,7 +61,12 @@ def run_match(h, meta, skills, spec, nenv, macros, dev):
     prev_pick = torch.full((nenv,), -1, dtype=torch.long, device=dev)
     for t in range(macros):
         obs_a = obs_cat(0)
-        meta_pick = act_sample(meta, obs_a)
+        if det:
+            meta_pick = cont_bias.actor_logits(meta, obs_a).argmax(dim=1)
+            cand0 = cont_bias.candidates(h, 0)
+            cand1 = cont_bias.candidates(h, 1)
+        else:
+            meta_pick = act_sample(meta, obs_a)
         for idx in meta_pick.cpu().tolist():
             pick_hist[idx] += 1
         sw = (meta_pick != prev_pick) & (prev_pick >= 0)
@@ -75,9 +80,15 @@ def run_match(h, meta, skills, spec, nenv, macros, dev):
             sel = (meta_pick == seat).nonzero(as_tuple=False).squeeze(-1)
             if len(sel) == 0:
                 continue
-            td = TensorDict({'policy': obs_a[sel]}, batch_size=[len(sel)])
-            act_a[sel] = cont_bias.biased_act(skills[seat], td['policy'], h, 0, sel)
-        act_b = cont_bias.biased_act(spec, obs_cat(1), h, 1)
+            if det:
+                act_a[sel] = cont_bias.det_forward(skills[seat], obs_a[sel], cand0[sel])
+            else:
+                td = TensorDict({'policy': obs_a[sel]}, batch_size=[len(sel)])
+                act_a[sel] = cont_bias.biased_act(skills[seat], td['policy'], h, 0, sel)
+        if det:
+            act_b = cont_bias.det_forward(spec, obs_cat(1), cand1)
+        else:
+            act_b = cont_bias.biased_act(spec, obs_cat(1), h, 1)
         _, _, _, ex = h.macro_step(act_a, act_b)
         dealt += ex['dmg_dealt']
         taken += ex['dmg_taken']
@@ -128,6 +139,8 @@ def main():
     p.add_argument('--elite-root', default=str(HERE / 'runs' / 'elite_sm1' / 'spec'))
     p.add_argument('--final-gen', type=int, default=16)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--deterministic', action='store_true',
+                   help='部署语义:所有策略 argmax 输出;q>0 时混合覆盖仍作为环境规则生效')
     args = p.parse_args()
 
     dev = args.device
@@ -187,7 +200,7 @@ def main():
             spec, blob = load_version_actor(opp_path, num_obs, h.n_anchors, dev)
             h.reset()
             h.reset_macro()
-            res = run_match(h, meta, skills, spec, args.nenv, args.macros, dev)
+            res = run_match(h, meta, skills, spec, args.nenv, args.macros, dev, det=args.deterministic)
             res['role'] = blob.get('role', key)
             report[key] = res
             aggregate['wins'] += res['wins']
@@ -203,6 +216,7 @@ def main():
                   f"dealt {res['dealt_per_ep']:.2f} taken {res['taken_per_ep']:.2f}", flush=True)
         n_keys = len(opponent_list)
         report['aggregate'] = {
+            'sampling': 'deterministic' if args.deterministic else 'stochastic',
             'opponent_count': n_keys,
             'episodes_per_opponent': args.nenv,
             'wins': aggregate['wins'], 'losses': aggregate['losses'], 'draws': aggregate['draws'],
@@ -222,7 +236,7 @@ def main():
                                          num_obs, h.n_anchors, dev)
             h.reset()
             h.reset_macro()
-            res = run_match(h, meta, skills, spec, args.nenv, args.macros, dev)
+            res = run_match(h, meta, skills, spec, args.nenv, args.macros, dev, det=args.deterministic)
             res['role'] = blob.get('role', f'agent{seat}')
             report[f'seat{seat}'] = res
             print(f"[eval] seat{seat} {res['role']}: net {res['net_mean']:+.3f} "
