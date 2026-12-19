@@ -82,13 +82,9 @@ N_GPUS=${#GPU_LIST[@]}
 if [ "$N_GPUS" -le 0 ]; then
   echo "[error] --gpus 为空" >&2; exit 2
 fi
-if [ $((N_SEATS % N_GPUS)) -ne 0 ]; then
-  echo "[error] 席位数 $N_SEATS 不能被 GPU 数 $N_GPUS 均分;拒绝静默不均" >&2
-  exit 2
-fi
-PER_GPU=$((N_SEATS / N_GPUS))
+PER_GPU=$(( (N_SEATS + N_GPUS - 1) / N_GPUS ))
 
-echo "== [2/4] 专员 League 训练: seats=$N_SEATS gpus=$GPUS_CSV per_gpu=$PER_GPU =="
+echo "== [2/4] 专员 League 训练: seats=$N_SEATS gpus=$GPUS_CSV max_per_gpu=$PER_GPU =="
 SYNC_DIR="$RUN_ROOT/sync"
 mkdir -p "$SYNC_DIR" "$RUN_ROOT/spec"
 if [ -f "$SYNC_DIR/ABORT" ]; then
@@ -172,7 +168,8 @@ fi
 
 for round in $(seq 0 $((PER_GPU - 1))); do
   for gpu_idx in $(seq 0 $((N_GPUS - 1))); do
-    seat=$((gpu_idx * PER_GPU + round))
+    seat=$((round * N_GPUS + gpu_idx))
+    if [ "$seat" -ge "$N_SEATS" ]; then continue; fi
     gpu=${GPU_LIST[$gpu_idx]}
     log="$RUN_ROOT/spec/agent$seat.console.log"
     mkdir -p "$RUN_ROOT/spec/agent$seat"
