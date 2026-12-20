@@ -1,0 +1,244 @@
+"""跨 tracker 对战评估 worker(V2.2 打击计分口径)。
+
+一个进程负责一个 (攻击 tracker X, 防守 tracker Y) 配对,两种模式:
+  --mode stats : 16 并行 env(固定种子 0)× 13 个攻击席位,用 StrikeScorer 统计命中/挥空/倒地,输出 stats.json
+  --mode video : 1 env,13 个攻击席位各出一段 15 秒 50fps 对战视频
+
+实现:不改 GraphHarness。DualTracker 门面按 rb 分发 act()(rb0=攻击者 tracker X,rb1=防守者 tracker Y),
+harness 主循环零改动(与 harnessv1/cross_tracker_eval.py 同法)。X==Y(自对战)时不套门面,与训练口径一致。
+策略:攻击者 = X 的 run 的 spec/agent{seat}/final_policy.pt;防守者 = Y 的 run 的 spec/agent13/final_policy.pt。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+from tensordict import TensorDict
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from dyn_masked_categorical import NEG_INF  # noqa: E402
+from graph_harness import GraphHarness  # noqa: E402
+from league_envs import load_version_actor  # noqa: E402
+from rslrl_adapter import AMASS_RF  # noqa: E402
+from specialist_common import attack_clip_ids, build_masks  # noqa: E402
+
+N_ATTACK = 13
+DEF_SEAT = 13
+
+
+class DualTracker:
+    """按 rb 分发到两个子 tracker 的门面(rb0=攻击者侧,rb1=防守者侧)。"""
+
+    needs_raw_window = False
+
+    def __init__(self, harness, tracker_a, tracker_b):
+        self.h = harness
+        self.ta = tracker_a
+        self.tb = tracker_b
+
+    def act(self, entity, window, rb):
+        t = self.ta if rb == 0 else self.tb
+        if getattr(t, 'needs_raw_window', True):
+            w = self.h.graph_lib.build_raw_ref_window(
+                self.h.motion_id[:, rb], self.h.frame_id[:, rb], rb, t.ref_spec)
+        else:
+            w = None
+        return t.act(entity, w, rb)
+
+    def reset(self, env_ids, rb=None):
+        if rb is None or rb == 0:
+            self.ta.reset(env_ids, 0)
+        if rb is None or rb == 1:
+            self.tb.reset(env_ids, 1)
+
+
+def seat_free_bias(h, masks, seat, device):
+    tab = h.atom_tab
+    legal = torch.zeros(h.n_anchors, dtype=torch.bool, device=device)
+    legal[torch.as_tensor(list(masks[seat]), dtype=torch.long, device=device)] = True
+    free = legal & ~tab.a_is_interior
+    bias = torch.full((h.n_anchors,), float(NEG_INF), device=device)
+    bias[free] = 0.0
+    return bias
+
+
+def infer(h, actor, rb, free_bias, n):
+    obs_base = h._last_obs[f'actor_{"a" if rb == 0 else "b"}']
+    obs = torch.cat((obs_base, h.cat_onehot_macro(rb), h._lock_obs_features(rb)), dim=-1)
+    locked, cont = h.lock_state(rb)
+    bias = free_bias.unsqueeze(0).expand(n, -1).clone()
+    if bool(locked.any()):
+        ids = locked.nonzero(as_tuple=False).squeeze(-1)
+        bias[ids] = float(NEG_INF)
+        bias[ids, cont[ids]] = 0.0
+    actor.distribution.set_batch_bias(bias)
+    td = TensorDict({'policy': obs}, batch_size=[n])
+    return actor(td, stochastic_output=True).squeeze(-1).long()
+
+
+def build_harness(args, n, render):
+    h = GraphHarness(num_envs=n, device=args.device, lib=AMASS_RF, seed=0,
+                     render_mode='rgb_array' if render else None,
+                     auto_reset=not render, tracker=args.atk_tracker)
+    if args.def_tracker != args.atk_tracker:
+        from tracker_base import make_tracker
+        tb = make_tracker(args.def_tracker, None, args.device, n, h.action_spec)
+        h.tracker = DualTracker(h, h.tracker, tb)
+    h.reset()
+    h.reset_macro()
+    return h
+
+
+def seat_list(args):
+    return [int(x) for x in args.seats.split(',')] if args.seats else list(range(N_ATTACK))
+
+
+def policy_path(run, seat):
+    return Path(run) / 'spec' / f'agent{seat}' / 'final_policy.pt'
+
+
+def run_stats(args):
+    from strike_parts import seat_group_matrix
+    from strike_scoring import StrikeScorer
+    dev, n = args.device, args.nenv
+    masks, _ = build_masks()
+    h = build_harness(args, n, render=False)
+    num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats + 3
+    def_actor, _ = load_version_actor(policy_path(args.def_run, DEF_SEAT), num_obs, h.n_anchors, dev)
+    def_free = seat_free_bias(h, masks, DEF_SEAT, dev)
+    groups, _w = seat_group_matrix()
+    scorer = StrikeScorer(n, h.atom_tab, attack_clip_ids(), torch.as_tensor(groups), dev)
+    scorer.miss_pen_mag = 0.0
+    arange = torch.arange(n, device=dev)
+    seats_out = {}
+    for seat in seat_list(args):
+        atk_actor, _ = load_version_actor(policy_path(args.atk_run, seat), num_obs, h.n_anchors, dev)
+        atk_free = seat_free_bias(h, masks, seat, dev)
+        torch.manual_seed(1000 + seat)
+        h.reset()
+        h.reset_macro()
+        scorer.set_attacker(arange, 0, [seat] * n)
+        acc = {k: 0.0 for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits',
+                                'misses', 'fell_b', 'episodes_done', 'dist_sum')}
+        with torch.no_grad():
+            for _ in range(args.macros):
+                act_a = infer(h, atk_actor, 0, atk_free, n)
+                act_b = infer(h, def_actor, 1, def_free, n)
+                _o, _r, dn, ex = h.macro_step(act_a, act_b)
+                sc = scorer.process_macro(ex)
+                for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits', 'misses'):
+                    acc[k] += float(sc[k].sum().item())
+                acc['fell_b'] += float(ex['fell_b'].float().sum().item())
+                acc['episodes_done'] += float(dn.float().sum().item())
+                d = h.pair_distance()
+                acc['dist_sum'] += float((d.squeeze(-1) if d.dim() > 1 else d).sum().item())
+                if bool(dn.any()):
+                    scorer.end_episode(dn.nonzero(as_tuple=False).squeeze(-1))
+        sim_min = args.macros * 0.1 / 60.0 * n   # 每 macro 0.1s(5 控制步 × 0.02s)
+        ends = max(acc['exec_ends'], 1e-9)
+        hits = acc['core_hits'] + acc['limb_hits']
+        seats_out[str(seat)] = {
+            **acc,
+            'hit_points_per_min': acc['hit_points'] / sim_min,
+            'exec_per_min': acc['exec_starts'] / sim_min,
+            'hit_rate': (1.0 - acc['misses'] / ends) if acc['exec_ends'] > 0 else None,
+            'core_share': acc['core_hits'] / max(hits, 1e-9),
+            'miss_rate': acc['misses'] / ends,
+            'knockdowns_per_min': acc['fell_b'] / sim_min,
+            'd_mean': acc['dist_sum'] / (args.macros * n),
+        }
+        print(f'[stats] {args.atk_tracker}->{args.def_tracker} seat{seat}: '
+              f'pts/min {seats_out[str(seat)]["hit_points_per_min"]:.2f} '
+              f'hit {seats_out[str(seat)]["hit_rate"] or 0:.2f} miss {seats_out[str(seat)]["miss_rate"]:.2f} '
+              f'KD/min {seats_out[str(seat)]["knockdowns_per_min"]:.3f}', flush=True)
+    res = {'atk_tracker': args.atk_tracker, 'def_tracker': args.def_tracker,
+           'atk_run': str(args.atk_run), 'def_run': str(args.def_run),
+           'nenv': n, 'macros': args.macros, 'seed': 0, 'seats': seats_out}
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    json.dump(res, open(args.out, 'w'), indent=1)
+    print(f'[stats] saved {args.out}', flush=True)
+
+
+def run_video(args):
+    import imageio.v2 as imageio
+    from PIL import Image, ImageDraw
+    from strike_parts import load_strike_table
+    dev = args.device
+    masks, _ = build_masks()
+    rows = load_strike_table()
+    h = build_harness(args, 1, render=True)
+    num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats + 3
+    def_actor, _ = load_version_actor(policy_path(args.def_run, DEF_SEAT), num_obs, h.n_anchors, dev)
+    def_free = seat_free_bias(h, masks, DEF_SEAT, dev)
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    state = {}
+
+    def render_hook():
+        seat = state['seat']
+        own = state['own']
+        s, e = state['s'], state['e']
+        frame_id = int(h.frame_id[0, 0])
+        motion = int(h.motion_id[0, 0])
+        strike = h._strike_sensor.step_hits[0]
+        in_win = motion == own and s <= frame_id < e
+        img = h.env.render()
+        arr = np.asarray(img[0] if isinstance(img, (list, tuple)) else img)
+        if arr.dtype != np.uint8:
+            arr = (arr * 255).astype(np.uint8) if arr.max() <= 1.0 else arr.astype(np.uint8)
+        pim = Image.fromarray(arr)
+        dr = ImageDraw.Draw(pim)
+        core = bool(strike[0, :, 1].any())
+        limb = bool(strike[0, :, 0].any())
+        tag = 'CORE HIT' if (in_win and core) else 'limb hit' if (in_win and limb) else 'window' if in_win else ''
+        dr.rectangle([0, 0, 520, 16], fill=(0, 0, 0))
+        dr.text((2, 2), f"ATK {args.atk_tracker} seat{seat} {rows[seat]['clip_name'][-24:]} vs DEF {args.def_tracker}  {tag}",
+                fill=(255, 80, 80) if 'CORE' in tag else (255, 255, 255))
+        state['vid'].append_data(np.asarray(pim))
+
+    h.render_hook = render_hook
+    for seat in seat_list(args):
+        atk_actor, _ = load_version_actor(policy_path(args.atk_run, seat), num_obs, h.n_anchors, dev)
+        atk_free = seat_free_bias(h, masks, seat, dev)
+        own = int(attack_clip_ids()[seat])
+        state.update(seat=seat, own=own, s=int(h.atom_tab.c_atom_s[own]), e=int(h.atom_tab.c_atom_e[own]))
+        torch.manual_seed(2000 + seat)
+        h.reset()
+        h.reset_macro()
+        path = out_dir / f'seat{seat:02d}.mp4'
+        state['vid'] = imageio.get_writer(str(path), fps=50, codec='libx264', quality=8)
+        with torch.no_grad():
+            for _ in range(args.macros):
+                act_a = infer(h, atk_actor, 0, atk_free, 1)
+                act_b = infer(h, def_actor, 1, def_free, 1)
+                _o, _r, dn, _ex = h.macro_step(act_a, act_b)
+                if bool(dn.any()):
+                    h.reset_envs_macro(torch.arange(1, device=dev))
+        state['vid'].close()
+        print(f'[video] {args.atk_tracker}->{args.def_tracker} seat{seat} -> {path}', flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--mode', choices=('stats', 'video'), required=True)
+    ap.add_argument('--atk-tracker', required=True)
+    ap.add_argument('--def-tracker', required=True)
+    ap.add_argument('--atk-run', required=True, help='攻击者所属 league run 根目录')
+    ap.add_argument('--def-run', required=True, help='防守者所属 league run 根目录')
+    ap.add_argument('--nenv', type=int, default=16)
+    ap.add_argument('--macros', type=int, default=300)
+    ap.add_argument('--seats', default=None, help='逗号分隔席位子集(调试用),默认全部 13 个')
+    ap.add_argument('--device', default='cuda:0')
+    ap.add_argument('--out', required=True, help='stats: 输出 json 路径;video: 输出目录')
+    args = ap.parse_args()
+    (run_stats if args.mode == 'stats' else run_video)(args)
+
+
+if __name__ == '__main__':
+    main()
