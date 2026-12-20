@@ -5,7 +5,7 @@
 
 执行(SPEC §4):一次执行 = 一次连续锁定(跳入 entry → f≥e 解锁)。
   窗口半开 [s,e):hit 只在 s<=f<e 帧判定;
-  锁定释放 ⇒ 必达 e ⇒ 执行必然完整 ⇒ 未命中 −1 在释放当控制步结算;
+  锁定释放 ⇒ 必达 e ⇒ 执行必然完整 ⇒ 未命中罚(−miss_pen_mag)在释放当控制步结算;
   回合终止/截断造成的未完结执行不罚 −1(由 active_steps 掩码 + end_episode 清理保证)。
 
 得分:p_j 从 0 开始;核心命中 → 补到 3(增量发放 3-p_j);四肢命中且 p_j==0 → +1。
@@ -34,6 +34,9 @@ class StrikeScorer:
         # ---- 执行状态机 ----
         self.exec_active = torch.zeros(self.n, dtype=torch.bool, device=device)
         self.p_j = torch.zeros(self.n, dtype=torch.float32, device=device)
+        # 挥空罚量级(正数,结算时按 -mag 计)。默认 1.0 = V2.1 原行为;
+        # V2.2 起由 league_envs.set_generation 按课表覆写(gen1-4=0 / 5-8=0.2 / 9+=0.5)。
+        self.miss_pen_mag = 1.0
 
     def set_attacker(self, env_ids, rb: int, seats) -> None:
         """配置 env 的攻击者。席位变化意味着换对手,执行状态重置
@@ -76,7 +79,7 @@ class StrikeScorer:
 
         键:
           hit_points  命中得分(正,含升级增量)
-          miss_pen    未命中罚(负,-1 per miss)
+          miss_pen    未命中罚(负,-miss_pen_mag per miss)
           exec_starts/exec_ends/core_hits/limb_hits/misses  统计计数
         """
         dev = self.device
@@ -136,7 +139,7 @@ class StrikeScorer:
             # 否则会因「回合结束本身」触发伪结算(T-scoring case4 抓到的 bug)。
             end = self.exec_active & ~locked_own & act
             miss = end & (self.p_j == 0.0)
-            miss_pen -= miss.float()
+            miss_pen -= miss.float() * self.miss_pen_mag
             c_miss += miss.float()
             c_end += end.float()
             self.exec_active = self.exec_active & ~end

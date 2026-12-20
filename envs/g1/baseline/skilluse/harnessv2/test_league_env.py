@@ -96,9 +96,12 @@ class TestRewardAssemblyV21(unittest.TestCase):
 
     def setUp(self):
         # 逻辑用例共享缓存 env;scorer 执行状态跨用例清零,保证隔离。
+        # miss_pen_mag 同样复位到 gen1 课表值(课表用例会改它)。
+        from league_envs import miss_penalty_for_gen
         for env in _ENVS.values():
             env.scorer.exec_active.zero_()
             env.scorer.p_j.zero_()
+            env.scorer.miss_pen_mag = miss_penalty_for_gen(1)
 
     def test_attacker_core_hit_exact(self):
         env = get_env(agent_id=0)
@@ -121,6 +124,7 @@ class TestRewardAssemblyV21(unittest.TestCase):
 
     def test_attacker_whiff_penalty_exact(self):
         env = get_env(agent_id=0)
+        env.scorer.miss_pen_mag = 1.0   # 固定量级测结算机制本身(课表见 test_miss_penalty_ramp_in)
         n = 2
         ex = fake_extras(env, n)
         grp = 3
@@ -132,6 +136,27 @@ class TestRewardAssemblyV21(unittest.TestCase):
         self.assertAlmostEqual(float(info['misses'][0]), 1.0, places=5)
         self.assertAlmostEqual(float(k_att[0]), -1.0, places=5)
         self.assertAlmostEqual(float(rew[0]), -1.0, places=5)
+
+    def test_miss_penalty_ramp_in(self):
+        """V2.2 挥空罚课表:gen1-4=0 / 5-8=0.2 / 9+=0.5,经 set_generation 应用到 scorer。"""
+        from league_envs import miss_penalty_for_gen
+        for g, want in ((1, 0.0), (4, 0.0), (5, 0.2), (8, 0.2), (9, 0.5), (16, 0.5)):
+            self.assertAlmostEqual(miss_penalty_for_gen(g), want, places=6)
+        env = get_env(agent_id=0)
+        n = 2
+        for gen, expect_pen in ((1, 0.0), (5, -0.2), (9, -0.5)):
+            env.set_generation(gen)
+            self.assertAlmostEqual(float(env.scorer.miss_pen_mag), -expect_pen if expect_pen else 0.0, places=6)
+            ex = fake_extras(env, n)
+            script_execution(env, ex, 0, 3, with_hit=False)
+            theta = torch.zeros(n, device=DEVICE)
+            d = torch.full((n,), 0.5, device=DEVICE)
+            _rew, _k, info = env._assemble_reward(ex, theta, d)
+            self.assertAlmostEqual(float(info['miss_pen'][0]), expect_pen, places=5,
+                                   msg=f'gen{gen} 挥空罚应为 {expect_pen}')
+            self.assertAlmostEqual(float(info['misses'][0]), 1.0, places=5)
+            env.scorer.exec_active.zero_()
+            env.scorer.p_j.zero_()
 
     def test_idle_penalty_distance_gate(self):
         env = get_env(agent_id=0)

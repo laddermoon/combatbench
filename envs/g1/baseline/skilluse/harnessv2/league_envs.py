@@ -77,6 +77,22 @@ def load_version_actor(path: str | Path, num_obs: int, n_choices: int, device):
     return actor, blob
 
 
+def miss_penalty_for_gen(gen: int) -> float:
+    """V2.2 挥空罚课表(ramp-in):冷启动期放手试错,后期逐步加压。
+
+    gen 1-4   免罚 0.0  ——探索期不掐死出手意愿(V2.1 的 4 席位灭绝根因);
+    gen 5-8   -0.2      ——breakeven 命中率 ~12%,滥打仍为负期望;
+    gen 9+    -0.5      ——终态压力(V2.1 为恒定 -1.0,已证过早)。
+    """
+    if gen < 1:
+        raise ValueError(f'训练代从 1 开始: {gen}')
+    if gen <= 4:
+        return 0.0
+    if gen <= 8:
+        return 0.2
+    return 0.5
+
+
 class LeagueCombatVecEnv(MacroCombatVecEnv):
     """MacroCombatVecEnv 的 League 扩展。
 
@@ -163,6 +179,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         if self.my_role == 'attacker':
             allids = torch.arange(self.num_envs, device=self.device)
             self.scorer.set_attacker(allids, 0, [self.agent_id] * self.num_envs)
+        self.scorer.miss_pen_mag = miss_penalty_for_gen(1)
         self._reset_stats()
 
     # ---------- actor/版本装载 ----------
@@ -415,6 +432,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         if int(gen) < 1:
             raise ValueError(f'训练代从 1 开始: {gen}')
         self.current_train_gen = int(gen)
+        self.scorer.miss_pen_mag = miss_penalty_for_gen(int(gen))
 
     def hot_swap(self):
         """update 边界热切换:关段→按当前分布重抽→开新段;不碰物理状态/回合计数。"""
@@ -512,6 +530,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             'agent_id': self.agent_id,
             'role': self.my_role,
             'gen': self.current_train_gen,
+            'miss_penalty': float(self.scorer.miss_pen_mag),
             'mean_k_per_macro': st['k_sum'] / mcnt,
             'exec_per_macro': st['v21_exec_starts'] / mcnt,
             'hit_rate': hits / execs,                       # 命中执行/完结执行
