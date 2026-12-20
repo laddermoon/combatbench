@@ -248,22 +248,13 @@ def main():
     args = ap.parse_args()
 
     dd = Path(args.data_dir)
-    # atom 窗口:clip 名 → (s,e)。经 atom_annotations + 库 clip 序对齐
-    from specialist_common import attack_clip_ids
-    clips_meta = json.load(open('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_elite/clips_meta.json'))
-    ann = json.load(open('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_annotations.json'))
-    clip_ids = attack_clip_ids()
-    seat_clip = {}
-    for seat in range(13):
-        ci = clip_ids[seat]
-        name = clips_meta[ci]['name']
-        key = name if name in ann['clips'] else None
-        if key is None:
-            # 尝试前缀匹配
-            cands = [k for k in ann['clips'] if k in name or name in k]
-            key = cands[0] if cands else None
-        a = ann['clips'][key] if key else None
-        seat_clip[seat] = (ci, name, a['atom_start'], a['atom_end'])
+    # 权威窗口:strike_parts 用户表(精确 clip_name+window,且校验过库顺序)——
+    # 不用 atom_annotations 模糊匹配(jab_right 与 body_jab_right 前缀相撞会拿错窗口)
+    from strike_parts import load_strike_table
+    rows = load_strike_table()
+    seat_clip = {seat: (rows[seat]['clip_id'], rows[seat]['clip_name'],
+                       rows[seat]['window'][0], rows[seat]['window'][1])
+                 for seat in rows}
 
     ent_geom_names = json.load(open(dd / 'entity_geom_names.json'))
     seats = [int(x) for x in args.seats.split(',')] if args.seats else sorted(SEAT_SKILLS)

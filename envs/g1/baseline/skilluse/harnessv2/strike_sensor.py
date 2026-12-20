@@ -33,6 +33,8 @@ _GROUP_GEOM_NAMES = {
     'L_FOOT': {f'left_foot{i}_collision' for i in range(1, 8)} | {'left_shin_collision'},
     'R_FOOT': {f'right_foot{i}_collision' for i in range(1, 8)} | {'right_shin_collision'},
 }
+# SPEC_V2_3 §2:单 geom 对单 substep 力模长钳位(求解器深穿透尖峰伪影上界,实测真实打击 p90≤1800N)
+FORCE_CAP_N = 2000.0
 CORE_GEOMS = {'head_collision', 'torso_collision', 'pelvis_collision'}
 
 
@@ -119,6 +121,9 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         nworld = int(self._data.nworld)
         self.step_hits = torch.zeros(nworld, 2, 4, 2, dtype=torch.bool, device=device)
         self.step_hits_prereset = torch.zeros(nworld, 2, 4, 2, dtype=torch.bool, device=device)
+        # V2.3:控制步内冲量累积 [nworld,2,4,2](N·s)= Σ_substep dt·Σ_contact min(|F|,FORCE_CAP_N)
+        self.step_impulse = torch.zeros(nworld, 2, 4, 2, dtype=torch.float32, device=device)
+        self.step_impulse_prereset = torch.zeros(nworld, 2, 4, 2, dtype=torch.float32, device=device)
         self._substep_in_control = 0
         # 离线测量插桩(默认 None,不影响训练/评测行为):
         # 若设置,update() 每 substep 回调 (valid, geom, worldid, forces)——
@@ -132,18 +137,21 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         # 先快照再清零——终止控制步的接触事实供 harness 结算(auto-reset 后实时缓冲已丢)
         self.step_hits_prereset[env_ids] = self.step_hits[env_ids]
         self.step_hits[env_ids] = False
+        self.step_impulse_prereset[env_ids] = self.step_impulse[env_ids]
+        self.step_impulse[env_ids] = 0.0
         self._substep_in_control = 0
 
     def update(self, dt: float) -> None:
         super().update(dt)
-        del dt
         if self._substep_in_control == 0:
             self.step_hits.zero_()
+            self.step_impulse.zero_()
 
         with wp.ScopedDevice(self._device_wp):
             mjwarp.contact_force(self._model, self._data, self._contact_ids_wp, False, self._contact_forces_wp)
         forces = wp.to_torch(self._contact_forces_wp)[:, :3]
         force_mag = torch.linalg.norm(forces, dim=1)
+        impulse = force_mag.clamp(max=FORCE_CAP_N) * float(dt)  # 本 substep 每接触对冲量 N·s
 
         geom = wp.to_torch(self._data.contact.geom).long()
         worldid = wp.to_torch(self._data.contact.worldid).long()
@@ -176,6 +184,7 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
                     m = m01 | m10
                     if bool(m.any()):
                         self.step_hits[worldid[m], d, g, cls] = True
+                        self.step_impulse[:, d, g, cls].index_add_(0, worldid[m], impulse[m])
         self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
 
     def _compute_data(self) -> dict[str, torch.Tensor]:

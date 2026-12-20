@@ -132,14 +132,19 @@ def main():
 
     h.render_hook = ctrl_hook
 
+    sensor_imp_total = 0.0   # V2.3 交叉校验:sensor 在线冲量(dir0,全组全区)总和
     for macro_i in range(args.macros):
         act_a = infer(h, atk_actor, 0, atk_free, dev)
         act_b = infer(h, def_actor, 1, def_free, dev)
         _o, _r, dn, ex = h.macro_step(act_a, act_b)
+        sensor_imp_total += float(ex['impulse_steps'][:, :, 0].sum().item()) if args.atk_seat >= 0 else 0.0
         if (macro_i + 1) % 200 == 0:
             print(f'[collect] macro {macro_i + 1}/{args.macros} contact_rows={rec.n_strike_rows}', flush=True)
     h.render_hook = None
     h._strike_sensor.force_record_hook = None
+    ct = rec.flush()
+    off_imp = float(ct[:, 4:7].norm(dim=1).clamp(max=2000.0).sum().item()) * 0.005 if len(ct) else 0.0
+    print(f'[collect] impulse cross-check: sensor_online(dir0)={sensor_imp_total:.2f} N.s  raw_offline(all dirs)={off_imp:.2f} N.s', flush=True)
 
     geom_names = list(h._strike_sensor.geom_names)
     body_names = list(ent_a.body_names) if hasattr(ent_a, 'body_names') else []

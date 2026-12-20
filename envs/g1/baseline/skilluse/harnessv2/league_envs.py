@@ -104,7 +104,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
                  ledger_n0=4.0, attack_defender_prob=1.0,
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
                  meta_uniform_weight=0.1, seed_offset=0,
-                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5, **kwargs):
+                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
+                 w_face_def=0.5, w_dist_def=0.2, **kwargs):
         if masks is None:
             raise ValueError('LeagueCombatVecEnv 需要 masks')
         if league_mode not in ('specialist', 'meta'):
@@ -180,6 +181,10 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             allids = torch.arange(self.num_envs, device=self.device)
             self.scorer.set_attacker(allids, 0, [self.agent_id] * self.num_envs)
         self.scorer.miss_pen_mag = miss_penalty_for_gen(1)
+        # V2.3 §6.2:防守者 shaping 是约束,系数 10x(攻击者引导项系数不变);
+        # 防守者逃跑预案(w_dist→0.2)与此基线重合,自然退化为空操作。
+        if self.my_role == 'defender':
+            self.w_face, self.w_dist = float(w_face_def), float(w_dist_def)
         self._reset_stats()
 
     # ---------- actor/版本装载 ----------
@@ -285,23 +290,24 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.scorer.set_attacker(env_ids, 1, seats)
 
     def _assemble_reward(self, extras, theta, d):
-        """SPEC_V2_1 §6:r_learner = sign·K + S^learner。
+        """SPEC_V2_3 §5/§6:攻击者 r = K + miss_pen + S^A;防守者 r = −K + S^D。
 
-        K(攻击者视角)= 命中计分(含未命中 −1)+ R_down×防守者倒地;
-        攻击席位 sign=+1,S^A 含 idle 罚(距离门控)与倒地弱惩罚;
-        防守席位 sign=−1,S^B 仅 face/dist(倒地惩罚即 −R_down 本身)。
+        K(零和核心)= 冲量质量得分 + R_down×防守者倒地;挥空罚 miss_pen 是攻击者单方约束,
+        不入零和(攻击者挥空防守者不得分,SPEC_V2_3 §5)。
+        S^A 含 idle 罚(距离门控)与倒地弱惩罚;S^D 仅 face/dist(系数见构造参数 w_face_def/w_dist_def)。
         """
         if self.my_role == 'meta':
             raise RuntimeError('V2.1 已移除 meta 阶段(SPEC_V2_1 §1),meta 奖励无定义')
         sc = self.scorer.process_macro(extras)
         fell_def = extras['fell_a'].float() if self._defender_rb() == 0 else extras['fell_b'].float()
-        k_att = sc['hit_points'] + sc['miss_pen'] + self.r_down * fell_def
+        k_att = sc['hit_points'] + self.r_down * fell_def
         shaping = -self.w_face * theta - self.w_dist * (d - self.d_free).clamp(min=0)
         if self.my_role == 'attacker':
             free = (~extras['locked_bnd_a']).float()
             idle = self.c_idle * free * (d < self.d_atk).float()
             shaping = shaping - idle - self.w_fs * extras['fell_a'].float()
             sign = 1.0
+            shaping = shaping + sc['miss_pen']
         else:
             idle = torch.zeros_like(d)
             sign = -1.0
@@ -369,7 +375,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             for sk, tk in (('exec_starts', 'v21_exec_starts'), ('exec_ends', 'v21_exec_ends'),
                            ('core_hits', 'v21_core_hits'), ('limb_hits', 'v21_limb_hits'),
                            ('misses', 'v21_misses'), ('hit_points', 'v21_hit_points'),
-                           ('miss_pen', 'v21_miss_pen')):
+                           ('miss_pen', 'v21_miss_pen'), ('j_core', 'v23_j_core'),
+                           ('j_limb', 'v23_j_limb'), ('blocked', 'v23_blocked')):
                 st[tk] += float(sc[sk].sum().item())
         st['dealt_sum'] += float(dmg_taken.sum().item()) * 0.0  # 口径退役,保持键存在
         st['taken_sum'] += float(dmg_taken.sum().item())
@@ -455,6 +462,9 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             'v21_misses': 0.0,
             'v21_hit_points': 0.0,
             'v21_miss_pen': 0.0,
+            'v23_j_core': 0.0,
+            'v23_j_limb': 0.0,
+            'v23_blocked': 0.0,
             'dist_sum': 0.0,
             'dist_gt_1p5_count': 0.0,
             'fall_self_count': 0.0,
@@ -533,8 +543,12 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             'miss_penalty': float(self.scorer.miss_pen_mag),
             'mean_k_per_macro': st['k_sum'] / mcnt,
             'exec_per_macro': st['v21_exec_starts'] / mcnt,
-            'hit_rate': hits / execs,                       # 命中执行/完结执行
+            'hit_rate': 1.0 - st['v21_misses'] / execs,     # 有效接触执行/完结执行(V2.3:J≥J_FLOOR)
             'core_share': st['v21_core_hits'] / max(hits, 1e-9),
+            'mean_quality_per_exec': st['v21_hit_points'] / execs,   # V2.3 平均执行质量分 Q
+            'mean_j_core_per_exec': st['v23_j_core'] / execs,        # 平均核心冲量 N·s
+            'mean_j_limb_per_exec': st['v23_j_limb'] / execs,
+            'blocked_rate': st['v23_blocked'] / execs,               # 被格挡率(肢体过线、核心未过线)
             'miss_rate': st['v21_misses'] / execs,
             'mean_dealt_per_macro': st['dealt_sum'] / mcnt,
             'mean_taken_per_macro': st['taken_sum'] / mcnt,
