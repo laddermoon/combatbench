@@ -105,6 +105,8 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         if counts['a_limb'] != 30 or counts['b_limb'] != 30:
             raise RuntimeError(f'strike 四肢目标数不符: a={counts["a_limb"]} b={counts["b_limb"]},期望 30(33-3)')
         self._roles = torch.tensor(roles, dtype=torch.int32, device=device)
+        # geom 全名表(含 robot_a/robot_b 前缀)——离线分析/采集解析用
+        self.geom_names = [mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_GEOM, i) or '' for i in range(ngeom)]
 
         self._ncon_alloc = int(self._data.contact.geom.shape[0])
         device_wp = wp.get_device(device)
@@ -118,6 +120,10 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         self.step_hits = torch.zeros(nworld, 2, 4, 2, dtype=torch.bool, device=device)
         self.step_hits_prereset = torch.zeros(nworld, 2, 4, 2, dtype=torch.bool, device=device)
         self._substep_in_control = 0
+        # 离线测量插桩(默认 None,不影响训练/评测行为):
+        # 若设置,update() 每 substep 回调 (valid, geom, worldid, forces)——
+        # 用于 collect_strike_forces.py 采集真实接触力-时间曲线(V2.3 质量系数设计的数据基础)。
+        self.force_record_hook = None
 
     def reset(self, env_ids=None) -> None:
         super().reset(env_ids)
@@ -145,6 +151,8 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         # SPEC_V2_1 §3:任何接触即算命中,不设力阈值——求解力在轻触/贴靠时可归零,
         # 力过滤会把真实擦碰误杀(隔离测试实锤:0.35m 贴靠接触力为零被全灭)。
         valid = self._contact_ids_torch < nacon
+        if self.force_record_hook is not None:
+            self.force_record_hook(valid, geom, worldid, forces)
         if not bool(valid.any()):
             self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
             return

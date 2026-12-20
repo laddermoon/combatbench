@@ -40,7 +40,7 @@ def infer(h, actor, rb, free_bias, device):
     obs_base = h._last_obs[f'actor_{"a" if rb == 0 else "b"}']
     obs = torch.cat((obs_base, h.cat_onehot_macro(rb), h._lock_obs_features(rb)), dim=-1)
     locked, cont = h.lock_state(rb)
-    bias = free_bias.unsqueeze(0).clone()
+    bias = free_bias.unsqueeze(0).expand(obs.shape[0], -1).clone()
     if bool(locked.any()):
         ids = locked.nonzero(as_tuple=False).squeeze(-1)
         bias[ids] = float(NEG_INF)
