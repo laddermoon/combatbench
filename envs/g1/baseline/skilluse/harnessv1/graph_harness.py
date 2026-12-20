@@ -409,11 +409,23 @@ class GraphHarness:
         torso_quat = ent.data.body_link_quat_w[:, self._torso_idx[which], :]
         return pos[:, :2], yaw_of_quat_torch(quat), torso_quat
 
+    def _tracker_for(self, rb):
+        """按侧取 tracker;默认双侧同一 tracker。注入 self._trackers_by_rb={0:tA,1:tB} 支持异侧对决。"""
+        tb = getattr(self, '_trackers_by_rb', None)
+        return tb[rb] if tb is not None else self.tracker
+
+    def _reset_trackers(self, env_ids):
+        seen = set()
+        for t in (self.tracker, getattr(self, '_trackers_by_rb', {}).get(0), getattr(self, '_trackers_by_rb', {}).get(1)):
+            if t is not None and id(t) not in seen:
+                seen.add(id(t))
+                t.reset(env_ids)
+
     def reset(self):
         obs, _ = self.env.reset()
         allids = torch.arange(self.num_envs, device=self.device)
         self.apply_random_init(allids)
-        self.tracker.reset(allids)
+        self._reset_trackers(allids)
         self._last_obs = obs
         return obs
 
@@ -433,7 +445,7 @@ class GraphHarness:
         n = self.num_envs
         allids = torch.arange(n, device=self.device)
         self.apply_random_init(allids)
-        self.tracker.reset(allids)
+        self._reset_trackers(allids)
         e0 = torch.full((n,), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(allids, rb, e0)
@@ -462,7 +474,7 @@ class GraphHarness:
             return
         env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
         self.apply_random_init(env_ids)
-        self.tracker.reset(env_ids)
+        self._reset_trackers(env_ids)
         e0 = torch.full((len(env_ids),), self.a_idle, dtype=torch.long, device=self.device)
         for rb in (0, 1):
             self._jump_anchor(env_ids, rb, e0)
@@ -525,12 +537,13 @@ class GraphHarness:
             actions = torch.zeros(n, 2, 29, device=dev)
             for rb in (0, 1):
                 which = 'robot_a' if rb == 0 else 'robot_b'
-                if getattr(self.tracker, 'needs_raw_window', True):
+                trk = self._tracker_for(rb)
+                if getattr(trk, 'needs_raw_window', True):
                     window = self.graph_lib.build_raw_ref_window(
-                        self.motion_id[:, rb], self.frame_id[:, rb], rb, self.tracker.ref_spec)
+                        self.motion_id[:, rb], self.frame_id[:, rb], rb, trk.ref_spec)
                 else:
                     window = None  # 宽契约适配器(cordev)自取参考,跳过无用 gather
-                actions[:, rb] = self.tracker.act(self.env.scene[which], window, rb)
+                actions[:, rb] = trk.act(self.env.scene[which], window, rb)
             joint_action = torch.cat((actions[:, 0], actions[:, 1]), dim=-1)
             obs, reward, terminated, time_out, env_extras = self.env.step(joint_action)
             self._last_obs = obs
