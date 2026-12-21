@@ -1,156 +1,201 @@
-# SPEC V2.2.1 —— 在 V2.2 上做小改动(放弃 V2.3 冲量制)
+# SPEC V2.2.1 —— Combatbench G1 技能对战系统完整形式化方案
 
-> 状态:草案,待用户标注/裁决。本文档不含代码改动。
-> 基线:分支 `v2_2-campaign`(V2.2 + 规则提交)。V2.3 代码保留在 master `766086bb` / tag `v2.3-impulse-draft`,**不再推进**,仅取其"塑形/约束不对称"的视角。
+> 本文档完整定义 V2.2.1 的系统规则,不包含任何历史变迁。
+> 唯一权威实现:`strike_parts.py`、`strike_sensor.py`、`strike_scoring.py`、
+> `graph_harness.py`、`rslrl_adapter.py`、`league_envs.py`、`cross_eval_v22.py`。
 
-## 0. 总原则
+## 1. 时间层级与记号
 
-1. **改动要小**:V2.2 的整数分档计分、挥空罚课表、席位掩码、原子段表、PPO/league 编排全部保持。
-2. **只修三类问题**:(a) 奖励信号泄漏(防守者靠对方挥空得分);(b) 计分口径不合物理直觉(脚/小腿同权、低位打击计分);(c) 训练/评测口径缺陷(无 KO 终止、评测开局污染)。
-3. **塑形与约束不对称**(取自 V2.3):对防守者加重约束,对攻击者保持引导,不用同一把尺子。
-4. 手部摩擦已在环境侧修改,因此 V2.2.1 **必须全 tracker 重训**,结果不可与 V2.2 直接比较。
-
-## 1. 变更总表
-
-| # | 变更 | 触及位置 | 量级 |
-|---|---|---|---|
-| C1 | 防守者 shaping 加重:朝向 0.05→0.5,超距 0.02→0.2(攻击者不变) | `league_envs.py` `_assemble_reward` | 小 |
-| C2 | 手部摩擦开启(环境侧,已完成) | 环境 | 已做 |
-| C3 | 挥空罚移出零和:只罚攻击者,防守者不因对方挥空得分;**挥空罚课表改为 0→0.1(gen1–4 免罚 / gen5–8 0.05 / gen9+ 0.1)** | `_assemble_reward`、`miss_penalty_for_gen` | 小 |
-| C4 | 攻击部位拆分:脚 1.0 / 小腿 0.5,按 seat 标注允许部位 | `strike_parts.py`、sensor、scorer、标注表 | 中 |
-| C5 | 被打方的小腿、脚不计分(踢击都是高位) | sensor/scorer 目标分类 | 小-中 |
-| C6 | ~~训练加防守者倒地终止(KO)~~ **更正:训练里已经有,无需改动**(见 §2、§3);KO=100 分沿用 `r_down`。仅 eval 需要补(C8) | 无 | 无 |
-| C7 | 攻击者倒地惩罚:**一次性 0.5(= V2.2 现值,不改);不加持续惩罚**,保留倒地开局让它学起身 | 无 | 无 |
-| C9 | **命中力阈值 20N**:接触力超过才计分;没到阈值只算"碰到",既不得分也不算挥空 | sensor、scorer、harness extras | 中 |
-| C8 | Eval 重做:双方站立开局、16 个不同种子、KO 终止、30s 上限 | `cross_eval_v22.py` | 中 |
-
-## 2. 现状核实(2026-12 读代码所得)
-
-- **挥空对防守者有收益**:`k_att = hit_points + miss_pen + r_down·fell_def`,防守席位 `sign=-1`,故攻击者每挥空一次(miss_pen 为负),防守者得 +|miss_pen|(gen9+ 为 +0.5)。这是"防守者退得很快、诱使对方挥空"在奖励上的直接激励(待日志验证,见 §8)。
-- **防守者没有 retreat 动作**:`build_masks` 显式剔除 retreat 与 getup;其"退"来自 dodge(后跳闪避)、sidestep、bounce、turn。
-- **KO 终止训练里已经有(更正我之前的错误判断)**:`graph_harness.py` 删的是 mjlab 层的 `ko` 终止项,防守者倒地终止改在 vecenv 层裁决——`rslrl_adapter.py:264-296`:`fell_def` 为真则该 env 记真终止(不 bootstrap)、先关账再显式物理复位,倒地边沿同时给一次 `r_down=100`;单测 `test_defender_fall_terminal_no_bootstrap` 覆盖。我之前说"训练里没有 KO 终止、防守者会躺着被打分"是读漏了 `rslrl_adapter.py`,**该说法不成立**。真正缺 KO 终止的只有 eval 脚本(`cross_eval_v22.py` 不经过 vecenv 层),旧 eval 的"倒地次数/分钟"因此失真。
-- **攻击者已有倒地惩罚**:`shaping -= w_fs·fell_a`,`w_fs=0.5`,相对核心命中 3 分很弱。
-- **打击组**:`strike_parts.py` 的 `L_FOOT/R_FOOT` 把 `foot1..7 + shin` 合并;目标只分 核心(head/torso/pelvis)与 四肢(其余全部)。
-- **计分状态机**(V2.2):每次执行内 `p_j` 单调取大:核心命中补到 3;四肢命中且 `p_j==0` 记 1;窗口释放时 `p_j==0` 记挥空。
-- **场地有围墙(更正我之前的错误说法)**:`arena_circular.xml` 是 16 块 plane 围成的正十六边形,内切半径≈3.41m,墙面摩擦 0.3,地面半宽 3.44m,观测里还有到场心的距离/方向 `arena_dist/arena_dir`。我之前"无物理围墙"的说法来自 `graph_harness.py:314` 的一条**过时注释**(`arena_radius = 2.5  # 无物理围墙,战斗有效半径假设`),我没有对照 XML 就沿用了。该 `arena_radius=2.5` 实际只用于开局采样(出生半径 = 2.5−0.8 = 1.7m)。**因此不需要新增出界规则**。该注释建议在 V2.2.1 实施时顺手修正。
-
-## 3. 奖励设计(C1 / C3 / C6 / C7)
-
-记 K_core = 命中分(含 C4/C5 口径) + R_KO·1[防守者倒地],这是唯一的零和核心。
-
-| 角色 | 奖励 |
-|---|---|
-| 攻击者 | `+K_core + miss_pen(仅攻击者,≤0) + S^A` |
-| 防守者 | `−K_core + S^D` |
-
-- **C3**:`miss_pen` 不再进入 `−K`,防守者在对方挥空时得 0。挥空罚保留课表,终值降为 0.1:gen1–4 免罚 0 / gen5–8 0.05 / gen9+ 0.1(V2.2 为 0 / 0.2 / 0.5,代数分界不变,`miss_penalty_for_gen` 只改数值)。取舍:免罚探索期保留,对低频席位(seat2/6/7/8 曾灭绝)友好;终值 0.1 远轻于 V2.2 的 0.5,命中率约 9% 以上(按四肢命中 1 分口径)就不亏,抑制乱打的力度变弱,需在 supermimic 上验证 miss 率是否上升过多。中间档 0.05 是我取的折中,待你确认。段胜负账本沿用 K_core 口径(与 V2.3 实现一致;账本此前包含挥空罚,属口径变化,需在文档记录)。
-- **C1**:`S^D = −0.5·θ̃ − 0.2·(d−d_free)⁺`;`S^A = −0.05·θ̃ − 0.02·(d−d_free)⁺ − idle − w_fs·fell_a`(w_fs=0.5 不变)。两项共用同一行代码,按角色分叉系数。
-- **C6**:训练侧已具备(防守者骨盆 < `fall_height=0.45` → 真终止,KO 奖励 `r_down=100`),无需改动。eval 侧见 §5。
-- **C7**:攻击者倒地惩罚保持 `w_fs=0.5`,**一次性**(`fell_a` 是每个 macro 内"站→倒"边沿事件,最多 1 次/macro,倒地期间不累计;起身后再倒才再罚);不加持续惩罚。保留攻击者倒地开局与起身动作。
-
-## 4. 计分设计(C4 / C5)
-
-### 4.1 部位与权重
-
-攻击方打击组由 4 个拆为 6 个:`L_HAND, R_HAND, L_FOOT, R_FOOT, L_SHIN, R_SHIN`。
-
-| 攻击方部位 | 权重 w_part | 几何体 |
+| 记号 | 含义 | 数值 |
 |---|---|---|
-| FOOT | 1.0 | `*_foot1..7_collision` |
-| SHIN | 0.5 | `*_shin_collision` |
-| HAND | 1.0 | `*_hand_collision` |
+| $\delta_p$ | 物理子步 | 0.005 s(200 Hz) |
+| $\delta_c$ | 控制步 | 0.02 s(50 Hz),= 4 子步 |
+| $L$ | macro 长度 | 5 控制步(0.1 s) |
+| $f$ | clip 帧号 | 1 帧 = 1 控制步 |
+| clip | 动作片段 | 库内 29 个,其中 13 个攻击 clip |
+| anchor | 宏观动作 | 467 个锚点,每 5 帧一个 |
 
-### 4.2 被打方分类
+决策在 macro 边界进行:宏观动作 = 锚点跳转;两个机器人各自独立决策。
 
-| 被打方 | tier |
+## 2. 原子段与锁定状态机
+
+每个攻击 clip 有一个**原子段** $[s,e)$(打击窗口,帧号,半开区间)。
+
+机器人处于 clip $m$ 第 $f$ 帧时的**锁态**:
+
+$$\mathrm{locked}(m,f) \iff m \text{ 有原子段} \land f < e$$
+
+- 锁定期间唯一合法动作是原子段的续播锚点(动作掩码强制),执行不可打断;
+- 到达 $f=e$ 解锁,宏观动作空间重新开放;
+- clip 无原子段(移动/防守/起身类)永不锁定。
+
+**一次执行** = 一次连续锁定(跳入原子段首锚 → 到达 $e$ 释锁)。
+回合终止/截断造成的未完结执行不结算。
+
+## 3. 打击物理事实(sensor)
+
+### 3.1 打击部位(攻击方 geom)
+
+6 个打击组 $\mathcal{G} = \{L\_HAND, R\_HAND, L\_FOOT, R\_FOOT, L\_SHIN, R\_SHIN\}$:
+
+| 组 | geom |
 |---|---|
-| 核心:head / torso / pelvis | 3 |
-| 四肢(手臂、大腿等) | 1 |
-| **小腿、脚(`*_shin_collision`、`*_foot1..7_collision`)** | **不计分(C5)** |
+| 手 | `*_hand_collision`(1 个) |
+| 脚 | `*_foot1..7_collision`(7 个) |
+| 小腿 | `*_shin_collision`(1 个) |
 
-- 拳法打四肢不计分(用户已确认),即拳法对四肢的 tier=0。
-- 被打方小腿/脚被打中:**什么都不算**(不命中、不算碰到)。若整个窗口只碰到这些部位,等价于没碰到任何有效目标,按挥空处理(因为踢击本就应当高位)。
-- **力阈值(C9)**:`HIT_FORCE_N = 20`(`strike_parts.py`),力取接触坐标系三分量模长,每控制步内 4 个 substep 取最大。对有效目标(核心/四肢):
-  - 力 > 阈值:命中,按 §4.3 计分;
-  - 碰到但力 ≤ 阈值:**不得分,也不算挥空**(没有罚);
-  - 完全没碰到(含只碰到对方小腿/脚):挥空。
-  - 拳以力 > 阈值打四肢:算碰到(0 分),不算挥空。
-  - 数据(V2.1 策略采集的接触力,逐控制步取最大,未区分是否在打击窗口内,仅供参考):脚打核心/四肢 94–100% 超 20N;小腿 57–80%;**手打核心中位数仅 17–31N,超 20N 的只占 41–66%**,即 20N 会把约一半的轻拳接触归入"碰到但不得分",仅靠窗口内最大值才能计分。阈值是否对拳偏高,可看 smoke 的拳法席位得分再调(常量一处改)。
+### 3.2 被打目标分类(防守方 geom)
 
-### 4.3 单次执行得分
+$$\mathrm{target}(g) = \begin{cases} \text{核心} & g \in \{\text{head,torso,pelvis}\}\_\text{collision} \\ \text{忽略} & g \in \text{shin/foot}\_\text{collision} \\ \text{四肢} & \text{其余 } *\_\text{collision} \end{cases}$$
 
-每个窗口内:`value = max over hits( tier(target) × w_part(attacker part) )`,`p_j` 取单调最大,按增量发放(与 V2.2 同构)。
+忽略类(对方小腿/脚)不产生任何记录。
 
-| 情形 | 得分 |
+### 3.3 输出矩阵
+
+每控制步输出两张布尔矩阵,形状均为 $[n_{\text{world}}, 2, 6, 2]$
+(dim1 = 方向 a击b/b击a;dim2 = 打击组;dim3 = 目标类:0 四肢、1 核心):
+
+$$\text{touch}[w,d,g,t] = \bigvee_{s=1}^{4} \bigvee_{\text{接触 }(x,y)} [x \in g \land y \in t] \quad\text{(任意接触,不滤力)}$$
+
+$$\text{hit}[w,d,g,t] = \bigvee_{s=1}^{4} \bigvee_{\text{接触 }(x,y)} [x \in g \land y \in t \land \lVert F_{xy} \rVert > F_{\text{th}}]$$
+
+力 $F$ 取接触坐标系三分量模长,阈值 $F_{\text{th}} = 10\,\text{N}$。
+终止控制步的接触在 auto-reset 前快照保存。
+
+## 4. 席位与有效部位
+
+13 个攻击席位,各绑定一个攻击 clip;每个席位有一张**有效打击部位表**
+(`STRIKE_PARTS_V2.md`,用户标注):
+
+$$\mathrm{allowed}(\text{seat}) \subseteq \mathcal{G}$$
+
+当前标注:seat0/1/3/4/6 为 脚+小腿 同侧;seat2/5 仅脚;seat7–12 拳法为单手。
+接触若经由未标注部位发生,对该席位不产生记录(既不碰到也不命中)。
+
+防守席位(seat13)无攻击 clip,动作掩码 = 移动类 + block/dodge/duck,**不含 retreat 与 getup**;
+攻击席位的掩码 = 移动类全部(含 retreat 与 getup)+ 本席位攻击 clip 的锚点。
+
+## 5. 计分
+
+### 5.1 单次命中分值
+
+$$\mathrm{value}(\text{组}, \text{目标}) = \mathrm{tier}(\text{目标}) \times w_{\text{part}}(\text{组})$$
+
+| | 核心 | 四肢 |
+|---|---|---|
+| 手/脚($w=1.0$) | 3.0 | 1.0(拳法为 0) |
+| 小腿($w=0.5$) | 1.5 | 0.5 |
+
+拳法(HAND 组)对四肢的 tier 为 0。
+
+### 5.2 执行结算
+
+执行期内维护累积量 $p_j$(初值 0,单调不减)。窗口内每控制步:
+
+$$v_{\max} = \max_{\text{组}\in\mathrm{allowed},\,t\in\{\text{核心},\text{四肢}\}} \mathrm{value}(\text{组}, t)\cdot \mathbb 1[\text{hit}]$$
+
+若 $v_{\max} > p_j$:发放增量 $v_{\max} - p_j$ 并更新 $p_j \leftarrow v_{\max}$(单次执行取窗口内最大分值,升级补差)。
+
+### 5.3 碰到与挥空
+
+维护布尔量 $\mathrm{touched}$:窗口内有效部位与有效目标(核心/四肢)有任意接触(touch 矩阵)即置真。
+执行完结(释锁)时:
+
+$$\text{miss} \iff p_j = 0 \land \lnot\,\mathrm{touched}$$
+
+| 情形 | 后果 |
 |---|---|
-| 脚 → 核心 | 3.0 |
-| 小腿 → 核心 | 1.5 |
-| 脚 → 四肢 | 1.0 |
-| 小腿 → 四肢 | 0.5 |
-| 拳 → 核心 | 3.0 |
-| 拳 → 四肢 | 0 |
-| 任意 → 对方小腿/脚 | 0(忽略) |
+| 力超阈值命中 | 计分 |
+| 碰到但力未达阈值 | 不得分,不算挥空 |
+| 拳力超阈值打四肢 | 碰到,0 分,不算挥空 |
+| 完全没碰到有效目标(含只碰到对方小腿/脚) | 挥空,罚 $-\mu$ |
 
-### 4.4 标注表(请你填写)
+### 5.4 挥空罚课表
 
-`STRIKE_PARTS_V2.md` 的 `strike_parts` 列取值扩展为 `L_FOOT / R_FOOT / L_SHIN / R_SHIN / L_HAND / R_HAND`,多值逗号分隔,**写出的部位才算有效攻击部位**;权重由代码固定(脚 1.0 / 小腿 0.5),不在表里写。下列"建议"只是我按动作名字的初稿,请你覆盖。
+$$\mu(\text{gen}) = \begin{cases} 0 & \text{gen} \le 4 \\ 0.05 & 5 \le \text{gen} \le 8 \\ 0.1 & \text{gen} \ge 9 \end{cases}$$
 
-| seat | clip | cat | 原子段 | 现状 | 建议(待你改) |
-|---|---|---|---|---|---|
-| 0 | roundhouse_leading_right | roundhouse | [10,75] | R_FOOT(含小腿) | R_FOOT,R_SHIN |
-| 1 | double_kick | double_kick | [10,105] | R_FOOT(含小腿) | L_FOOT,R_FOOT?(先看视频确认左右) |
-| 2 | push_kick_right | push_kick | [0,65] | R_FOOT(含小腿) | **R_FOOT(仅脚,你给的例子)** |
-| 3 | front_kick | front_kick | [10,60] | R_FOOT(含小腿) | R_FOOT |
-| 4 | sidekick_leading_right | sidekick | [10,65] | R_FOOT(含小腿) | R_FOOT |
-| 5 | back_kick | back_kick | [10,80] | R_FOOT(含小腿) | R_FOOT |
-| 6 | roundhouse_left | roundhouse | [0,85] | L_FOOT(含小腿) | L_FOOT,L_SHIN |
-| 7 | backfist_right | backfist | [5,55] | R_HAND | R_HAND |
-| 8 | body_jab_right | jab | [10,35] | R_HAND | R_HAND |
-| 9 | jab_right | jab | [15,30] | R_HAND | R_HAND |
-| 10 | cross_left | cross | [10,60] | L_HAND | L_HAND |
-| 11 | hook_left | hook | [20,70] | L_HAND | L_HAND |
-| 12 | hook_right | hook | [10,55] | R_HAND | R_HAND |
+## 6. KO 与终止
 
-视频:`../data/atom_skill/atom_segments_elite/videos_annotation/<clip_name>.mp4`。
+| 条件 | 判定 |
+|---|---|
+| 防守者骨盆高度 $z < z_{\text{fall}} = 0.45$ m | **KO**:真终止,不给 bootstrap;攻击者得 $R_{\text{KO}} = 100$ |
+| 攻击者倒地 | **不终止**,可自行起身;记一次自摔事件 |
+| 回合超时 | 30 s(300 macro),time_out,可 bootstrap |
+| 随机截断 | 每回合抽 $T \sim U\{150, 300\}$ macro,到达即截断(可 bootstrap) |
 
-### 4.5 实现影响
+KO 优先于超时:同一 macro 同时满足按 KO 处理。终止 env 先结算完当 macro 的计分与段记账,再显式复位。
 
-- sensor 需要把攻击组由 4 增至 6、目标分类由 2 类增至 3 类(核心/四肢/忽略);`seat_group_matrix()` 的返回形状与 `StrikeScorer` 的 `[n_attack,4]` 假设需要同步改为 6。**具体改动面需读 `strike_sensor.py` 后确认**,这里只给预估。
-- 单测需补:脚/小腿权重、被打方小腿/脚忽略、拳打四肢=0、仅碰对方小腿时记挥空。
-- 得分出现 1.5、0.5 等小数,`mean_k_per_macro` 的尺度与 V2.2 不同,不可直接比较。
+## 7. 奖励装配
 
-## 5. 评测设计(C8)
+### 7.1 零和核心(攻击者视角)
 
-- **开局**:双方均为站立开局。"站立"= reset 池只取 `idle`(stance)帧,零速度;我之前加的"nogetup"过滤会保留 advance/retreat/sidestep/turn/bounce 的运动中帧(带初速度),**不够严格,需要改成仅 idle**。位置采样沿用(半径 1.7m、间距 ≥1m);开局朝向是否面向对手——待定。
-- **种子**:每个配对跑 16 个**不同**种子(逐 env 独立生成器决定开局;动作采样的随机性同样按 env 播种)。同一配对重跑结果可复现,不同配对共用同一批 16 个开局。
-- **终止**:防守者倒地(骨盆 < 0.45)= KO,该 env 立即结束并记录首次 KO 时间;无 KO 则打满 30s(300 个 macro)。攻击者倒地不终止,可自行起身,记 `fall_self`。
-- **指标**:KO 率、首次 KO 时间(中位/均值)、30s 总得分(含 KO 的 100 分与不含两种口径)、命中得分/分钟(按实际存活时长归一)、有效命中率、核心命中占比、被格挡/未命中、攻击者自摔次数、平均距离。
-- **产出**:25 配对 stats + 视频(每席位每配对 1 段,种子 100,KO 后再录 1 秒收尾,最长 30s)。
-- **实现状态(已完成)**:`graph_harness.py` 的 reset 池新增 `idle_idx` 额外 key(训练行为不变);`cross_eval_v22.py` 用 `seeded_reset` 逐 env 播种(种子 100..115),`alive` 掩码在 KO/超时后停止累计;`aggregate_cross_eval.py` 新增 KO 率、KO 时刻、局长、单局总分(含/不含 KO)矩阵。动作采样的随机性仍用一个全局种子(`1000+seat`),各 env 的开局由各自种子决定。
+$$K_{\text{core}} = \underbrace{\textstyle\sum \text{命中得分增量}}_{\S5.2} + R_{\text{KO}}\cdot \mathbb 1[\text{防守者本 macro 倒地}]$$
 
-## 6. 实施顺序
+**挥空罚不在零和核心内。**
 
-1. 打 tag 保护现状(建议 `v2.2-campaign-final`),新建分支 `v2_2_1`。
-2. 你填完 §4.4 标注表 → 我改 `strike_parts.py` / sensor / scorer,补单测。
-3. 奖励装配(C1/C3/C7)与 KO 终止(C6),补单测,跑 smoke。
-4. **在 supermimic 上先训一遍(约 2 小时)**,验证:防守者后撤行为、死席位、KO/倒地统计、攻击者自摔率、得分尺度。
-5. 验证通过后串行训 holomotion → pintracker → sonic → heft(各约 2–2.4 小时),再自动跑新版 eval。总计约 11 小时,一个主链脚本无人值守。
-6. 重训前确认冻结的 tracker 在新手部摩擦下仍能正常跟踪(看各席位原子段内摔倒率)。
+### 7.2 学习者奖励
 
-## 7. 待你确认
+$$r_{\text{attacker}} = +K_{\text{core}} + r_{\text{miss}} + S^A, \qquad r_{\text{defender}} = -K_{\text{core}} + S^D$$
 
-- [x] §4.2:被打方小腿/脚被打中 → 什么都不算(按没碰到处理,无其他命中时记挥空)。
-- [x] §3 C7:攻击者倒地惩罚一次性 0.5,不加持续惩罚。
-- [ ] C9:阈值 20N 是否对拳偏高(见 §4.2 数据),是否改 10N。
-- [ ] §3 C3:段胜负账本用 K_core(不含挥空罚)口径是否接受。
-- [ ] §4.4:13 个 seat 的部位标注。
-- [ ] §5:开局朝向是否面向对手;30s 总得分是否含 KO 的 100 分。
-- [ ] 死席位(seat6 在 4 个 tracker 上死亡,sonic 的 seat9 也死):本版本是否做缓解(例如延长 gen1–4 免罚期),还是先原样观察。
+其中 $r_{\text{miss}} = -\mu \cdot \mathbb 1[\text{挥空}]$(防守者在对方挥空时不得分)。
 
-## 8. 验证清单
+### 7.3 塑形项(不对称)
 
-- 防守者每 macro 的 clip 使用分布(确认"后撤"来自哪类动作,C3 后是否下降)。
-- 防守者 d_mean 与朝向偏离(C1 是否造成走位僵硬)。
-- KO 率与首次 KO 时间(C6 之后是否从 0 起来)。
-- 攻击者自摔率与 exec/macro(C7 是否压制出手)。
-- 各席位存活(exec/macro > 0.002)与 V2.2 对比。
+$$S^X = -w_{\text{face}}^X \cdot \tilde\theta - w_{\text{dist}}^X \cdot (d - d_{\text{free}})^+ + \text{(仅攻击者)} - c_{\text{idle}}\cdot \mathbb 1[\text{free} \land d < d_{\text{atk}}] - w_{fs}\cdot \mathbb 1[\text{自摔边沿}]$$
+
+| 系数 | 攻击者 | 防守者 |
+|---|---|---|
+| $w_{\text{face}}$ 朝向 | 0.05 | **0.5** |
+| $w_{\text{dist}}$ 超距 | 0.02 | **0.2** |
+| $d_{\text{free}}$ 自由距离 | 0.7 m | 0.7 m |
+| $c_{\text{idle}}$ 闲置罚(每 macro) | 0.02 | — |
+| $d_{\text{atk}}$ 闲置距离门 | 1.0 m | — |
+| $w_{fs}$ 自摔罚(一次性/次) | 0.5 | — |
+
+- $\tilde\theta$:对手偏离自身右前 $[30°, 90°]$ 豁免带的偏离量(弧度,带内为 0);
+- 自摔惩罚一次性:`fell` 为 macro 内"站→倒"边沿事件,倒地期间不累计;
+- 防守者自身倒地的惩罚即 $-R_{\text{KO}}$ 本身(零和)。
+
+## 8. 初始状态(训练)
+
+reset 时从动力学状态池抽取一帧(关节位置/速度、骨盆高度/朝向、线/角速度),配随机位置与随机朝向:
+
+- 位置:半径 $R = 2.5 - 0.8 = 1.7$ m 内均匀;双机间距 $\ge 1$ m,不满足重采;
+- **攻击者**:全池 647 帧,含 getup 帧(倒地开局是训练内容,起身动作在掩码内);
+- **防守者**:仅 `nogetup` 子集 461 帧(不会倒地开局);
+- 开场即倒地的攻击者不罚自摔(状态初始化非边沿事件)。
+
+## 9. League 编排
+
+- 13 攻击席位 + 1 防守席位,各自独立 PPO;版本池以 (seat, gen) 索引;
+- 对手抽样:PFSP(优先级 $p=2.0$、$\eta=0.1$),胜负账本阈值 $\theta_L$,先验 $n_0 = 4$;
+- 段账本:段 = 一局(终止/截断/超时为止),段胜负按 $\sum K_{\text{core}}$(不含挥空罚)判;
+- 16 代 × 每代 50 次 update;挥空罚课表见 §5.4;
+- 观测:97 维基底 + 锚点类别 one-hot + 3 维锁定特征(locked/剩余/原子相位);actor MLP 512×512,掩码分类分布。
+
+## 10. 评估协议
+
+每个 (攻击 tracker, 防守 tracker) 有序配对(含自对战):
+
+- **开局**:双方均严格站立——reset 池只取 idle/stance 帧;逐 env 独立种子(100..115)决定位置/朝向/帧;同批开局在所有配对、席位间复用;
+- **规模**:16 env × 13 席位,每 env 最长 300 macro(30 s);
+- **终止**:防守者倒地即 KO,该 env 停止累计;超时(30 s)自然结束;
+- **指标**:KO 率、KO 平均时刻、平均局长、命中得分/分钟(按实际存活时长归一)、单局总分(含/不含 KO 100 分)、有效命中率、核心命中占比、miss 率、出手/分钟、攻击者自摔次数、平均距离;
+- **视频**:单 env、种子 100,每席位一段,KO 后再录 1 秒收尾,最长 30 s,50 fps。
+
+## 11. 常数总表
+
+| 常数 | 值 | 位置 |
+|---|---|---|
+| $F_{\text{th}}$ 命中力阈值 | 10 N | `strike_parts.HIT_FORCE_N` |
+| 核心/四肢 tier | 3 / 1 | `strike_parts.TIER_CORE/LIMB` |
+| 脚/手、小腿权重 | 1.0 / 0.5 | `strike_parts.PART_WEIGHT` |
+| 拳法四肢 tier | 0 | `strike_parts.GROUP_VALUES` |
+| $z_{\text{fall}}$ 倒地阈值 | 0.45 m | `graph_harness.fall_height` |
+| $R_{\text{KO}}$ | 100 | `league_envs r_down` |
+| 挥空罚课表 | 0 / 0.05 / 0.1 | `league_envs.miss_penalty_for_gen` |
+| $w_{\text{face}}, w_{\text{dist}}$ 攻击/防守 | 0.05/0.02, 0.5/0.2 | `rslrl_adapter` / `league_envs` |
+| $d_{\text{free}}, d_{\text{atk}}, c_{\text{idle}}, w_{fs}$ | 0.7, 1.0, 0.02, 0.5 | `league_envs` |
+| 随机截断 | $U\{150, 300\}$ macro | `train_league_specialist` |
+| macro / 控制步 / 子步 | 5 × 0.02 s × 4 | harness/env |
+| 出生半径 / 间距 | 1.7 m / ≥1 m | `graph_harness` |
