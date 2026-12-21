@@ -27,12 +27,14 @@ class FakeAtomTab:
 
 
 def make_extras(L, n, dev):
+    _st = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)
     return {
+        'strike_force_steps': _st,   # 与 strike_steps 同一张量:旧用例碰到==力过阈值命中
         'motion_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
         'motion_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
         'frame_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
         'frame_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
-        'strike_steps': torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev),
+        'strike_steps': _st,
         'active_steps': torch.ones(L, n, dtype=torch.bool, device=dev),
     }
 
@@ -189,7 +191,7 @@ def run():
     o = one_exec(FOOT, 0, [FOOT, SHIN]); assert o['hit_points'].item() == 1.0, o
     o = one_exec(SHIN, 0, [FOOT, SHIN]); assert o['hit_points'].item() == 0.5, o
     o = one_exec(SHIN, 1, [FOOT]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 1.0, '未标注小腿不计分且记挥空'
-    o = one_exec(0, 0, [0]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 1.0, '拳打四肢=0,记挥空'
+    o = one_exec(0, 0, [0]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0, '拳打四肢=0分,但碰到了不算挥空'
     o = one_exec(0, 1, [0]); assert o['hit_points'].item() == 3.0, o
     # 先小腿核心(1.5)后脚核心:增量补到 3.0
     g = torch.zeros(2, 6, dtype=torch.bool); g[0, FOOT] = True; g[0, SHIN] = True
@@ -200,7 +202,31 @@ def run():
     o = sc7.process_macro(e); assert abs(o['hit_points'].item() - 3.0) < 1e-6 and o['misses'].item() == 0.0, o
     passed.append('case7 foot/shin weights, punch-on-limb=0, unlisted part ignored')
 
-    print(f'T-scoring PASS {len(passed)}/7:')
+    # ---- 用例8(V2.2.1):力阈值——碰到但没到阈值 = 不得分、不算挥空 ----
+    def run8(touch=None, force=None, seat_groups=(3,)):
+        g = torch.zeros(2, 6, dtype=torch.bool)
+        for i in seat_groups:
+            g[0, i] = True
+        sc8 = StrikeScorer(1, FakeAtomTab(dev), clips, g, dev)
+        sc8.set_attacker(torch.arange(1), 0, [0])
+        e = make_extras(11, 1, dev)
+        e['strike_force_steps'] = torch.zeros_like(e['strike_steps'])   # 拆开成两张独立张量
+        e['motion_a_steps'][:] = 5
+        e['frame_a_steps'][:] = torch.arange(10, 21).view(11, 1)
+        if touch:
+            e['strike_steps'][2, 0, 0, touch[0], touch[1]] = True
+        if force:
+            e['strike_force_steps'][2, 0, 0, force[0], force[1]] = True
+            e['strike_steps'][2, 0, 0, force[0], force[1]] = True   # 力过阈值必然也是碰到
+        return sc8.process_macro(e)
+    o = run8(touch=(3, 1)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0 and o['miss_pen'].item() == 0.0, '碰到没到阈值:不得分不算挥空'
+    o = run8(); assert o['misses'].item() == 1.0, '完全没碰到:挥空'
+    o = run8(force=(3, 1)); assert o['hit_points'].item() == 3.0 and o['misses'].item() == 0.0
+    o = run8(force=(0, 0), seat_groups=(0,)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0, '拳力过阈值打四肢:碰到,0 分,不算挥空'
+    o = run8(touch=(0, 0), seat_groups=(0,)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0
+    passed.append('case8 force threshold: sub-threshold touch is neither hit nor miss')
+
+    print(f'T-scoring PASS {len(passed)}/8:')
     for p in passed:
         print('  ok:', p)
 

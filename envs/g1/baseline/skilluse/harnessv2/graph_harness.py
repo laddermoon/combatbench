@@ -619,7 +619,8 @@ class GraphHarness:
         frame_b_steps = torch.zeros(L, n, dtype=torch.long, device=dev)
         locked_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)  # 逐控制步锁态(摔倒率/locked_frac)
         fall_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)    # 逐控制步摔倒边沿(atom_fall_rate 归因)
-        strike_steps = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)  # V2.1 打击接触矩阵
+        strike_steps = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)  # V2.1 打击接触矩阵(碰到,不滤力)
+        strike_force_steps = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)  # V2.2.1 力>阈值的命中矩阵(计分用)
         active_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)   # 逐控制步回合内有效行
         for step_i in range(self.macro_len):
             active = ~done_any  # auto-reset 后同一 macro 的剩余控制步属于下一回合,不计入本 macro
@@ -659,6 +660,10 @@ class GraphHarness:
                                    self._strike_sensor.step_hits_prereset,
                                    self._strike_sensor.step_hits)
             strike_steps[step_i] = hits_now & active[:, None, None, None]
+            fhits_now = torch.where(reset_rows[:, None, None, None],
+                                    self._strike_sensor.step_force_hits_prereset,
+                                    self._strike_sensor.step_force_hits)
+            strike_force_steps[step_i] = fhits_now & active[:, None, None, None]
             active_steps[step_i] = active
             terminated_any |= terminated.bool()
             timeout_any |= time_out.bool()
@@ -706,6 +711,7 @@ class GraphHarness:
                                                'frame_a_steps': frame_a_steps,      # [L,n] 逐控制步帧号
                                                'frame_b_steps': frame_b_steps,      # [L,n]
                                                'strike_steps': strike_steps,        # [L,n,2,6,2] 打击接触矩阵
+                                               'strike_force_steps': strike_force_steps,  # [L,n,2,6,2] 力>阈值命中矩阵
                                                'active_steps': active_steps,        # [L,n] 逐控制步有效行
                                                }
 

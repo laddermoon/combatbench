@@ -41,6 +41,9 @@ IGNORED_TARGET_GEOMS = (
     | {'left_shin_collision', 'right_shin_collision'})
 
 # 攻击部位权重 × 目标 tier ⇒ GROUP_VALUES[group] = (四肢分, 核心分);顺序 = GROUP_NAMES
+# 命中力阈值(N):对方核心/四肢接触力(接触坐标系 3 分量模长)超过才算命中得分;
+# 没到阈值只算「碰到」——既不得分也不算挥空。
+HIT_FORCE_N = 20.0
 TIER_CORE, TIER_LIMB = 3.0, 1.0
 PART_WEIGHT = {'L_HAND': 1.0, 'R_HAND': 1.0, 'L_FOOT': 1.0, 'R_FOOT': 1.0, 'L_SHIN': 0.5, 'R_SHIN': 0.5}
 GROUP_VALUES = tuple(

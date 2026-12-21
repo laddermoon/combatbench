@@ -59,14 +59,16 @@ def get_env(agent_id=0, num_envs=2, **kwargs):
 def fake_extras(env, n, L=5):
     """伪造一个 macro 的逐控制步 extras——驱动真实 StrikeScorer.process_macro。"""
     dev = DEVICE
+    _st = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)
     return {
+        'strike_force_steps': _st,   # 与 strike_steps 同一张量:旧用例碰到==力过阈值命中
         # motion 默认 -1(非任何 clip)——zeros 会恰好等于 seat0 own clip(roundhouse=clip0)
         # 导致每个伪造用例都误触发执行状态机并跨用例污染。
         'motion_a_steps': torch.full((L, n), -1, dtype=torch.long, device=dev),
         'motion_b_steps': torch.full((L, n), -1, dtype=torch.long, device=dev),
         'frame_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
         'frame_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
-        'strike_steps': torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev),
+        'strike_steps': _st,
         'active_steps': torch.ones(L, n, dtype=torch.bool, device=dev),
         'fell_a': torch.zeros(n, dtype=torch.bool, device=dev),
         'fell_b': torch.zeros(n, dtype=torch.bool, device=dev),

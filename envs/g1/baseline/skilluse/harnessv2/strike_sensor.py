@@ -3,12 +3,16 @@
 seat 无关、机器人对称:只记录「击打组 geom 碰到对方 geom」的原始事实,
 不关心谁是攻击者/哪个 clip/什么窗口(全部由 strike_scoring 层判定)。
 
-输出:每控制步布尔矩阵 step_hits [nworld, 2, 6, 2]
+输出:每控制步两个布尔矩阵(形状同为 [nworld, 2, 6, 2]):
+  step_hits        碰到(任何接触,不设力阈值)——用于判定"没有挥空"
+  step_force_hits  接触力 > HIT_FORCE_N 的命中——用于计分
+  下述维度含义对两者相同:
   dim1 方向:  0 = robot_a 击打 robot_b;1 = robot_b 击打 robot_a
   dim2 击打组:0=L_HAND 1=R_HAND 2=L_FOOT 3=R_FOOT 4=L_SHIN 5=R_SHIN(V2.2.1 脚/小腿拆分)
   dim3 目标:  0=四肢(对方除 核心 与 小腿/脚 外的 *_collision geom) 1=核心
   对方小腿/脚(IGNORED_TARGET_GEOMS)不属于任何目标类,打到不产生命中记录
-control step 内 4 个 substep 取 OR;任何接触力 > 0 即算命中(D4 暂不滤,用户裁决)。
+control step 内 4 个 substep 取 OR;step_hits 不滤力(0.35m 贴靠时求解力可归零,力过滤会把擦碰误杀,
+故「碰到」保持任意接触);计分另看 step_force_hits。
 
 auto-reset 语义:与 damage sensor 相同的丢失风险——终止控制步的接触会在 reset 时清零,
 故 reset() 先把当步缓冲快照进 prereset 副本;harness 对终止行读快照、其余行读实时值。
@@ -27,6 +31,7 @@ from mjlab.sensor import Sensor, SensorCfg
 from strike_parts import CORE_TARGET_GEOMS as CORE_GEOMS  # noqa: E402
 from strike_parts import GROUP_GEOMS as _GROUP_GEOM_NAMES  # noqa: E402
 from strike_parts import GROUP_NAMES as _GROUP_NAMES  # noqa: E402
+from strike_parts import HIT_FORCE_N  # noqa: E402
 from strike_parts import IGNORED_TARGET_GEOMS  # noqa: E402
 
 NGRP = len(_GROUP_NAMES)  # 6
@@ -42,6 +47,7 @@ def _as_raw(obj):
 class StrikeContactSensorCfg(SensorCfg):
     name: str = 'strike_contact'
     decimation: int = 4  # = env decimation;update() 每 substep 调用,内部按 4 步折叠
+    force_thresh: float = HIT_FORCE_N  # 计分命中的接触力阈值(N)
 
     def build(self) -> 'StrikeContactSensor':
         return StrikeContactSensor(self)
@@ -121,6 +127,8 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         nworld = int(self._data.nworld)
         self.step_hits = torch.zeros(nworld, 2, NGRP, 2, dtype=torch.bool, device=device)
         self.step_hits_prereset = torch.zeros(nworld, 2, NGRP, 2, dtype=torch.bool, device=device)
+        self.step_force_hits = torch.zeros(nworld, 2, NGRP, 2, dtype=torch.bool, device=device)
+        self.step_force_hits_prereset = torch.zeros(nworld, 2, NGRP, 2, dtype=torch.bool, device=device)
         self._substep_in_control = 0
 
     def reset(self, env_ids=None) -> None:
@@ -130,6 +138,8 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         # 先快照再清零——终止控制步的接触事实供 harness 结算(auto-reset 后实时缓冲已丢)
         self.step_hits_prereset[env_ids] = self.step_hits[env_ids]
         self.step_hits[env_ids] = False
+        self.step_force_hits_prereset[env_ids] = self.step_force_hits[env_ids]
+        self.step_force_hits[env_ids] = False
         self._substep_in_control = 0
 
     def update(self, dt: float) -> None:
@@ -137,6 +147,7 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         del dt
         if self._substep_in_control == 0:
             self.step_hits.zero_()
+            self.step_force_hits.zero_()
 
         with wp.ScopedDevice(self._device_wp):
             mjwarp.contact_force(self._model, self._data, self._contact_ids_wp, False, self._contact_forces_wp)
@@ -172,7 +183,10 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
                     m = m01 | m10
                     if bool(m.any()):
                         self.step_hits[worldid[m], d, g, cls] = True
+                        mf = m & (force_mag > self.cfg.force_thresh)
+                        if bool(mf.any()):
+                            self.step_force_hits[worldid[mf], d, g, cls] = True
         self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
 
     def _compute_data(self) -> dict[str, torch.Tensor]:
-        return {'step_hits': self.step_hits.clone()}
+        return {'step_hits': self.step_hits.clone(), 'step_force_hits': self.step_force_hits.clone()}

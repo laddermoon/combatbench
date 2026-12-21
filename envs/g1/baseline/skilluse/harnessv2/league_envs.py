@@ -104,7 +104,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
                  ledger_n0=4.0, attack_defender_prob=1.0,
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
                  meta_uniform_weight=0.1, seed_offset=0,
-                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=2.0,
+                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
                  w_face_def=0.5, w_dist_def=0.2, **kwargs):
         if masks is None:
             raise ValueError('LeagueCombatVecEnv 需要 masks')

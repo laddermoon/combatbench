@@ -10,8 +10,10 @@
 
 得分(V2.2.1):p_j 从 0 开始,单调取大;每次命中分值 = 目标 tier(核心 3/四肢 1)× 攻击部位权重
 (手/脚 1.0、小腿 0.5;拳打四肢 0),见 strike_parts.GROUP_VALUES。窗口内取最大分值,
-按增量发放(新分值 − p_j)。对方小腿/脚被打到不产生命中记录;分值为 0 的命中不抬高 p_j,
-窗口释放时 p_j==0 即挥空。
+按增量发放(新分值 − p_j)。
+命中力阈值:只有接触力 > HIT_FORCE_N 才计分(strike_force_steps);没到阈值只算「碰到」(strike_steps),
+既不得分也不算挥空。挥空 = 窗口释放时 p_j==0 且整次执行没碰到任何有效目标(核心/四肢)。
+对方小腿/脚(忽略目标)被打到不产生任何记录(既不碰到也不命中)。拳以力>阈值打四肢:算碰到,0 分,不算挥空。
 """
 from __future__ import annotations
 
@@ -40,6 +42,7 @@ class StrikeScorer:
         # ---- 执行状态机 ----
         self.exec_active = torch.zeros(self.n, dtype=torch.bool, device=device)
         self.p_j = torch.zeros(self.n, dtype=torch.float32, device=device)
+        self.touched = torch.zeros(self.n, dtype=torch.bool, device=device)   # 本次执行窗口内碰到过有效目标
         # 挥空罚量级(正数,结算时按 -mag 计)。默认 1.0 = V2.1 原行为;
         # V2.2 起由 league_envs.set_generation 按课表覆写(gen1-4=0 / 5-8=0.2 / 9+=0.5)。
         self.miss_pen_mag = 1.0
@@ -69,6 +72,8 @@ class StrikeScorer:
         self.exec_active = nv
         nv = self.p_j.clone(); nv[env_ids] = 0.0
         self.p_j = nv
+        nv = self.touched.clone(); nv[env_ids] = False
+        self.touched = nv
 
     def end_episode(self, env_ids) -> None:
         """回合结束清理:未完结执行不罚 −1(SPEC §4),直接丢弃状态。"""
@@ -79,6 +84,8 @@ class StrikeScorer:
         self.exec_active = nv
         nv = self.p_j.clone(); nv[env_ids] = 0.0
         self.p_j = nv
+        nv = self.touched.clone(); nv[env_ids] = False
+        self.touched = nv
 
     def process_macro(self, extras) -> dict:
         """处理一个 macro 的逐控制步数据,返回攻击者视角计分事件(全部 [n] float)。
@@ -103,7 +110,8 @@ class StrikeScorer:
         mo_b = extras['motion_b_steps']
         fr_a = extras['frame_a_steps']
         fr_b = extras['frame_b_steps']
-        strike = extras['strike_steps']      # [L,n,2,6,2]
+        strike = extras['strike_steps']      # [L,n,2,6,2] 碰到(不滤力)
+        strike_f = extras['strike_force_steps']  # [L,n,2,6,2] 力>阈值
         active = extras['active_steps']      # [L,n]
         L = strike.shape[0]
         clip_safe = self.att_clip.clamp(min=0)
@@ -124,10 +132,13 @@ class StrikeScorer:
             start = locked_own & ~self.exec_active
             self.exec_active = self.exec_active | start
             self.p_j = torch.where(start, torch.zeros_like(self.p_j), self.p_j)
+            self.touched = self.touched & ~start
             c_start += start.float()
 
             # 2) 命中判定:方向 dim1 = rb(攻击者 robot 索引即方向索引)
-            hits = strike[l][arange, rb]                     # [n,6,2]
+            touch = (strike[l][arange, rb] & self.att_gmask[:, :, None]).flatten(1).any(dim=1)
+            self.touched = self.touched | (touch & in_win & self.exec_active)
+            hits = strike_f[l][arange, rb]                   # [n,6,2]
             grp = hits & self.att_gmask[:, :, None]
             val = grp.float() * self.group_val[None]         # [n,6,2] 命中分值
             limb_val = val[:, :, 0].max(dim=1).values
@@ -144,7 +155,7 @@ class StrikeScorer:
             # 必须限活跃行:非活跃(post-termination)行 locked_own 恒 False,
             # 否则会因「回合结束本身」触发伪结算(T-scoring case4 抓到的 bug)。
             end = self.exec_active & ~locked_own & act
-            miss = end & (self.p_j == 0.0)
+            miss = end & (self.p_j == 0.0) & ~self.touched
             miss_pen -= miss.float() * self.miss_pen_mag
             c_miss += miss.float()
             c_end += end.float()
