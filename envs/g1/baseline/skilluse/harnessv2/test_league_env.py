@@ -66,7 +66,7 @@ def fake_extras(env, n, L=5):
         'motion_b_steps': torch.full((L, n), -1, dtype=torch.long, device=dev),
         'frame_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
         'frame_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
-        'strike_steps': torch.zeros(L, n, 2, 4, 2, dtype=torch.bool, device=dev),
+        'strike_steps': torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev),
         'active_steps': torch.ones(L, n, dtype=torch.bool, device=dev),
         'fell_a': torch.zeros(n, dtype=torch.bool, device=dev),
         'fell_b': torch.zeros(n, dtype=torch.bool, device=dev),
@@ -107,7 +107,7 @@ class TestRewardAssemblyV21(unittest.TestCase):
         env = get_env(agent_id=0)
         n = 2
         ex = fake_extras(env, n)
-        grp = max(i for i, v in enumerate(seat_group_matrix()[0][0]) if v)  # seat0 击打组(roundhouse=R_FOOT=3)
+        grp = 3  # seat0 roundhouse 主击打组 R_FOOT(脚权重 1.0 × 核心 tier 3 = 3.0;R_SHIN=5 为小腿 0.5 权重)
         script_execution(env, ex, 0, grp, with_hit=True)
         theta = torch.zeros(n, device=DEVICE)
         d = torch.full((n,), 0.5, device=DEVICE)     # d<d_free → dist 项 0;locked → 无 idle
@@ -134,17 +134,17 @@ class TestRewardAssemblyV21(unittest.TestCase):
         rew, k_att, info = env._assemble_reward(ex, theta, d)
         self.assertAlmostEqual(float(info['miss_pen'][0]), -1.0, places=5)
         self.assertAlmostEqual(float(info['misses'][0]), 1.0, places=5)
-        self.assertAlmostEqual(float(k_att[0]), -1.0, places=5)
-        self.assertAlmostEqual(float(rew[0]), -1.0, places=5)
+        self.assertAlmostEqual(float(k_att[0]), 0.0, places=5)     # V2.2.1:挥空罚移出零和核心
+        self.assertAlmostEqual(float(rew[0]), -1.0, places=5)      # 攻击者本人仍吃罚
 
     def test_miss_penalty_ramp_in(self):
-        """V2.2 挥空罚课表:gen1-4=0 / 5-8=0.2 / 9+=0.5,经 set_generation 应用到 scorer。"""
+        """V2.2.1 挥空罚课表:gen1-4=0 / 5-8=0.05 / 9+=0.1,经 set_generation 应用到 scorer。"""
         from league_envs import miss_penalty_for_gen
-        for g, want in ((1, 0.0), (4, 0.0), (5, 0.2), (8, 0.2), (9, 0.5), (16, 0.5)):
+        for g, want in ((1, 0.0), (4, 0.0), (5, 0.05), (8, 0.05), (9, 0.1), (16, 0.1)):
             self.assertAlmostEqual(miss_penalty_for_gen(g), want, places=6)
         env = get_env(agent_id=0)
         n = 2
-        for gen, expect_pen in ((1, 0.0), (5, -0.2), (9, -0.5)):
+        for gen, expect_pen in ((1, 0.0), (5, -0.05), (9, -0.1)):
             env.set_generation(gen)
             self.assertAlmostEqual(float(env.scorer.miss_pen_mag), -expect_pen if expect_pen else 0.0, places=6)
             ex = fake_extras(env, n)
@@ -209,6 +209,32 @@ class TestRewardAssemblyV21(unittest.TestCase):
         self.assertAlmostEqual(float(rew[0]), -envd.r_down, places=4)    # 防守者奖励 = -K
         # 防守席位无 idle、无 w_fs 项
         self.assertAlmostEqual(float(info['idle_pen'][0]), 0.0, places=6)
+
+    def test_defender_constraint_coefficients_asymmetric(self):
+        envd = get_env(agent_id=13)
+        enva = get_env(agent_id=0)
+        self.assertAlmostEqual(envd.w_face, 0.5, places=6)
+        self.assertAlmostEqual(envd.w_dist, 0.2, places=6)
+        self.assertAlmostEqual(enva.w_face, 0.05, places=6)
+        self.assertAlmostEqual(enva.w_dist, 0.02, places=6)
+
+    def test_defender_gets_nothing_from_attacker_whiff(self):
+        envd = get_env(agent_id=13)
+        n = 2
+        envd.scorer.miss_pen_mag = 1.0
+        allids = torch.arange(n, device=DEVICE)
+        envd.scorer.set_attacker(allids, 0, [0] * n)   # 借 rb=0 通道编排一次完整挥空
+        ex = fake_extras(envd, n)
+        script_execution(envd, ex, 0, 3, with_hit=False)
+        theta = torch.zeros(n, device=DEVICE)
+        d = torch.full((n,), 0.5, device=DEVICE)
+        rew, k_att, info = envd._assemble_reward(ex, theta, d)
+        self.assertAlmostEqual(float(info['miss_pen'][0]), -1.0, places=5)
+        self.assertAlmostEqual(float(k_att[0]), 0.0, places=5)
+        self.assertAlmostEqual(float(rew[0]), 0.0, places=5)   # V2.2.1:防守者不因对方挥空得分
+        envd.scorer.set_attacker(allids, 1, [0] * n)
+        envd.scorer.exec_active.zero_()
+        envd.scorer.p_j.zero_()
 
 
 class TestFallTerminationPhysical(unittest.TestCase):

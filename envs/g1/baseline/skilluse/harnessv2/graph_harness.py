@@ -616,7 +616,7 @@ class GraphHarness:
         frame_b_steps = torch.zeros(L, n, dtype=torch.long, device=dev)
         locked_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)  # 逐控制步锁态(摔倒率/locked_frac)
         fall_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)    # 逐控制步摔倒边沿(atom_fall_rate 归因)
-        strike_steps = torch.zeros(L, n, 2, 4, 2, dtype=torch.bool, device=dev)  # V2.1 打击接触矩阵
+        strike_steps = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)  # V2.1 打击接触矩阵
         active_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)   # 逐控制步回合内有效行
         for step_i in range(self.macro_len):
             active = ~done_any  # auto-reset 后同一 macro 的剩余控制步属于下一回合,不计入本 macro
@@ -702,7 +702,7 @@ class GraphHarness:
                                                'motion_b_steps': motion_b_steps,    # [L,n]
                                                'frame_a_steps': frame_a_steps,      # [L,n] 逐控制步帧号
                                                'frame_b_steps': frame_b_steps,      # [L,n]
-                                               'strike_steps': strike_steps,        # [L,n,2,4,2] 打击接触矩阵
+                                               'strike_steps': strike_steps,        # [L,n,2,6,2] 打击接触矩阵
                                                'active_steps': active_steps,        # [L,n] 逐控制步有效行
                                                }
 

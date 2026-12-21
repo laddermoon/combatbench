@@ -19,7 +19,7 @@
 | C3 | 挥空罚移出零和:只罚攻击者,防守者不因对方挥空得分;**挥空罚课表改为 0→0.1(gen1–4 免罚 / gen5–8 0.05 / gen9+ 0.1)** | `_assemble_reward`、`miss_penalty_for_gen` | 小 |
 | C4 | 攻击部位拆分:脚 1.0 / 小腿 0.5,按 seat 标注允许部位 | `strike_parts.py`、sensor、scorer、标注表 | 中 |
 | C5 | 被打方的小腿、脚不计分(踢击都是高位) | sensor/scorer 目标分类 | 小-中 |
-| C6 | **训练加防守者倒地终止(KO)**,KO=100 分 | `graph_harness.py` 终止逻辑 + league 重置 | 中 |
+| C6 | ~~训练加防守者倒地终止(KO)~~ **更正:训练里已经有,无需改动**(见 §2、§3);KO=100 分沿用 `r_down`。仅 eval 需要补(C8) | 无 | 无 |
 | C7 | 攻击者倒地惩罚加重(保留倒地开局,让它学起身) | `_assemble_reward` `w_fs` | 小 |
 | C8 | Eval 重做:双方站立开局、16 个不同种子、KO 终止、30s 上限 | `cross_eval_v22.py` | 中 |
 
@@ -27,7 +27,7 @@
 
 - **挥空对防守者有收益**:`k_att = hit_points + miss_pen + r_down·fell_def`,防守席位 `sign=-1`,故攻击者每挥空一次(miss_pen 为负),防守者得 +|miss_pen|(gen9+ 为 +0.5)。这是"防守者退得很快、诱使对方挥空"在奖励上的直接激励(待日志验证,见 §8)。
 - **防守者没有 retreat 动作**:`build_masks` 显式剔除 retreat 与 getup;其"退"来自 dodge(后跳闪避)、sidestep、bounce、turn。
-- **KO 终止已被删除**:`graph_harness.py` 删了 `ko` 终止项,倒地只记边沿事件(`fell_b`),仅给一次 `r_down=100`;防守者掩码无起身,**倒地后会一直躺着继续被打分**。这是训练期 bug。
+- **KO 终止训练里已经有(更正我之前的错误判断)**:`graph_harness.py` 删的是 mjlab 层的 `ko` 终止项,防守者倒地终止改在 vecenv 层裁决——`rslrl_adapter.py:264-296`:`fell_def` 为真则该 env 记真终止(不 bootstrap)、先关账再显式物理复位,倒地边沿同时给一次 `r_down=100`;单测 `test_defender_fall_terminal_no_bootstrap` 覆盖。我之前说"训练里没有 KO 终止、防守者会躺着被打分"是读漏了 `rslrl_adapter.py`,**该说法不成立**。真正缺 KO 终止的只有 eval 脚本(`cross_eval_v22.py` 不经过 vecenv 层),旧 eval 的"倒地次数/分钟"因此失真。
 - **攻击者已有倒地惩罚**:`shaping -= w_fs·fell_a`,`w_fs=0.5`,相对核心命中 3 分很弱。
 - **打击组**:`strike_parts.py` 的 `L_FOOT/R_FOOT` 把 `foot1..7 + shin` 合并;目标只分 核心(head/torso/pelvis)与 四肢(其余全部)。
 - **计分状态机**(V2.2):每次执行内 `p_j` 单调取大:核心命中补到 3;四肢命中且 `p_j==0` 记 1;窗口释放时 `p_j==0` 记挥空。
@@ -44,7 +44,7 @@
 
 - **C3**:`miss_pen` 不再进入 `−K`,防守者在对方挥空时得 0。挥空罚保留课表,终值降为 0.1:gen1–4 免罚 0 / gen5–8 0.05 / gen9+ 0.1(V2.2 为 0 / 0.2 / 0.5,代数分界不变,`miss_penalty_for_gen` 只改数值)。取舍:免罚探索期保留,对低频席位(seat2/6/7/8 曾灭绝)友好;终值 0.1 远轻于 V2.2 的 0.5,命中率约 9% 以上(按四肢命中 1 分口径)就不亏,抑制乱打的力度变弱,需在 supermimic 上验证 miss 率是否上升过多。中间档 0.05 是我取的折中,待你确认。段胜负账本沿用 K_core 口径(与 V2.3 实现一致;账本此前包含挥空罚,属口径变化,需在文档记录)。
 - **C1**:`S^D = −0.5·θ̃ − 0.2·(d−d_free)⁺`;`S^A = −0.05·θ̃ − 0.02·(d−d_free)⁺ − idle − w_fs·fell_a`(仅 w_fs 在 C7 调整)。两项共用同一行代码,按角色分叉系数。
-- **C6**:防守者倒地(骨盆高度 < `fall_height=0.45`)→ 该 env `terminated`,KO 奖励 `R_KO=100`(已有 `r_down` 参数)。需要处理:终止后 env 重置、`down_*` 状态与新骨盆高度一致、统计口径(`fall_opp` 变为 KO 次数)。
+- **C6**:训练侧已具备(防守者骨盆 < `fall_height=0.45` → 真终止,KO 奖励 `r_down=100`),无需改动。eval 侧见 §5。
 - **C7**:攻击者倒地惩罚 `w_fs` 由 0.5 提到 **2.0(暂定,待确认)**。保留攻击者倒地开局与起身动作(训练目的就是让它学起身);惩罚只作用于"站→倒"边沿,开局即倒地的状态不罚(现有 reset 逻辑已保证)。风险:惩罚过大会压制高摔倒风险的踢法,需看 gen 曲线。
 
 ## 4. 计分设计(C4 / C5)

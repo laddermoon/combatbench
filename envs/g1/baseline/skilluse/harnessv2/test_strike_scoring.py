@@ -32,7 +32,7 @@ def make_extras(L, n, dev):
         'motion_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
         'frame_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
         'frame_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
-        'strike_steps': torch.zeros(L, n, 2, 4, 2, dtype=torch.bool, device=dev),
+        'strike_steps': torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev),
         'active_steps': torch.ones(L, n, dtype=torch.bool, device=dev),
     }
 
@@ -42,7 +42,7 @@ def run():
     passed = []
     # 席位:attack_clip_ids = [5,7](seat0→clip5 window[10,20],seat1→clip7 window[0,10])
     clips = [5, 7]
-    groups = torch.zeros(2, 4, dtype=torch.bool)
+    groups = torch.zeros(2, 6, dtype=torch.bool)
     groups[0, 3] = True   # seat0: R_FOOT
     groups[1, 0] = True   # seat1: L_HAND
 
@@ -170,7 +170,37 @@ def run():
     _ = float(sc.p_j.sum())            # 外部读 inference tensor 合法(只有 inplace 非法)
     passed.append('case6 inference_mode mixed-context no crash')
 
-    print(f'T-scoring PASS {len(passed)}/6:')
+    # ---- 用例7(V2.2.1):脚/小腿权重、拳打四肢=0、忽略目标无命中 ----
+    def one_exec(grp_idx, cls, seat_groups):
+        g = torch.zeros(2, 6, dtype=torch.bool)
+        for i in seat_groups:
+            g[0, i] = True
+        sc7 = StrikeScorer(1, FakeAtomTab(dev), clips, g, dev)
+        sc7.set_attacker(torch.arange(1), 0, [0])
+        e = make_extras(11, 1, dev)
+        e['motion_a_steps'][:] = 5
+        e['frame_a_steps'][:] = torch.arange(10, 21).view(11, 1)
+        if grp_idx is not None:
+            e['strike_steps'][2, 0, 0, grp_idx, cls] = True
+        return sc7.process_macro(e)
+    FOOT, SHIN = 3, 5
+    o = one_exec(FOOT, 1, [FOOT, SHIN]); assert o['hit_points'].item() == 3.0, o
+    o = one_exec(SHIN, 1, [FOOT, SHIN]); assert o['hit_points'].item() == 1.5, o
+    o = one_exec(FOOT, 0, [FOOT, SHIN]); assert o['hit_points'].item() == 1.0, o
+    o = one_exec(SHIN, 0, [FOOT, SHIN]); assert o['hit_points'].item() == 0.5, o
+    o = one_exec(SHIN, 1, [FOOT]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 1.0, '未标注小腿不计分且记挥空'
+    o = one_exec(0, 0, [0]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 1.0, '拳打四肢=0,记挥空'
+    o = one_exec(0, 1, [0]); assert o['hit_points'].item() == 3.0, o
+    # 先小腿核心(1.5)后脚核心:增量补到 3.0
+    g = torch.zeros(2, 6, dtype=torch.bool); g[0, FOOT] = True; g[0, SHIN] = True
+    sc7 = StrikeScorer(1, FakeAtomTab(dev), clips, g, dev); sc7.set_attacker(torch.arange(1), 0, [0])
+    e = make_extras(11, 1, dev); e['motion_a_steps'][:] = 5
+    e['frame_a_steps'][:] = torch.arange(10, 21).view(11, 1)
+    e['strike_steps'][1, 0, 0, SHIN, 1] = True; e['strike_steps'][4, 0, 0, FOOT, 1] = True
+    o = sc7.process_macro(e); assert abs(o['hit_points'].item() - 3.0) < 1e-6 and o['misses'].item() == 0.0, o
+    passed.append('case7 foot/shin weights, punch-on-limb=0, unlisted part ignored')
+
+    print(f'T-scoring PASS {len(passed)}/7:')
     for p in passed:
         print('  ok:', p)
 

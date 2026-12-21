@@ -78,19 +78,19 @@ def load_version_actor(path: str | Path, num_obs: int, n_choices: int, device):
 
 
 def miss_penalty_for_gen(gen: int) -> float:
-    """V2.2 挥空罚课表(ramp-in):冷启动期放手试错,后期逐步加压。
+    """V2.2.1 挥空罚课表(ramp-in):冷启动期放手试错,后期逐步加压(V2.2 为 0/0.2/0.5)。
 
     gen 1-4   免罚 0.0  ——探索期不掐死出手意愿(V2.1 的 4 席位灭绝根因);
-    gen 5-8   -0.2      ——breakeven 命中率 ~12%,滥打仍为负期望;
-    gen 9+    -0.5      ——终态压力(V2.1 为恒定 -1.0,已证过早)。
+    gen 5-8   -0.05     ——中间档;
+    gen 9+    -0.1      ——终值(挥空罚只罚攻击者,不进零和)。
     """
     if gen < 1:
         raise ValueError(f'训练代从 1 开始: {gen}')
     if gen <= 4:
         return 0.0
     if gen <= 8:
-        return 0.2
-    return 0.5
+        return 0.05
+    return 0.1
 
 
 class LeagueCombatVecEnv(MacroCombatVecEnv):
@@ -104,7 +104,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
                  ledger_n0=4.0, attack_defender_prob=1.0,
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
                  meta_uniform_weight=0.1, seed_offset=0,
-                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5, **kwargs):
+                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=2.0,
+                 w_face_def=0.5, w_dist_def=0.2, **kwargs):
         if masks is None:
             raise ValueError('LeagueCombatVecEnv 需要 masks')
         if league_mode not in ('specialist', 'meta'):
@@ -121,6 +122,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.c_idle = float(c_idle)
         self.d_atk = float(d_atk)
         self.w_fs = float(w_fs)
+        self._w_face_def = float(w_face_def)
+        self._w_dist_def = float(w_dist_def)
         # V2.1 防守者 robot 索引:攻击席位训练时防守者是对手(robot_b=1);
         # 防守席位训练时防守者是学习者自己(robot_a=0)。harness 初始姿态池按角色过滤。
         learner_role_pre = role_of(self.agent_id, self.n_attack)
@@ -129,6 +132,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
 
         learner_role = role_of(self.agent_id, self.n_attack)
         self.my_role = 'meta' if league_mode == 'meta' else learner_role
+        if self.my_role == 'defender':   # V2.2.1:塑形/约束不对称——防守者约束加重,攻击者不变
+            self.w_face, self.w_dist = self._w_face_def, self._w_dist_def
         self.ledger = Ledger(self.my_role, theta=theta, n0=ledger_n0,
                              t_max=self.max_episode_length)
         rng = np.random.default_rng(int(kwargs.get('seed', 0)) + seed_offset)
@@ -285,27 +290,28 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.scorer.set_attacker(env_ids, 1, seats)
 
     def _assemble_reward(self, extras, theta, d):
-        """SPEC_V2_1 §6:r_learner = sign·K + S^learner。
+        """SPEC_V2_2_1 §3:攻击者 r = K_core + miss_pen + S^A;防守者 r = −K_core + S^D。
 
-        K(攻击者视角)= 命中计分(含未命中 −1)+ R_down×防守者倒地;
-        攻击席位 sign=+1,S^A 含 idle 罚(距离门控)与倒地弱惩罚;
-        防守席位 sign=−1,S^B 仅 face/dist(倒地惩罚即 −R_down 本身)。
+        K_core(零和核心)= 命中计分 + R_down×防守者倒地(挥空罚不在其内,只罚攻击者);
+        S^A 含 idle 罚(距离门控)与攻击者倒地惩罚 w_fs;
+        S^D 仅 face/dist(系数在构造时按角色分叉:防守者 0.5/0.2,攻击者 0.05/0.02;
+        倒地惩罚即 −R_down 本身)。
         """
         if self.my_role == 'meta':
             raise RuntimeError('V2.1 已移除 meta 阶段(SPEC_V2_1 §1),meta 奖励无定义')
         sc = self.scorer.process_macro(extras)
         fell_def = extras['fell_a'].float() if self._defender_rb() == 0 else extras['fell_b'].float()
-        k_att = sc['hit_points'] + sc['miss_pen'] + self.r_down * fell_def
+        k_core = sc['hit_points'] + self.r_down * fell_def   # 零和核心(V2.2.1:挥空罚移出)
         shaping = -self.w_face * theta - self.w_dist * (d - self.d_free).clamp(min=0)
         if self.my_role == 'attacker':
             free = (~extras['locked_bnd_a']).float()
             idle = self.c_idle * free * (d < self.d_atk).float()
             shaping = shaping - idle - self.w_fs * extras['fell_a'].float()
-            sign = 1.0
+            rew = k_core + sc['miss_pen'] + shaping   # 挥空罚只罚攻击者
         else:
             idle = torch.zeros_like(d)
-            sign = -1.0
-        rew = sign * k_att + shaping
+            rew = -k_core + shaping                    # 防守者不因对方挥空得分
+        k_att = k_core
         info = {'hit_points': sc['hit_points'], 'miss_pen': sc['miss_pen'],
                 'exec_starts': sc['exec_starts'], 'exec_ends': sc['exec_ends'],
                 'core_hits': sc['core_hits'], 'limb_hits': sc['limb_hits'], 'misses': sc['misses'],

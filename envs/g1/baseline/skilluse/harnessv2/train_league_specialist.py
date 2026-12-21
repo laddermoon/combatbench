@@ -100,7 +100,7 @@ def parse_args():
     p.add_argument('--r-down', type=float, default=100.0)
     p.add_argument('--c-idle', type=float, default=0.02)
     p.add_argument('--d-atk', type=float, default=1.0)
-    p.add_argument('--w-fs', type=float, default=0.5)
+    p.add_argument('--w-fs', type=float, default=2.0)
     # 防守逃跑预案
     p.add_argument('--def-dist-ref', type=float, default=1.1994)
     p.add_argument('--def-dist-factor', type=float, default=1.5)

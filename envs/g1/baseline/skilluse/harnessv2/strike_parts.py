@@ -2,14 +2,19 @@
 
 数据流:
   STRIKE_PARTS_V2.md(用户填写) → load_strike_table() → seat_groups()
-  → [n_attack, 4] 布尔矩阵,dim1 顺序 = GROUP_NAMES。
+  → [n_attack, 6] 布尔矩阵,dim1 顺序 = GROUP_NAMES。
 
-打击组(攻击方 geom):
+打击组(攻击方 geom,V2.2.1 脚/小腿拆分):
   L_HAND/R_HAND = 单侧 hand_collision
-  L_FOOT/R_FOOT = 单侧 foot1..7_collision + shin_collision(踢腿算脚+小腿,用户确认)
+  L_FOOT/R_FOOT = 单侧 foot1..7_collision(仅脚)
+  L_SHIN/R_SHIN = 单侧 shin_collision(小腿)
 
 目标分类(防守方 geom):
-  核心 = head/torso/pelvis_collision;其余所有 *_collision geom = 四肢。
+  核心 = head/torso/pelvis_collision;
+  忽略 = 小腿 shin_collision + foot1..7_collision(踢击都是高位,打到不计命中);
+  其余 *_collision geom = 四肢。
+
+单次命中分值 = 目标 tier(核心 3 / 四肢 1)× 攻击部位权重(手/脚 1.0,小腿 0.5);拳打四肢 = 0。
 """
 from __future__ import annotations
 
@@ -19,16 +24,28 @@ from pathlib import Path
 
 import os as _os
 
-GROUP_NAMES = ('L_HAND', 'R_HAND', 'L_FOOT', 'R_FOOT')
+GROUP_NAMES = ('L_HAND', 'R_HAND', 'L_FOOT', 'R_FOOT', 'L_SHIN', 'R_SHIN')
 
 GROUP_GEOMS = {
     'L_HAND': {'left_hand_collision'},
     'R_HAND': {'right_hand_collision'},
-    'L_FOOT': {f'left_foot{i}_collision' for i in range(1, 8)} | {'left_shin_collision'},
-    'R_FOOT': {f'right_foot{i}_collision' for i in range(1, 8)} | {'right_shin_collision'},
+    'L_FOOT': {f'left_foot{i}_collision' for i in range(1, 8)},
+    'R_FOOT': {f'right_foot{i}_collision' for i in range(1, 8)},
+    'L_SHIN': {'left_shin_collision'},
+    'R_SHIN': {'right_shin_collision'},
 }
 
 CORE_TARGET_GEOMS = {'head_collision', 'torso_collision', 'pelvis_collision'}
+IGNORED_TARGET_GEOMS = (
+    {f'{s}_foot{i}_collision' for s in ('left', 'right') for i in range(1, 8)}
+    | {'left_shin_collision', 'right_shin_collision'})
+
+# 攻击部位权重 × 目标 tier ⇒ GROUP_VALUES[group] = (四肢分, 核心分);顺序 = GROUP_NAMES
+TIER_CORE, TIER_LIMB = 3.0, 1.0
+PART_WEIGHT = {'L_HAND': 1.0, 'R_HAND': 1.0, 'L_FOOT': 1.0, 'R_FOOT': 1.0, 'L_SHIN': 0.5, 'R_SHIN': 0.5}
+GROUP_VALUES = tuple(
+    (0.0 if g.endswith('HAND') else TIER_LIMB * PART_WEIGHT[g], TIER_CORE * PART_WEIGHT[g])
+    for g in GROUP_NAMES)
 
 TABLE_PATH = Path(__file__).resolve().parent / 'STRIKE_PARTS_V2.md'
 
@@ -62,7 +79,7 @@ def load_strike_table(path=TABLE_PATH):
 
 
 def seat_group_matrix(lib=None):
-    """返回 (groups[n_attack,4] bool list-of-lists, windows[n_attack,2])。
+    """返回 (groups[n_attack,6] bool list-of-lists, windows[n_attack,2])。
 
     fail-loud 校验:表内 seat↔clip_id 顺序必须与 specialist_common.attack_clip_ids 一致。
     """

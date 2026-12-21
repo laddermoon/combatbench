@@ -8,29 +8,35 @@
   锁定释放 ⇒ 必达 e ⇒ 执行必然完整 ⇒ 未命中罚(−miss_pen_mag)在释放当控制步结算;
   回合终止/截断造成的未完结执行不罚 −1(由 active_steps 掩码 + end_episode 清理保证)。
 
-得分:p_j 从 0 开始;核心命中 → 补到 3(增量发放 3-p_j);四肢命中且 p_j==0 → +1。
+得分(V2.2.1):p_j 从 0 开始,单调取大;每次命中分值 = 目标 tier(核心 3/四肢 1)× 攻击部位权重
+(手/脚 1.0、小腿 0.5;拳打四肢 0),见 strike_parts.GROUP_VALUES。窗口内取最大分值,
+按增量发放(新分值 − p_j)。对方小腿/脚被打到不产生命中记录;分值为 0 的命中不抬高 p_j,
+窗口释放时 p_j==0 即挥空。
 """
 from __future__ import annotations
 
 import torch
 
+from strike_parts import GROUP_VALUES
+
 
 class StrikeScorer:
     def __init__(self, num_envs: int, atom_tab, attack_clip_ids: list[int],
                  seat_groups: torch.Tensor, device: str):
-        """seat_groups: [n_attack, 4] bool——seat 可用的击打组(dim1 序 = sensor GROUP 序)。"""
+        """seat_groups: [n_attack, 6] bool——seat 可用的击打组(dim1 序 = sensor GROUP 序)。"""
         self.n = int(num_envs)
         self.device = device
         self.c_s = atom_tab.c_atom_s  # [n_clips] long
         self.c_e = atom_tab.c_atom_e
         self.seat_clip = torch.as_tensor(list(attack_clip_ids), dtype=torch.long, device=device)
-        self.seat_groups = seat_groups.to(device).bool()  # [n_attack,4]
-        if self.seat_groups.shape != (len(attack_clip_ids), 4):
+        self.seat_groups = seat_groups.to(device).bool()  # [n_attack,6]
+        if self.seat_groups.shape != (len(attack_clip_ids), len(GROUP_VALUES)):
             raise ValueError(f'seat_groups 形状 {tuple(self.seat_groups.shape)} 与 n_attack={len(attack_clip_ids)} 不符')
         # ---- 每 env 攻击者配置 ----
         self.att_rb = torch.zeros(self.n, dtype=torch.long, device=device)   # 0=robot_a 1=robot_b
         self.att_clip = torch.full((self.n,), -1, dtype=torch.long, device=device)
-        self.att_gmask = torch.zeros(self.n, 4, dtype=torch.bool, device=device)
+        self.att_gmask = torch.zeros(self.n, len(GROUP_VALUES), dtype=torch.bool, device=device)
+        self.group_val = torch.as_tensor(GROUP_VALUES, dtype=torch.float32, device=device)  # [6,2] (四肢分,核心分)
         # ---- 执行状态机 ----
         self.exec_active = torch.zeros(self.n, dtype=torch.bool, device=device)
         self.p_j = torch.zeros(self.n, dtype=torch.float32, device=device)
@@ -97,7 +103,7 @@ class StrikeScorer:
         mo_b = extras['motion_b_steps']
         fr_a = extras['frame_a_steps']
         fr_b = extras['frame_b_steps']
-        strike = extras['strike_steps']      # [L,n,2,4,2]
+        strike = extras['strike_steps']      # [L,n,2,6,2]
         active = extras['active_steps']      # [L,n]
         L = strike.shape[0]
         clip_safe = self.att_clip.clamp(min=0)
@@ -121,18 +127,18 @@ class StrikeScorer:
             c_start += start.float()
 
             # 2) 命中判定:方向 dim1 = rb(攻击者 robot 索引即方向索引)
-            hits = strike[l][arange, rb]                     # [n,4,2]
+            hits = strike[l][arange, rb]                     # [n,6,2]
             grp = hits & self.att_gmask[:, :, None]
-            core_hit = grp[:, :, 1].any(dim=1) & in_win & self.exec_active
-            limb_hit = grp[:, :, 0].any(dim=1) & in_win & self.exec_active
-            up_core = core_hit & (self.p_j < 3.0)
-            hit_points += torch.where(up_core, 3.0 - self.p_j, torch.zeros_like(self.p_j))
-            c_core += up_core.float()
-            self.p_j = torch.where(up_core, torch.full_like(self.p_j, 3.0), self.p_j)
-            up_limb = limb_hit & ~core_hit & (self.p_j == 0.0)
-            hit_points += up_limb.float()
-            c_limb += up_limb.float()
-            self.p_j = torch.where(up_limb, torch.ones_like(self.p_j), self.p_j)
+            val = grp.float() * self.group_val[None]         # [n,6,2] 命中分值
+            limb_val = val[:, :, 0].max(dim=1).values
+            core_val = val[:, :, 1].max(dim=1).values
+            live = in_win & self.exec_active
+            cand = torch.where(live, torch.maximum(limb_val, core_val), torch.zeros_like(self.p_j))
+            up = cand > self.p_j
+            hit_points += torch.where(up, cand - self.p_j, torch.zeros_like(self.p_j))
+            c_core += (up & (core_val >= limb_val)).float()
+            c_limb += (up & (core_val < limb_val)).float()
+            self.p_j = torch.where(up, cand, self.p_j)
 
             # 3) 执行结束(锁定释放 ⇒ 必达 e ⇒ 完整执行):p_j==0 罚 −1。
             # 必须限活跃行:非活跃(post-termination)行 locked_own 恒 False,

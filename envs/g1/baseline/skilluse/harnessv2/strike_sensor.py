@@ -3,10 +3,11 @@
 seat 无关、机器人对称:只记录「击打组 geom 碰到对方 geom」的原始事实,
 不关心谁是攻击者/哪个 clip/什么窗口(全部由 strike_scoring 层判定)。
 
-输出:每控制步布尔矩阵 step_hits [nworld, 2, 4, 2]
+输出:每控制步布尔矩阵 step_hits [nworld, 2, 6, 2]
   dim1 方向:  0 = robot_a 击打 robot_b;1 = robot_b 击打 robot_a
-  dim2 击打组:0=L_HAND 1=R_HAND 2=L_FOOT(+shin) 3=R_FOOT(+shin)
-  dim3 目标:  0=四肢(对方除 head/torso/pelvis 外一切 *_collision geom) 1=核心
+  dim2 击打组:0=L_HAND 1=R_HAND 2=L_FOOT 3=R_FOOT 4=L_SHIN 5=R_SHIN(V2.2.1 脚/小腿拆分)
+  dim3 目标:  0=四肢(对方除 核心 与 小腿/脚 外的 *_collision geom) 1=核心
+  对方小腿/脚(IGNORED_TARGET_GEOMS)不属于任何目标类,打到不产生命中记录
 control step 内 4 个 substep 取 OR;任何接触力 > 0 即算命中(D4 暂不滤,用户裁决)。
 
 auto-reset 语义:与 damage sensor 相同的丢失风险——终止控制步的接触会在 reset 时清零,
@@ -23,17 +24,14 @@ import warp as wp
 
 from mjlab.sensor import Sensor, SensorCfg
 
-# 击打组 bit(攻击方)——dim2 顺序固定
-GRP_BITS = {
-    'L_HAND': 0, 'R_HAND': 1, 'L_FOOT': 2, 'R_FOOT': 3,
-}
-_GROUP_GEOM_NAMES = {
-    'L_HAND': {'left_hand_collision'},
-    'R_HAND': {'right_hand_collision'},
-    'L_FOOT': {f'left_foot{i}_collision' for i in range(1, 8)} | {'left_shin_collision'},
-    'R_FOOT': {f'right_foot{i}_collision' for i in range(1, 8)} | {'right_shin_collision'},
-}
-CORE_GEOMS = {'head_collision', 'torso_collision', 'pelvis_collision'}
+from strike_parts import CORE_TARGET_GEOMS as CORE_GEOMS  # noqa: E402
+from strike_parts import GROUP_GEOMS as _GROUP_GEOM_NAMES  # noqa: E402
+from strike_parts import GROUP_NAMES as _GROUP_NAMES  # noqa: E402
+from strike_parts import IGNORED_TARGET_GEOMS  # noqa: E402
+
+NGRP = len(_GROUP_NAMES)  # 6
+# 击打组 bit(攻击方)——dim2 顺序固定 = GROUP_NAMES
+GRP_BITS = {g: i for i, g in enumerate(_GROUP_NAMES)}
 
 
 def _as_raw(obj):
@@ -64,13 +62,14 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
 
         # ---- geom 角色表:striker 组 bit(每机器人 4 组)+ 目标类(核心/四肢) ----
         # bit 布局(dim2 组 bit 按 robot 分组):
-        #   bit0-3   = robot_a 的 L_HAND/R_HAND/L_FOOT/R_FOOT(作为攻击方)
-        #   bit4-7   = robot_b 同上
-        #   bit8     = robot_a 核心目标;bit9 = robot_a 四肢目标
-        #   bit10    = robot_b 核心目标;bit11 = robot_b 四肢目标
+        #   bit0-5   = robot_a 的 GROUP_NAMES 六组(作为攻击方)
+        #   bit6-11  = robot_b 同上
+        #   bit12    = robot_a 核心目标;bit13 = robot_a 四肢目标
+        #   bit14    = robot_b 核心目标;bit15 = robot_b 四肢目标
+        #   小腿/脚 geom 既是击打组成员,也属"忽略目标":不带目标 bit
         ngeom = mj_model.ngeom
         roles = [0] * ngeom
-        counts = {'a_grp': [0] * 4, 'b_grp': [0] * 4, 'a_core': 0, 'a_limb': 0, 'b_core': 0, 'b_limb': 0}
+        counts = {'a_grp': [0] * NGRP, 'b_grp': [0] * NGRP, 'a_core': 0, 'a_limb': 0, 'b_core': 0, 'b_limb': 0, 'a_ign': 0, 'b_ign': 0}
         for geom_id in range(ngeom):
             full_name = mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_GEOM, geom_id) or ''
             if '/' in full_name:
@@ -80,30 +79,35 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
             if entity_name not in {'robot_a', 'robot_b'} or not geom_name.endswith('_collision'):
                 continue
             is_a = entity_name == 'robot_a'
-            base = 0 if is_a else 4
+            base = 0 if is_a else NGRP
             role = 0
-            for gi, gname in enumerate(('L_HAND', 'R_HAND', 'L_FOOT', 'R_FOOT')):
+            for gi, gname in enumerate(_GROUP_NAMES):
                 if geom_name in _GROUP_GEOM_NAMES[gname]:
                     role |= 1 << (base + gi)
                     counts['a_grp' if is_a else 'b_grp'][gi] += 1
-            core_bit = 8 if is_a else 10
-            limb_bit = 9 if is_a else 11
+            core_bit = 2 * NGRP if is_a else 2 * NGRP + 2
+            limb_bit = core_bit + 1
             if geom_name in CORE_GEOMS:
                 role |= 1 << core_bit
                 counts['a_core' if is_a else 'b_core'] += 1
+            elif geom_name in IGNORED_TARGET_GEOMS:
+                counts['a_ign' if is_a else 'b_ign'] += 1
             else:
                 role |= 1 << limb_bit
                 counts['a_limb' if is_a else 'b_limb'] += 1
             roles[geom_id] = role
-        expect_grp = [1, 1, 8, 8]  # 单手 1 geom;脚+小腿 8 geom
+        expect_grp = [1, 1, 7, 7, 1, 1]  # 单手 1 geom;脚 7 geom;小腿 1 geom
         for side in ('a_grp', 'b_grp'):
             if counts[side] != expect_grp:
                 raise RuntimeError(f'strike geom 映射不符: {side}={counts[side]},期望 {expect_grp}')
         for k in ('a_core', 'b_core'):
             if counts[k] != 3:
                 raise RuntimeError(f'strike 核心目标数不符: {k}={counts[k]},期望 3')
-        if counts['a_limb'] != 30 or counts['b_limb'] != 30:
-            raise RuntimeError(f'strike 四肢目标数不符: a={counts["a_limb"]} b={counts["b_limb"]},期望 30(33-3)')
+        for k in ('a_ign', 'b_ign'):
+            if counts[k] != 16:
+                raise RuntimeError(f'strike 忽略目标数不符: {k}={counts[k]},期望 16(脚 14 + 小腿 2)')
+        if counts['a_limb'] != 14 or counts['b_limb'] != 14:
+            raise RuntimeError(f'strike 四肢目标数不符: a={counts["a_limb"]} b={counts["b_limb"]},期望 14(33-3-16)')
         self._roles = torch.tensor(roles, dtype=torch.int32, device=device)
 
         self._ncon_alloc = int(self._data.contact.geom.shape[0])
@@ -115,8 +119,8 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
             self._contact_forces_wp = wp.zeros(self._ncon_alloc, dtype=wp.spatial_vector, device=device_wp)
 
         nworld = int(self._data.nworld)
-        self.step_hits = torch.zeros(nworld, 2, 4, 2, dtype=torch.bool, device=device)
-        self.step_hits_prereset = torch.zeros(nworld, 2, 4, 2, dtype=torch.bool, device=device)
+        self.step_hits = torch.zeros(nworld, 2, NGRP, 2, dtype=torch.bool, device=device)
+        self.step_hits_prereset = torch.zeros(nworld, 2, NGRP, 2, dtype=torch.bool, device=device)
         self._substep_in_control = 0
 
     def reset(self, env_ids=None) -> None:
@@ -153,13 +157,13 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         role0 = self._roles[safe0]
         role1 = self._roles[safe1]
 
-        # 方向 d=0: robot_a 攻击 robot_b。a 方 striker bit0-3,b 方目标 bit10/11。
-        # 方向 d=1: robot_b 攻击 robot_a。b 方 striker bit4-7,a 方目标 bit8/9。
+        # 方向 d=0: robot_a 攻击 robot_b。a 方 striker bit0-5,b 方目标 bit14/15。
+        # 方向 d=1: robot_b 攻击 robot_a。b 方 striker bit6-11,a 方目标 bit12/13。
         for d in (0, 1):
-            s_base = 0 if d == 0 else 4   # 攻击方 striker bit 起点
-            core_bit = 10 if d == 0 else 8
-            limb_bit = 11 if d == 0 else 9
-            for g in range(4):
+            s_base = 0 if d == 0 else NGRP   # 攻击方 striker bit 起点
+            core_bit = 2 * NGRP + 2 if d == 0 else 2 * NGRP
+            limb_bit = core_bit + 1
+            for g in range(NGRP):
                 sbit = 1 << (s_base + g)
                 for tgt_pos, cls in ((core_bit, 1), (limb_bit, 0)):
                     tbit = 1 << tgt_pos   # tgt_pos 是位号——必须移位成掩码(曾是全零 bug 的根源)
