@@ -13,6 +13,17 @@ from mjlab.asset_zoo.robots import get_g1_robot_cfg
 from mjlab.entity import EntityCfg
 
 FOOT_FRICTION_KEY = r"^(left|right)_foot[1-7]_collision$"
+HAND_CONDIM_KEY = r"^(left|right)_hand_collision$"
+
+
+def hand_condim() -> int:
+  """Hand collision condim, override via G1_HAND_CONDIM for A/B runs.
+
+  Default is 3 (CH-002): hand-vs-body contacts then solve a tangential friction
+  cone at the geom's default friction 1.0. Set ``G1_HAND_CONDIM=1`` to restore
+  the upstream frictionless hand-vs-body behavior.
+  """
+  return int(os.environ.get("G1_HAND_CONDIM", "3"))
 
 
 def yaw_quat(yaw: float) -> tuple[float, float, float, float]:
@@ -48,12 +59,17 @@ def make_g1_robot_cfg(
   cfg.init_state.lin_vel = (0.0, 0.0, 0.0)
   cfg.init_state.ang_vel = (0.0, 0.0, 0.0)
   mu = foot_friction if foot_friction is not None else foot_slide_friction()
+  hand_cd = hand_condim()
   for coll in cfg.collisions:
     if isinstance(coll.friction, dict):
       if FOOT_FRICTION_KEY in coll.friction:
         coll.friction[FOOT_FRICTION_KEY] = (mu,)
     elif coll.friction is not None:
       coll.friction = (mu,)
+    # Dict-form condim uses first-match-wins; the hand regex must precede the
+    # catch-all ".*_collision" entry or it would never take effect.
+    if isinstance(coll.condim, dict) and HAND_CONDIM_KEY not in coll.condim:
+      coll.condim = {HAND_CONDIM_KEY: hand_cd, **coll.condim}
   return cfg
 
 

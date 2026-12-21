@@ -322,3 +322,6 @@ cd /data1/mono/things/combatbench/envs/g1
   脚底滑动摩擦 0.6 → 1.0(**物理变更**,前后伤害量级/对局结果/训练曲线不可直接比较,
   `G1_FOOT_MU=0.6` 可回退)。验证: `tests/verify_hand_capsule_visual.py`、
   `tests/verify_foot_friction.py`。
+- **CH-002(2026-12-21 生效)**: 手部碰撞 condim 1→3,手-身体接触获得 μ=1.0 摩擦
+  (**物理变更**,命中带切向拖拽、伤害读数上移,前后不可比;`G1_HAND_CONDIM=1` 可回退)。
+  验证: `tests/verify_hand_friction.py`。
