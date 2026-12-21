@@ -66,7 +66,7 @@ run_pair() {   # $1=gpu $2=atk $3=def
   fi
   if [ "$(ls "$vdir"/seat*.mp4 2>/dev/null | wc -l)" -lt 13 ]; then
     CUDA_VISIBLE_DEVICES=$gpu $PY cross_eval_v22.py --mode video --atk-tracker "$a" --def-tracker "$d" \
-      --atk-run "${RUN[$a]}" --def-run "${RUN[$d]}" --macros 150 --out "$vdir" \
+      --atk-run "${RUN[$a]}" --def-run "${RUN[$d]}" --macros 300 --out "$vdir" \
       > "$OUT/logs/${name}.video.log" 2>&1
     log "gpu$gpu video $name rc=$?"
   fi

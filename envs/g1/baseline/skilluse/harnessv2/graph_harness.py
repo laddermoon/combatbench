@@ -324,6 +324,7 @@ class GraphHarness:
         meta = json.load(open(self.libdir / 'clips_meta.json'))
         jp_l, jv_l, quat_l, z_l, lv_l, av_l = [], [], [], [], [], []
         getup_l = []
+        idle_l = []
         n_frames = 0
         d = None
         for m in meta:
@@ -348,6 +349,7 @@ class GraphHarness:
             jp_l.append(jp); jv_l.append(jv); quat_l.append(nq)
             z_l.append(rz); lv_l.append(lv); av_l.append(av)
             getup_l.append(torch.full((L,), cat == 'getup', dtype=torch.bool))
+            idle_l.append(torch.full((L,), cat == 'idle', dtype=torch.bool))
             n_frames += L
         dev = self.device
         self.reset_pool = {
@@ -363,6 +365,7 @@ class GraphHarness:
         if len(nogetup) < int(0.5 * n_frames):
             raise RuntimeError(f'reset pool nogetup 帧数异常: {len(nogetup)}/{n_frames}(起身 clip 占比不应过半)')
         self.reset_pool['nogetup_idx'] = nogetup
+        self.reset_pool['idle_idx'] = torch.nonzero(torch.cat(idle_l).to(dev), as_tuple=False).squeeze(-1)  # eval 严格站立开局
         print(f'[harness] reset pool: {n_frames} frames(nogetup {len(nogetup)})')
 
     def apply_random_init(self, env_ids):

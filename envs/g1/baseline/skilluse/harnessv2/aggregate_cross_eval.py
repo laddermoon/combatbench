@@ -13,7 +13,11 @@ METRICS = (
     ('hit_points_per_min', '命中得分/分钟(越高=攻击者越强/防守者越弱)', '{:.2f}'),
     ('hit_rate', '有效命中率 = 1 - miss率(完结执行口径)', '{:.2f}'),
     ('core_share', '核心命中占比', '{:.2f}'),
-    ('knockdowns_per_min', '防守者倒地次数/分钟', '{:.3f}'),
+    ('total_score_per_round', '单局(≤30s)命中总分(不含 KO 的 100 分)', '{:.2f}'),
+    ('total_score_with_ko_per_round', '单局总分(含 KO=100)', '{:.2f}'),
+    ('ko_rate', 'KO 率(防守者倒地即终止,每局)', '{:.3f}'),
+    ('ko_time_mean_s', 'KO 平均发生时刻(秒,仅 KO 局)', '{:.1f}'),
+    ('survival_s_mean', '平均局长(秒,KO 提前结束)', '{:.1f}'),
     ('exec_per_min', '出手次数/分钟', '{:.2f}'),
     ('d_mean', '平均距离(m)', '{:.2f}'),
 )
@@ -38,8 +42,8 @@ def main():
         d = json.load(open(p))
         data[(d['atk_tracker'], d['def_tracker'])] = d
     trackers = sorted({k[0] for k in data} | {k[1] for k in data})
-    lines = ['# 跨 tracker 攻防对战评估(V2.2 策略)', '',
-             f'配对数 {len(data)};每配对 13 攻击席位 × {next(iter(data.values()))["nenv"]} 固定种子 env × '
+    lines = ['# 跨 tracker 攻防对战评估(V2.2 策略;双方站立开局,防守者倒地即 KO,每局 ≤30s)', '',
+             f'配对数 {len(data)};每配对 13 攻击席位 × {next(iter(data.values()))["nenv"]} 不同种子 env × '
              f'{next(iter(data.values()))["macros"]} macro。行=攻击者 tracker,列=防守者 tracker,对角线=自对战。', '']
     matrix = {}
     for key, title, f in METRICS:

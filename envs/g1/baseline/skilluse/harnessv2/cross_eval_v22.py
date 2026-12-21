@@ -90,10 +90,8 @@ def build_harness(args, n, render):
         from tracker_base import make_tracker
         tb = make_tracker(args.def_tracker, None, args.device, n, h.action_spec)
         h.tracker = DualTracker(h, h.tracker, tb)
-    # 攻防双方均禁倒地开局:reset_pool 物理过滤成 nogetup 子集。
-    # 训练口径防守者本就走 nogetup(缺 defender_rb 时全池采样是 eval 的 bug);
-    # 攻击者训练时含 getup 开局是有意的,但 eval 为干净口径一并剔除。
-    idx = h.reset_pool['nogetup_idx']
+    # V2.2.1 eval:攻防双方均从严格站立开局(reset_pool 只留 idle/stance 帧,无起身帧、无运动中帧)。
+    idx = h.reset_pool['idle_idx']
     for k in ('joint_pos', 'joint_vel', 'root_quat', 'root_z', 'lin_vel', 'ang_vel'):
         h.reset_pool[k] = h.reset_pool[k][idx]
     h.reset_pool['nogetup_idx'] = torch.arange(len(idx), device=h.device)
@@ -101,6 +99,19 @@ def build_harness(args, n, render):
     h.reset()
     h.reset_macro()
     return h
+
+
+SEED_BASE = 100
+MACRO_S = 0.1   # 每 macro 5 控制步 × 0.02s
+
+
+def seeded_reset(h, seeds, dev):
+    """每个 env 独立种子决定开局(位置/朝向/站立帧);同一批种子在所有配对、席位间复用。"""
+    h.reset()
+    h.reset_macro()
+    for i, sd in enumerate(seeds):
+        torch.manual_seed(int(sd))
+        h.reset_envs_macro(torch.tensor([i], device=dev))
 
 
 def seat_list(args):
@@ -124,31 +135,40 @@ def run_stats(args):
     scorer = StrikeScorer(n, h.atom_tab, attack_clip_ids(), torch.as_tensor(groups), dev)
     scorer.miss_pen_mag = 0.0
     arange = torch.arange(n, device=dev)
+    seeds = [SEED_BASE + i for i in range(n)]
     seats_out = {}
     for seat in seat_list(args):
         atk_actor, _ = load_version_actor(policy_path(args.atk_run, seat), num_obs, h.n_anchors, dev)
         atk_free = seat_free_bias(h, masks, seat, dev)
+        seeded_reset(h, seeds, dev)
         torch.manual_seed(1000 + seat)
-        h.reset()
-        h.reset_macro()
         scorer.set_attacker(arange, 0, [seat] * n)
+        scorer.end_episode(arange)
         acc = {k: 0.0 for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits',
-                                'misses', 'fell_b', 'episodes_done', 'dist_sum')}
+                                'misses', 'ko', 'fell_a', 'dist_sum', 'alive_macros', 'ko_time_sum')}
+        alive = torch.ones(n, dtype=torch.bool, device=dev)
         with torch.no_grad():
-            for _ in range(args.macros):
+            for m in range(args.macros):
                 act_a = infer(h, atk_actor, 0, atk_free, n)
                 act_b = infer(h, def_actor, 1, def_free, n)
                 _o, _r, dn, ex = h.macro_step(act_a, act_b)
                 sc = scorer.process_macro(ex)
+                w = alive.float()
                 for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits', 'misses'):
-                    acc[k] += float(sc[k].sum().item())
-                acc['fell_b'] += float(ex['fell_b'].float().sum().item())
-                acc['episodes_done'] += float(dn.float().sum().item())
+                    acc[k] += float((sc[k] * w).sum().item())
+                ko = ex['fell_b'].bool() & alive
+                acc['ko'] += float(ko.sum().item())
+                acc['ko_time_sum'] += float(ko.sum().item()) * (m + 1) * MACRO_S
+                acc['fell_a'] += float((ex['fell_a'].bool() & alive).sum().item())
+                acc['alive_macros'] += float(w.sum().item())
                 d = h.pair_distance()
-                acc['dist_sum'] += float((d.squeeze(-1) if d.dim() > 1 else d).sum().item())
+                acc['dist_sum'] += float(((d.squeeze(-1) if d.dim() > 1 else d) * w).sum().item())
+                alive = alive & ~(ko | dn.bool())
                 if bool(dn.any()):
                     scorer.end_episode(dn.nonzero(as_tuple=False).squeeze(-1))
-        sim_min = args.macros * 0.1 / 60.0 * n   # 每 macro 0.1s(5 控制步 × 0.02s)
+                if not bool(alive.any()):
+                    break
+        sim_min = max(acc['alive_macros'], 1e-9) * MACRO_S / 60.0
         ends = max(acc['exec_ends'], 1e-9)
         hits = acc['core_hits'] + acc['limb_hits']
         seats_out[str(seat)] = {
@@ -158,16 +178,21 @@ def run_stats(args):
             'hit_rate': (1.0 - acc['misses'] / ends) if acc['exec_ends'] > 0 else None,
             'core_share': acc['core_hits'] / max(hits, 1e-9),
             'miss_rate': acc['misses'] / ends,
-            'knockdowns_per_min': acc['fell_b'] / sim_min,
-            'd_mean': acc['dist_sum'] / (args.macros * n),
+            'knockdowns_per_min': acc['ko'] / sim_min,
+            'd_mean': acc['dist_sum'] / max(acc['alive_macros'], 1e-9),
+            'ko_rate': acc['ko'] / n,
+            'ko_time_mean_s': (acc['ko_time_sum'] / acc['ko']) if acc['ko'] > 0 else None,
+            'survival_s_mean': acc['alive_macros'] * MACRO_S / n,
+            'total_score_per_round': acc['hit_points'] / n,
+            'total_score_with_ko_per_round': (acc['hit_points'] + 100.0 * acc['ko']) / n,
         }
+        r = seats_out[str(seat)]
         print(f'[stats] {args.atk_tracker}->{args.def_tracker} seat{seat}: '
-              f'pts/min {seats_out[str(seat)]["hit_points_per_min"]:.2f} '
-              f'hit {seats_out[str(seat)]["hit_rate"] or 0:.2f} miss {seats_out[str(seat)]["miss_rate"]:.2f} '
-              f'KD/min {seats_out[str(seat)]["knockdowns_per_min"]:.3f}', flush=True)
+              f'pts/min {r["hit_points_per_min"]:.2f} hit {r["hit_rate"] or 0:.2f} miss {r["miss_rate"]:.2f} '
+              f'KO {r["ko_rate"]:.2f} score/round {r["total_score_per_round"]:.2f}', flush=True)
     res = {'atk_tracker': args.atk_tracker, 'def_tracker': args.def_tracker,
            'atk_run': str(args.atk_run), 'def_run': str(args.def_run),
-           'nenv': n, 'macros': args.macros, 'seed': 0, 'seats': seats_out}
+           'nenv': n, 'macros': args.macros, 'seeds': seeds, 'seats': seats_out}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     json.dump(res, open(args.out, 'w'), indent=1)
     print(f'[stats] saved {args.out}', flush=True)
@@ -205,9 +230,11 @@ def run_video(args):
         core = bool(strike[0, :, 1].any())
         limb = bool(strike[0, :, 0].any())
         tag = 'CORE HIT' if (in_win and core) else 'limb hit' if (in_win and limb) else 'window' if in_win else ''
+        if state.get('ko'):
+            tag = 'KO!'
         dr.rectangle([0, 0, 520, 16], fill=(0, 0, 0))
         dr.text((2, 2), f"ATK {args.atk_tracker} seat{seat} {rows[seat]['clip_name'][-24:]} vs DEF {args.def_tracker}  {tag}",
-                fill=(255, 80, 80) if 'CORE' in tag else (255, 255, 255))
+                fill=(255, 80, 80) if ('CORE' in tag or 'KO' in tag) else (255, 255, 255))
         state['vid'].append_data(np.asarray(pim))
 
     h.render_hook = render_hook
@@ -216,18 +243,26 @@ def run_video(args):
         atk_free = seat_free_bias(h, masks, seat, dev)
         own = int(attack_clip_ids()[seat])
         state.update(seat=seat, own=own, s=int(h.atom_tab.c_atom_s[own]), e=int(h.atom_tab.c_atom_e[own]))
+        seeded_reset(h, [SEED_BASE], dev)
         torch.manual_seed(2000 + seat)
-        h.reset()
-        h.reset_macro()
         path = out_dir / f'seat{seat:02d}.mp4'
         state['vid'] = imageio.get_writer(str(path), fps=50, codec='libx264', quality=8)
+        tail = None   # KO 后再录 1 秒(10 macro)收尾
         with torch.no_grad():
-            for _ in range(args.macros):
+            for m in range(args.macros):
                 act_a = infer(h, atk_actor, 0, atk_free, 1)
                 act_b = infer(h, def_actor, 1, def_free, 1)
-                _o, _r, dn, _ex = h.macro_step(act_a, act_b)
+                _o, _r, dn, ex = h.macro_step(act_a, act_b)
+                if tail is None and bool(ex['fell_b'][0]):
+                    tail = 10
+                    state['ko'] = True
+                if tail is not None:
+                    tail -= 1
+                    if tail <= 0:
+                        break
                 if bool(dn.any()):
-                    h.reset_envs_macro(torch.arange(1, device=dev))
+                    break
+        state['ko'] = False
         state['vid'].close()
         print(f'[video] {args.atk_tracker}->{args.def_tracker} seat{seat} -> {path}', flush=True)
 
