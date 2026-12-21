@@ -122,6 +122,32 @@ def policy_path(run, seat):
     return Path(run) / 'spec' / f'agent{seat}' / 'final_policy.pt'
 
 
+
+def extras_nclips(h):
+    """harness 的 clip 总数(motion id 空间)。"""
+    return h.atom_tab.c_atom_s.shape[0]
+
+
+def part_aggregate(grp):
+    """6 组( L/R hand/foot/shin )命中或碰到步数合并左右 -> hand/foot/shin。"""
+    g = grp.double()
+    return {'hand': float(g[0] + g[1]), 'foot': float(g[2] + g[3]), 'shin': float(g[4] + g[5])}
+
+
+def defender_action_share(h, hist):
+    """防守者 clip 时间占比按 subtype(cat)聚合。hist: 控制步计数/clip。"""
+    import json as _json
+    meta = _json.load(open(h.libdir / 'clips_meta.json'))
+    share = {}
+    tot = float(hist.sum())
+    if tot <= 0:
+        return {}
+    for cid, m in enumerate(meta):
+        cat = 'idle' if m['subtype'] == 'stance' else m['subtype']
+        share[cat] = share.get(cat, 0.0) + float(hist[cid]) / tot
+    return {k: round(v, 4) for k, v in sorted(share.items(), key=lambda kv: -kv[1]) if v > 0.001}
+
+
 def run_stats(args):
     from strike_parts import seat_group_matrix
     from strike_scoring import StrikeScorer
@@ -145,7 +171,11 @@ def run_stats(args):
         scorer.set_attacker(arange, 0, [seat] * n)
         scorer.end_episode(arange)
         acc = {k: 0.0 for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits',
-                                'misses', 'ko', 'fell_a', 'dist_sum', 'alive_macros', 'ko_time_sum')}
+                                'misses', 'ko', 'fell_a', 'dist_sum', 'alive_macros', 'ko_time_sum', 'graze_ends')}
+        grp_touch = torch.zeros(6, dtype=torch.float64)
+        grp_hit = torch.zeros(6, dtype=torch.float64)
+        n_clips = int(extras_nclips(h))
+        def_clip_hist = torch.zeros(n_clips, dtype=torch.float64)
         alive = torch.ones(n, dtype=torch.bool, device=dev)
         with torch.no_grad():
             for m in range(args.macros):
@@ -154,8 +184,14 @@ def run_stats(args):
                 _o, _r, dn, ex = h.macro_step(act_a, act_b)
                 sc = scorer.process_macro(ex)
                 w = alive.float()
-                for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits', 'misses'):
+                for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits', 'misses', 'graze_ends'):
                     acc[k] += float((sc[k] * w).sum().item())
+                grp_touch += (sc['grp_touch_steps'] * w[:, None]).sum(dim=0).double().cpu()
+                grp_hit += (sc['grp_hit_steps'] * w[:, None]).sum(dim=0).double().cpu()
+                mo_b = ex['motion_b_steps']   # [L,n] 防守者逐控制步 clip
+                for cl in range(mo_b.shape[0]):
+                    ids = mo_b[cl][alive]
+                    def_clip_hist += torch.bincount(ids.cpu(), minlength=n_clips).double()
                 ko = ex['fell_b'].bool() & alive
                 acc['ko'] += float(ko.sum().item())
                 acc['ko_time_sum'] += float(ko.sum().item()) * (m + 1) * MACRO_S
@@ -171,6 +207,10 @@ def run_stats(args):
         sim_min = max(acc['alive_macros'], 1e-9) * MACRO_S / 60.0
         ends = max(acc['exec_ends'], 1e-9)
         hits = acc['core_hits'] + acc['limb_hits']
+        ends_safe = max(acc['exec_ends'], 1e-9)
+        part = part_aggregate(grp_hit)   # 命中步数按 hand/foot/shin 合并左右
+        ptch = part_aggregate(grp_touch)
+        def_act = defender_action_share(h, def_clip_hist)
         seats_out[str(seat)] = {
             **acc,
             'hit_points_per_min': acc['hit_points'] / sim_min,
@@ -178,6 +218,11 @@ def run_stats(args):
             'hit_rate': (1.0 - acc['misses'] / ends) if acc['exec_ends'] > 0 else None,
             'core_share': acc['core_hits'] / max(hits, 1e-9),
             'miss_rate': acc['misses'] / ends,
+            'graze_rate': acc['graze_ends'] / ends_safe,
+            'hit_steps_by_part': {k: round(v, 1) for k, v in part.items()},
+            'touch_steps_by_part': {k: round(v, 1) for k, v in ptch.items()},
+            'pass_rate_by_part': {k: round(part[k] / ptch[k], 3) if ptch[k] > 0 else None for k in part},
+            'defender_action_share': def_act,
             'knockdowns_per_min': acc['ko'] / sim_min,
             'd_mean': acc['dist_sum'] / max(acc['alive_macros'], 1e-9),
             'ko_rate': acc['ko'] / n,

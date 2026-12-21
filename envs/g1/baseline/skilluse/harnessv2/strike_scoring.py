@@ -105,6 +105,9 @@ class StrikeScorer:
         c_core = torch.zeros(n, device=dev)
         c_limb = torch.zeros(n, device=dev)
         c_miss = torch.zeros(n, device=dev)
+        c_graze = torch.zeros(n, device=dev)
+        c_gtch = torch.zeros(n, len(GROUP_VALUES), device=dev)   # [n,6] 窗口内碰到(不滤力)控制步数/组
+        c_ghit = torch.zeros(n, len(GROUP_VALUES), device=dev)   # [n,6] 窗口内力过阈控制步数/组
 
         mo_a = extras['motion_a_steps']
         mo_b = extras['motion_b_steps']
@@ -138,6 +141,11 @@ class StrikeScorer:
             # 2) 命中判定:方向 dim1 = rb(攻击者 robot 索引即方向索引)
             touch = (strike[l][arange, rb] & self.att_gmask[:, :, None]).flatten(1).any(dim=1)
             self.touched = self.touched | (touch & in_win & self.exec_active)
+            live0 = in_win & self.exec_active
+            t_grp = (strike[l][arange, rb] & self.att_gmask[:, :, None]).any(dim=2)    # [n,6]
+            h_grp0 = (strike_f[l][arange, rb] & self.att_gmask[:, :, None]).any(dim=2)
+            c_gtch += (t_grp & live0[:, None]).float()
+            c_ghit += (h_grp0 & live0[:, None]).float()
             hits = strike_f[l][arange, rb]                   # [n,6,2]
             grp = hits & self.att_gmask[:, :, None]
             val = grp.float() * self.group_val[None]         # [n,6,2] 命中分值
@@ -158,9 +166,11 @@ class StrikeScorer:
             miss = end & (self.p_j == 0.0) & ~self.touched
             miss_pen -= miss.float() * self.miss_pen_mag
             c_miss += miss.float()
+            c_graze += (end & (self.p_j == 0.0) & self.touched).float()
             c_end += end.float()
             self.exec_active = self.exec_active & ~end
 
         return {'hit_points': hit_points, 'miss_pen': miss_pen,
                 'exec_starts': c_start, 'exec_ends': c_end,
-                'core_hits': c_core, 'limb_hits': c_limb, 'misses': c_miss}
+                'core_hits': c_core, 'limb_hits': c_limb, 'misses': c_miss,
+                'graze_ends': c_graze, 'grp_touch_steps': c_gtch, 'grp_hit_steps': c_ghit}

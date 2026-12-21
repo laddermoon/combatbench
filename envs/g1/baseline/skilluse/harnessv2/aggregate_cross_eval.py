@@ -20,7 +20,15 @@ METRICS = (
     ('survival_s_mean', '平均局长(秒,KO 提前结束)', '{:.1f}'),
     ('exec_per_min', '出手次数/分钟', '{:.2f}'),
     ('d_mean', '平均距离(m)', '{:.2f}'),
+    ('graze_rate', '磨蹭率 = 碰到但未过阈(不得分不罚)执行占比', '{:.2f}'),
 )
+
+
+def pooled_pass(seats, part):
+    """全席位 pooled 过阈率:sum(hit_steps)/sum(touch_steps)。"""
+    h = sum((s.get('hit_steps_by_part') or {}).get(part, 0.0) for s in seats.values())
+    t = sum((s.get('touch_steps_by_part') or {}).get(part, 0.0) for s in seats.values())
+    return h / t if t > 0 else None
 
 
 def seat_mean(seats, key):
@@ -68,6 +76,33 @@ def main():
                and matrix['hit_points_per_min'].get(f'{o}|{t}') is not None]
         lines.append(f'| {t} | {fmt(sum(atk) / len(atk) if atk else None, "{:.2f}")} | '
                      f'{fmt(sum(dfn) / len(dfn) if dfn else None, "{:.2f}")} |')
+    # ---- 部位过阈率( pooled 全席位:hit_steps/touch_steps ) ----
+    for part in ('foot', 'shin', 'hand'):
+        key = f'pass_rate_{part}'
+        lines += [f'## {part} 过阈率(hit_steps/touch_steps,全席位 pooled)', '',
+                  '| 攻击\\防守 | ' + ' | '.join(trackers) + ' |',
+                  '|---|' + '---|' * len(trackers)]
+        matrix[key] = {}
+        for a in trackers:
+            row = []
+            for dft in trackers:
+                d = data.get((a, dft))
+                v = pooled_pass(d['seats'], part) if d else None
+                matrix[key][f'{a}|{dft}'] = v
+                row.append(fmt(v, '{:.2f}'))
+            lines.append(f'| **{a}** | ' + ' | '.join(row) + ' |')
+        lines.append('')
+    # ---- 防守者动作分布(时间占比,每配对全席位 pooled) ----
+    lines += ['## 防守者动作时间占比(每格取占比最高的 5 类)', '']
+    for (a, dft), d in sorted(data.items()):
+        pooled = {}
+        for s in d['seats'].values():
+            for k, v in (s.get('defender_action_share') or {}).items():
+                pooled[k] = pooled.get(k, 0.0) + v
+        nt = max(len(d['seats']), 1)
+        top = sorted(pooled.items(), key=lambda kv: -kv[1])[:5]
+        lines.append(f'- {a}→{dft}: ' + ', '.join(f'{k} {v / nt:.2f}' for k, v in top))
+    lines.append('')
     lines += ['', '## 逐席位明细:命中得分/分钟(行=攻击 tracker→防守 tracker,列=席位)', '',
               '| 配对 | ' + ' | '.join(f's{i}' for i in range(13)) + ' |', '|---|' + '---|' * 13]
     for (a, dft), d in sorted(data.items()):
