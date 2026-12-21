@@ -1,13 +1,13 @@
 #!/bin/bash
 # chain_v221_all.sh — V2.2.1 其余 4 个 tracker 的 league 训练链(无人值守)
-# supermimic 已完成(runs/league_v2_2_1_supermimic),本链依次:
-#   holomotion-v1-5-0 → pintracker-l → sonic-original → heft
+# r2(防守者塑形放宽)统一重跑 5 个 tracker,r1 的 supermimic 已归档为 league_v2_2_1r1_supermimic。
+#   supermimic → holomotion-v1-5-0 → pintracker-l → sonic-original → heft
 # train_league.sh 自带监控,14 席位完成后才返回,天然串行;单 run 失败不阻塞后续。
 set -u
 cd /data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv2
 LOG=runs/chain_v221_all.log
 echo "[chain] $(date '+%F %T') chain start" >> "$LOG"
-for spec in "holomotion-v1-5-0 holomotion" "pintracker-l pintracker" "sonic-original sonic" "heft heft"; do
+for spec in "supermimic supermimic" "holomotion-v1-5-0 holomotion" "pintracker-l pintracker" "sonic-original sonic" "heft heft"; do
   tracker="${spec%% *}"; tag="${spec##* }"
   root="runs/league_v2_2_1_${tag}"
   echo "[chain] $(date '+%F %T') start $tracker -> $root" >> "$LOG"

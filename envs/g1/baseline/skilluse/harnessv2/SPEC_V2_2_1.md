@@ -147,12 +147,13 @@ $$S^X = -w_{\text{face}}^X \cdot \tilde\theta - w_{\text{dist}}^X \cdot (d - d_{
 |---|---|---|
 | $w_{\text{face}}$ 朝向 | 0.05 | **0.5** |
 | $w_{\text{dist}}$ 超距 | 0.02 | **0.2** |
-| $d_{\text{free}}$ 自由距离 | 0.7 m | 0.7 m |
+| $d_{\text{free}}$ 自由距离 | 0.7 m | **0.85 m** |
+| 朝向豁免带 | 对手在右前 $[30°, 90°]$ 扇区 | **对手在前方 $\pm 90°$ 半区** |
 | $c_{\text{idle}}$ 闲置罚(每 macro) | 0.02 | — |
 | $d_{\text{atk}}$ 闲置距离门 | 1.0 m | — |
 | $w_{fs}$ 自摔罚(一次性/次) | 0.5 | — |
 
-- $\tilde\theta$:对手偏离自身右前 $[30°, 90°]$ 豁免带的偏离量(弧度,带内为 0);
+- $\tilde\theta$:对手偏离自身朝向豁免带的偏离量(弧度,带内为 0);攻击者豁免带为右前 $[30°, 90°]$ 扇区,防守者为前方 $\pm 90°$ 半区(只有对手处于后半区才受罚,正后方罚满 $\pi/2$);
 - 自摔惩罚一次性:`fell` 为 macro 内"站→倒"边沿事件,倒地期间不累计;
 - 防守者自身倒地的惩罚即 $-R_{\text{KO}}$ 本身(零和)。
 
@@ -195,7 +196,7 @@ reset 时从动力学状态池抽取一帧(关节位置/速度、骨盆高度/�
 | $R_{\text{KO}}$ | 100 | `league_envs r_down` |
 | 挥空罚课表 | 0 / 0.05 / 0.1 | `league_envs.miss_penalty_for_gen` |
 | $w_{\text{face}}, w_{\text{dist}}$ 攻击/防守 | 0.05/0.02, 0.5/0.2 | `rslrl_adapter` / `league_envs` |
-| $d_{\text{free}}, d_{\text{atk}}, c_{\text{idle}}, w_{fs}$ | 0.7, 1.0, 0.02, 0.5 | `league_envs` |
+| $d_{\text{free}}$(攻击/防守), $d_{\text{atk}}, c_{\text{idle}}, w_{fs}$ | 0.7/0.85, 1.0, 0.02, 0.5 | `league_envs` |
 | 随机截断 | $U\{150, 300\}$ macro | `train_league_specialist` |
 | macro / 控制步 / 子步 | 5 × 0.02 s × 4 | harness/env |
 | 出生半径 / 间距 | 1.7 m / ≥1 m | `graph_harness` |

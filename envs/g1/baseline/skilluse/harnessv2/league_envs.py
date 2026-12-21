@@ -105,7 +105,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
                  meta_uniform_weight=0.1, seed_offset=0,
                  r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
-                 w_face_def=0.5, w_dist_def=0.2, **kwargs):
+                 w_face_def=0.5, w_dist_def=0.2, d_free_def=0.85, **kwargs):
         if masks is None:
             raise ValueError('LeagueCombatVecEnv 需要 masks')
         if league_mode not in ('specialist', 'meta'):
@@ -124,6 +124,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.w_fs = float(w_fs)
         self._w_face_def = float(w_face_def)
         self._w_dist_def = float(w_dist_def)
+        self._d_free_def = float(d_free_def)
         # V2.1 防守者 robot 索引:攻击席位训练时防守者是对手(robot_b=1);
         # 防守席位训练时防守者是学习者自己(robot_a=0)。harness 初始姿态池按角色过滤。
         learner_role_pre = role_of(self.agent_id, self.n_attack)
@@ -134,6 +135,10 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.my_role = 'meta' if league_mode == 'meta' else learner_role
         if self.my_role == 'defender':   # V2.2.1:塑形/约束不对称——防守者约束加重,攻击者不变
             self.w_face, self.w_dist = self._w_face_def, self._w_dist_def
+            # V2.2.1r2:豁免带改为前方 ±90°(不再要求右侧朝前),免罚距离 0.85m——
+            # r1 的 [30°,90°] 右前扇区 + 0.7m 对防守者过苛(只能站桩挨打)
+            self.theta_lo, self.theta_hi = -torch.pi / 2, torch.pi / 2
+            self.d_free = self._d_free_def
         self.ledger = Ledger(self.my_role, theta=theta, n0=ledger_n0,
                              t_max=self.max_episode_length)
         rng = np.random.default_rng(int(kwargs.get('seed', 0)) + seed_offset)

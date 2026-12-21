@@ -220,6 +220,19 @@ class TestRewardAssemblyV21(unittest.TestCase):
         self.assertAlmostEqual(enva.w_face, 0.05, places=6)
         self.assertAlmostEqual(enva.w_dist, 0.02, places=6)
 
+    def test_defender_wide_front_band_and_free_distance(self):
+        import math
+        envd = get_env(agent_id=13)
+        enva = get_env(agent_id=0)
+        # 防守者:前方 ±90° 全免,d_free=0.85
+        self.assertAlmostEqual(envd.theta_lo, -math.pi / 2, places=6)
+        self.assertAlmostEqual(envd.theta_hi, math.pi / 2, places=6)
+        self.assertAlmostEqual(envd.d_free, 0.85, places=6)
+        # 攻击者不变:右前 [30°,90°] 扇区,d_free=0.7
+        self.assertAlmostEqual(enva.theta_lo, 0.5236, places=4)
+        self.assertAlmostEqual(enva.theta_hi, 1.5708, places=4)
+        self.assertAlmostEqual(enva.d_free, 0.7, places=6)
+
     def test_defender_gets_nothing_from_attacker_whiff(self):
         envd = get_env(agent_id=13)
         n = 2
