@@ -90,6 +90,14 @@ def build_harness(args, n, render):
         from tracker_base import make_tracker
         tb = make_tracker(args.def_tracker, None, args.device, n, h.action_spec)
         h.tracker = DualTracker(h, h.tracker, tb)
+    # 攻防双方均禁倒地开局:reset_pool 物理过滤成 nogetup 子集。
+    # 训练口径防守者本就走 nogetup(缺 defender_rb 时全池采样是 eval 的 bug);
+    # 攻击者训练时含 getup 开局是有意的,但 eval 为干净口径一并剔除。
+    idx = h.reset_pool['nogetup_idx']
+    for k in ('joint_pos', 'joint_vel', 'root_quat', 'root_z', 'lin_vel', 'ang_vel'):
+        h.reset_pool[k] = h.reset_pool[k][idx]
+    h.reset_pool['nogetup_idx'] = torch.arange(len(idx), device=h.device)
+    h.defender_rb = 1
     h.reset()
     h.reset_macro()
     return h
