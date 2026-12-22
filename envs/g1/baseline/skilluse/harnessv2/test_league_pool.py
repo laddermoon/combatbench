@@ -15,16 +15,17 @@ from league_pool import Ledger, PFSPSampler, SegmentTracker, VersionPool  # noqa
 
 
 class TestLedger(unittest.TestCase):
-    def test_outcome_triclass_and_theta_scaling(self):
+    def test_outcome_pure_sign_theta_retired(self):
+        """V2.1 签判定制(SPEC_V2_1 §9):纯符号判定,θ 退役——Z>0 胜 / Z<0 负 / Z=0 平。"""
         led = Ledger('attacker', theta=0.02, t_max=300)
-        # L=150 => theta_L=0.01
         self.assertEqual(led.outcome(0.011, 150), 1.0)
-        self.assertEqual(led.outcome(0.01, 150), 0.5)
-        self.assertEqual(led.outcome(-0.01, 150), 0.5)
+        self.assertEqual(led.outcome(0.001, 150), 1.0, '任意正 margin 即胜,无死区')
+        self.assertEqual(led.outcome(0.0, 150), 0.5)
+        self.assertEqual(led.outcome(-0.001, 150), 0.0)
         self.assertEqual(led.outcome(-0.011, 150), 0.0)
-        # 阈值随段长线性缩放:L=300 => theta_L=0.02
-        self.assertEqual(led.outcome(0.015, 300), 0.5)
-        self.assertEqual(led.outcome(0.021, 300), 1.0)
+        # 段长不再缩放阈值(θ 退役):L=300 同口径
+        self.assertEqual(led.outcome(0.015, 300), 1.0)
+        self.assertEqual(led.outcome(0.0, 300), 0.5)
 
     def test_record_and_decay(self):
         led = Ledger('attacker', theta=0.02, t_max=300)
@@ -37,14 +38,18 @@ class TestLedger(unittest.TestCase):
         self.assertAlmostEqual(led.S[(1, 2)], 0.35)
 
     def test_margin_roles(self):
-        self.assertAlmostEqual(Ledger('attacker').margin(0.3, 0.2), 0.4)
-        self.assertAlmostEqual(Ledger('defender').margin(0.3, 0.2), -0.2)
-        self.assertAlmostEqual(Ledger('meta').margin(0.3, 0.2), 0.1)
+        """V2.1:dealt 通道 = 攻击者视角 K 和 Z;攻击者 margin=Z,防守者=−Z(零和),taken 弃用。"""
+        self.assertAlmostEqual(Ledger('attacker').margin(0.3, 0.2), 0.3)
+        self.assertAlmostEqual(Ledger('defender').margin(0.3, 0.2), -0.3)
+        self.assertAlmostEqual(Ledger('meta').margin(0.3, 0.2), 0.3)
+        # 零和一致性:同一 Z 双边 ledger 符号相反
+        z = 0.17
+        self.assertAlmostEqual(Ledger('attacker').margin(z, 0.0) + Ledger('defender').margin(z, 0.0), 0.0)
 
     def test_shrinkage_prior_unplayed_equals_seat_mean(self):
         led = Ledger('meta', n0=4.0)
-        # seat 1 已知版本全负:xbar=0
-        led.record((1, 1), 300, dealt=0.0, taken=1.0)
+        # dealt=0 → margin=0 → 平局 x=0.5(纯符号判定);造全负需 dealt<0
+        led.record((1, 1), 300, dealt=-1.0, taken=0.0)
         xbar = led.seat_mean(1)
         self.assertEqual(xbar, 0.0)
         # 未交手版本 exactly 使用席位均值,而不是 0.5 全局先验
