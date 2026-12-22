@@ -203,6 +203,7 @@ def run_stats(args):
         # V2.2.2 连续回合:ko=防守者倒计数(不终结),fell_a=攻击者自摔;回合全部打满。
         grp_touch = torch.zeros(6, dtype=torch.float64)
         grp_hit = torch.zeros(6, dtype=torch.float64)
+        tier_acc = torch.zeros(4, dtype=torch.float64)   # F8: shin/mid/torso/head
         n_clips = int(extras_nclips(h))
         def_clip_hist = torch.zeros(n_clips, dtype=torch.float64)
         alive = torch.ones(n, dtype=torch.bool, device=dev)
@@ -217,6 +218,7 @@ def run_stats(args):
                     acc[k] += float((sc[k] * w).sum().item())
                 grp_touch += (sc['grp_touch_steps'] * w[:, None]).sum(dim=0).double().cpu()
                 grp_hit += (sc['grp_hit_steps'] * w[:, None]).sum(dim=0).double().cpu()
+                tier_acc += (sc['tier_hits'] * w[:, None]).sum(dim=0).double().cpu()
                 mo_b = ex['motion_b_steps']   # [L,n] 防守者逐控制步 clip
                 for cl in range(mo_b.shape[0]):
                     ids = mo_b[cl][alive]
@@ -254,6 +256,8 @@ def run_stats(args):
             'touch_steps_by_part': {k: round(v, 1) for k, v in ptch.items()},
             'pass_rate_by_part': {k: round(part[k] / ptch[k], 3) if ptch[k] > 0 else None for k in part},
             'defender_action_share': def_act,
+            'tier_hits': {k: round(float(tier_acc[i]), 1) for i, k in enumerate(('shin', 'mid', 'torso', 'head'))},
+            'head_hit_share': float(tier_acc[3] / max(tier_acc.sum(), 1e-9)),
             'knockdowns_per_min': acc['ko'] / sim_min,
             'attacker_falls_per_min': acc['fell_a'] / sim_min,
             'knockdown_income_share': (20.0 * acc['ko']) / max(acc['hit_points'] + 20.0 * acc['ko'], 1e-9),

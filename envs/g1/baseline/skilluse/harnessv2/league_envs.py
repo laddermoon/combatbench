@@ -327,6 +327,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         info = {'hit_points': sc['hit_points'], 'miss_pen': sc['miss_pen'],
                 'exec_starts': sc['exec_starts'], 'exec_ends': sc['exec_ends'],
                 'core_hits': sc['core_hits'], 'limb_hits': sc['limb_hits'], 'misses': sc['misses'],
+                'tier_hits': sc['tier_hits'],
                 'idle_pen': idle}
         self._last_scorer_out = sc
         return rew, k_att, info

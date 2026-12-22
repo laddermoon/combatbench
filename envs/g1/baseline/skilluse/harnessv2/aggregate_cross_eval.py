@@ -1,7 +1,9 @@
-"""汇总跨 tracker 评估:读 pairs/*/stats.json,输出 summary.md + matrix.json。
+"""汇总跨 tracker 评估(V2.2.2 连续回合口径):读 pairs/*/stats.json,输出 summary.md + matrix.json。
 
 矩阵行 = 攻击者 tracker,列 = 防守者 tracker,对角线 = 自对战基线。
 每格 = 13 个攻击席位的均值(逐席位明细在后面的分表)。
+V2.2.2:双方固定标准站姿 2m 开局、倒地不终结原地重置打满 30s;
+KO 率/存活时长已消亡,主指标 = knockdowns/min 与 knockdown_income_share。
 """
 from __future__ import annotations
 
@@ -12,12 +14,13 @@ from pathlib import Path
 METRICS = (
     ('hit_points_per_min', '命中得分/分钟(越高=攻击者越强/防守者越弱)', '{:.2f}'),
     ('hit_rate', '有效命中率 = 1 - miss率(完结执行口径)', '{:.2f}'),
-    ('core_share', '核心命中占比', '{:.2f}'),
-    ('total_score_per_round', '单局(≤30s)命中总分(不含 KO 的 100 分)', '{:.2f}'),
-    ('total_score_with_ko_per_round', '单局总分(含 KO=100)', '{:.2f}'),
-    ('ko_rate', 'KO 率(防守者倒地即终止,每局)', '{:.3f}'),
-    ('ko_time_mean_s', 'KO 平均发生时刻(秒,仅 KO 局)', '{:.1f}'),
-    ('survival_s_mean', '平均局长(秒,KO 提前结束)', '{:.1f}'),
+    ('core_share', '核心命中占比(躯干+头)', '{:.2f}'),
+    ('head_hit_share', '头部命中占比(F8 headhunting 监控,踢/拳头=5)', '{:.2f}'),
+    ('knockdowns_per_min', '击倒次数/分钟(防守者被放倒,±20 定价)', '{:.2f}'),
+    ('knockdown_income_share', '击倒收入占比(健康线 <0.40,刷击倒晴雨表)', '{:.2f}'),
+    ('attacker_falls_per_min', '攻击者自摔/分钟(应低于 V2.2.1)', '{:.2f}'),
+    ('total_score_per_round', '单局(30s 打满)命中总分(不含击倒)', '{:.2f}'),
+    ('total_score_with_ko_per_round', '单局总分(含击倒 ±20)', '{:.2f}'),
     ('exec_per_min', '出手次数/分钟', '{:.2f}'),
     ('d_mean', '平均距离(m)', '{:.2f}'),
     ('graze_rate', '磨蹭率 = 碰到但未过阈(不得分不罚)执行占比', '{:.2f}'),
@@ -50,7 +53,7 @@ def main():
         d = json.load(open(p))
         data[(d['atk_tracker'], d['def_tracker'])] = d
     trackers = sorted({k[0] for k in data} | {k[1] for k in data})
-    lines = ['# 跨 tracker 攻防对战评估(V2.2 策略;双方站立开局,防守者倒地即 KO,每局 ≤30s)', '',
+    lines = ['# 跨 tracker 攻防对战评估(V2.2.2 连续回合;双方标准站姿 2m 开局,倒地原地重置打满 30s)', '',
              f'配对数 {len(data)};每配对 13 攻击席位 × {next(iter(data.values()))["nenv"]} 不同种子 env × '
              f'{next(iter(data.values()))["macros"]} macro。行=攻击者 tracker,列=防守者 tracker,对角线=自对战。', '']
     matrix = {}
@@ -103,11 +106,12 @@ def main():
         top = sorted(pooled.items(), key=lambda kv: -kv[1])[:5]
         lines.append(f'- {a}→{dft}: ' + ', '.join(f'{k} {v / nt:.2f}' for k, v in top))
     lines.append('')
-    lines += ['', '## 逐席位明细:命中得分/分钟(行=攻击 tracker→防守 tracker,列=席位)', '',
-              '| 配对 | ' + ' | '.join(f's{i}' for i in range(13)) + ' |', '|---|' + '---|' * 13]
-    for (a, dft), d in sorted(data.items()):
-        cells = [fmt(d['seats'].get(str(i), {}).get('hit_points_per_min'), '{:.1f}') for i in range(13)]
-        lines.append(f'| {a}→{dft} | ' + ' | '.join(cells) + ' |')
+    for metric, title in (('hit_points_per_min', '命中得分/分钟'), ('knockdowns_per_min', '击倒次数/分钟')):
+        lines += ['', f'## 逐席位明细:{title}(行=攻击 tracker→防守 tracker,列=席位)', '',
+                  '| 配对 | ' + ' | '.join(f's{i}' for i in range(13)) + ' |', '|---|' + '---|' * 13]
+        for (a, dft), d in sorted(data.items()):
+            cells = [fmt(d['seats'].get(str(i), {}).get(metric), '{:.1f}') for i in range(13)]
+            lines.append(f'| {a}→{dft} | ' + ' | '.join(cells) + ' |')
     (root / 'summary.md').write_text('\n'.join(lines) + '\n')
     json.dump(matrix, open(root / 'matrix.json', 'w'), indent=1)
     print(f'[aggregate] {len(data)} pairs -> {root}/summary.md')

@@ -593,14 +593,27 @@ class GraphHarness:
         # 5) down 边沿态同步为站立;obs 历史按槽位只重建倒地者(F5a:未倒地方完全不动)
         za = self.env.scene['robot_a'].data.body_link_pos_w[:, 0, 2]
         zb = self.env.scene['robot_b'].data.body_link_pos_w[:, 0, 2]
+        # F6 修复:重算倒地 env 的 mjlab 观测再重建历史——否则 proprio97 是重置前躺地观测,
+        # 倒地者起身后第一个 macro 决策与 critic bootstrap 都基于「我躺着」的错误输入。
+        # 用 mjlab reset 路径 API(env_ids 部分回填:只补倒地行的 delay/history 缓冲,
+        # 不推进其他 env 的观测时间线);成本 = 每 macro 边界一次观测前向,可忽略。
+        # 重绑定式更新(clone+替换)避免对 inference tensor 原地写(REVIEW_V2_1 P10 类崩溃)。
+        all_fallen = torch.cat(list(rb_envs.values()))
+        fresh = self.env.observation_manager.compute(update_history=True, env_ids=all_fallen)
+        last = dict(self._last_obs)
+        for key in ('actor_a', 'actor_b'):
+            v = last[key].clone()
+            v[all_fallen] = fresh[key][all_fallen].to(v.dtype)
+            last[key] = v
+        self._last_obs = last
         cur = self._make_obs()
         for rb, env_ids in rb_envs.items():
             which_z = za if rb == 0 else zb
             down = self.down_a if rb == 0 else self.down_b
             down[env_ids] = which_z[env_ids] < self.fall_height
             self.history[env_ids, rb] = cur[env_ids, rb][:, None, :].expand(-1, HIST, -1).clone()
-        # F6 已知近似(备案):cur 的 proprio97 取自 macro 末控制步(重置前躺地)观测,
-        # 与 reset_envs_macro 既有行为一致;ori6 锚点特征是新的。量级待评估后裁决。
+        # 已知近似(备案):reset_envs_macro 的回合边界路径同款陈旧 obs 未修——
+        # 那是 V2 既有行为且牵扯截断 bootstrap 语义,超出 F6 范围。
 
     def pair_distance(self):
         """双机器人 torso xy 距离 [nenv]"""

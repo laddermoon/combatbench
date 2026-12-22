@@ -3,14 +3,14 @@
 #
 # 用法:
 #   bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke]
-#   可选: [--seed N] [--seats 0,5,9] [--def-dist-ref X] [--def-escape-warmup N] [--theta X] [--attack-w-taken X]
+#   可选: [--seed N] [--seats 0,5,9] [--def-dist-ref X] [--def-escape-warmup N] [--theta X]
 #   --seats: C8 攻击席位子集(逗号分隔,防守席自动追加);缺省 = 全部 13 攻击席。
 #
 # --smoke: 专员 G=3/ΔU=2/num_envs=64,用于全链路冒烟。
 
 set -u
 if [ $# -lt 2 ]; then
-  echo "usage: bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke] [--seed N] [--def-dist-ref X] [--def-escape-warmup N] [--theta X] [--attack-w-taken X]" >&2
+  echo "usage: bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke] [--seed N] [--def-dist-ref X] [--def-escape-warmup N] [--theta X]" >&2
   exit 2
 fi
 TRACKER=$1
@@ -23,10 +23,6 @@ DEF_ESCAPE_WARMUP="4"
 SEED="0"
 SEATS_CSV=""
 THETA=""
-ATTACK_W_DEALT="100"
-ATTACK_W_TAKEN="50"
-META_W_DEALT="100"
-META_W_TAKEN="100"
 while [ $# -gt 0 ]; do
   case "$1" in
     --gpus)
@@ -43,14 +39,6 @@ while [ $# -gt 0 ]; do
       SEATS_CSV=${2:?--seats needs value}; shift 2 ;;
     --theta)
       THETA=${2:?--theta needs value}; shift 2 ;;
-    --attack-w-dealt)
-      ATTACK_W_DEALT=${2:?--attack-w-dealt needs value}; shift 2 ;;
-    --attack-w-taken)
-      ATTACK_W_TAKEN=${2:?--attack-w-taken needs value}; shift 2 ;;
-    --meta-w-dealt)
-      META_W_DEALT=${2:?--meta-w-dealt needs value}; shift 2 ;;
-    --meta-w-taken)
-      META_W_TAKEN=${2:?--meta-w-taken needs value}; shift 2 ;;
     *)
       echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -130,7 +118,6 @@ TRACKER="$TRACKER" RUN_ROOT="$RUN_ROOT" SEED="$SEED" GEN_COUNT="$GEN_COUNT" \
 UPDATES_PER_GEN="$UPDATES_PER_GEN" NUM_ENVS="$NUM_ENVS" META_TOTAL="$META_TOTAL" \
 META_ENVS="$META_ENVS" DEF_DIST_REF="$DEF_DIST_REF" DEF_ESCAPE_WARMUP="$DEF_ESCAPE_WARMUP" \
 THETA="${THETA:-default0.0287304}" SMOKE="$SMOKE" GPUS_CSV="$GPUS_CSV" GIT_COMMIT="$GIT_COMMIT" SEATLIST_ENV="${SEAT_LIST[*]}" \
-ATTACK_W_DEALT="$ATTACK_W_DEALT" ATTACK_W_TAKEN="$ATTACK_W_TAKEN" META_W_DEALT="$META_W_DEALT" META_W_TAKEN="$META_W_TAKEN" \
 $PY - <<'PYCFG' || echo "[warn] league_config.json 写入失败(不影响训练)" >&2
 import json, os, time
 cfg = {
@@ -145,10 +132,6 @@ cfg = {
     'def_dist_ref': float(os.environ['DEF_DIST_REF']),
     'def_escape_warmup': int(os.environ['DEF_ESCAPE_WARMUP']),
     'theta': os.environ['THETA'],
-    'attack_w_dealt': float(os.environ['ATTACK_W_DEALT']),
-    'attack_w_taken': float(os.environ['ATTACK_W_TAKEN']),
-    'meta_w_dealt': float(os.environ['META_W_DEALT']),
-    'meta_w_taken': float(os.environ['META_W_TAKEN']),
     'smoke': bool(int(os.environ['SMOKE'])),
     'gpus': os.environ['GPUS_CSV'],
     'git_commit': os.environ['GIT_COMMIT'],
@@ -168,7 +151,6 @@ if [ -n "$DEF_ESCAPE_WARMUP" ]; then
   EXTRA_ARGS+=(--def-escape-warmup "$DEF_ESCAPE_WARMUP")
 fi
 EXTRA_ARGS+=(--seed "$SEED")
-EXTRA_ARGS+=(--attack-w-dealt "$ATTACK_W_DEALT" --attack-w-taken "$ATTACK_W_TAKEN")
 if [ -n "$THETA" ]; then
   EXTRA_ARGS+=(--theta "$THETA")
 fi

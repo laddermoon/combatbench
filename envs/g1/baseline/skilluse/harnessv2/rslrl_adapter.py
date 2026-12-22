@@ -46,8 +46,7 @@ class MacroCombatVecEnv:
     """rsl-rl VecEnv 鸭子接口实现。"""
 
     def __init__(self, num_envs=512, device='cuda:0', seed=0,
-                 w_hit=100.0, w_face=0.05, w_dist=0.02, w_fall=50.0, w_fall_opp=10.0,
-                 w_dealt=None, w_taken=None,
+                 w_face=0.05, w_dist=0.02,
                  theta_lo=0.5236, theta_hi=1.5708, d_free=0.7, lib=V4, tracker=None,
                  trunc_min: int | None = None, trunc_max: int | None = None,
                  defender_rb=None):
@@ -61,11 +60,8 @@ class MacroCombatVecEnv:
         self.n_choices = self.h.n_anchors
         self.h.reset()
         self.h.reset_macro()
-        # 奖励权重。w_dealt/w_taken 缺省时回退到旧版对称 w_hit,保证旧入口默认行为不变。
-        self.w_hit = w_hit
-        self.w_dealt = w_hit if w_dealt is None else w_dealt
-        self.w_taken = w_hit if w_taken is None else w_taken
-        self.w_face, self.w_dist, self.w_fall, self.w_fall_opp = w_face, w_dist, w_fall, w_fall_opp
+        # 奖励权重(shaping 侧;w_hit/w_dealt/w_taken/w_fall/w_fall_opp 系 V1 伤害制死参,已清除——F10)
+        self.w_face, self.w_dist = w_face, w_dist
         self.theta_lo, self.theta_hi, self.d_free = theta_lo, theta_hi, d_free
         # rsl-rl 接口需要的属性
         self.max_episode_length = 300  # macro 步 = 30s

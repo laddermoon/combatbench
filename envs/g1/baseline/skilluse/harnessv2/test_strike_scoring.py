@@ -226,7 +226,39 @@ def run():
     o = run8(touch=(0, 1), seat_groups=(0,)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0
     passed.append('case8 force threshold: sub-threshold touch is neither hit nor miss')
 
-    print(f'T-scoring PASS {len(passed)}/8:')
+    # ---- 用例9(V2.2.2 C7 补全):小腿目标层(cls0)与头层(cls3)精确分值 + tier_hits 分桶 ----
+    def one_exec9(grp_idx, cls, seat_groups):
+        g = torch.zeros(2, 6, dtype=torch.bool)
+        for i in seat_groups:
+            g[0, i] = True
+        sc9 = StrikeScorer(1, FakeAtomTab(dev), clips, g, dev)
+        sc9.set_attacker(torch.arange(1), 0, [0])
+        e = make_extras(11, 1, dev)
+        e['motion_a_steps'][:] = 5
+        e['frame_a_steps'][:] = torch.arange(10, 21).view(11, 1)
+        e['strike_steps'][2, 0, 0, grp_idx, cls] = True
+        return sc9.process_macro(e)
+    FOOT, SHIN, HAND = 3, 5, 0
+    # 小腿目标层(cls0):踢值 0.5 × 部位权重;拳 0 分记碰到免挥空
+    o = one_exec9(FOOT, 0, [FOOT]); assert o['hit_points'].item() == 0.5, f'脚踢小腿=0.5×1.0: {o["hit_points"].item()}'
+    o = one_exec9(SHIN, 0, [SHIN]); assert o['hit_points'].item() == 0.25, f'小腿踢小腿=0.5×0.5: {o["hit_points"].item()}'
+    o = one_exec9(HAND, 0, [HAND]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0, '拳打小腿=0分记碰到免挥空'
+    # 头层(cls3):踢/拳同价 5 × 部位权重
+    o = one_exec9(FOOT, 3, [FOOT]); assert o['hit_points'].item() == 5.0, f'脚踢头=5: {o["hit_points"].item()}'
+    o = one_exec9(HAND, 3, [HAND]); assert o['hit_points'].item() == 5.0, f'拳打头=5: {o["hit_points"].item()}'
+    o = one_exec9(SHIN, 3, [SHIN]); assert o['hit_points'].item() == 2.5, f'小腿踢头=5×0.5: {o["hit_points"].item()}'
+    # 拳中段(cls1)= 0 分记碰到(与小腿同哲学)
+    o = one_exec9(HAND, 1, [HAND]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0, '拳打中段=0分免挥空'
+    # tier_hits 分桶(F8):头命中归 head 桶(索引3),其余桶为 0
+    o = one_exec9(FOOT, 3, [FOOT])
+    th = o['tier_hits'][0]
+    assert th[3].item() == 1.0 and th[0].item() == 0.0 and th[2].item() == 0.0, f'头命中应只进 head 桶: {th}'
+    o = one_exec9(FOOT, 0, [FOOT])
+    th = o['tier_hits'][0]
+    assert th[0].item() == 1.0 and th[3].item() == 0.0, f'小腿命中应只进 shin 桶: {th}'
+    passed.append('case9 shin/head tier exact values + tier_hits bucketing')
+
+    print(f'T-scoring PASS {len(passed)}/9:')
     for p in passed:
         print('  ok:', p)
 

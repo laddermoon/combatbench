@@ -83,8 +83,6 @@ def parse_args():
     p.add_argument('--seat-list', type=str, default='',
                    help='C8: 本 run 参与席位逗号表(含防守席,如 0,5,9,13);空 = 全部 14 席')
     # 奖励权重:V1 默认攻击 100/50 非对称;V1.1 ablation 用 --attack-w-taken 0 去掉攻击者被击惩罚。
-    p.add_argument('--attack-w-dealt', type=float, default=100.0)
-    p.add_argument('--attack-w-taken', type=float, default=50.0)
     p.add_argument('--gen-count', type=int, default=16)
     p.add_argument('--updates-per-gen', type=int, default=50)
     p.add_argument('--smoke', action='store_true')
@@ -155,17 +153,6 @@ def make_cfg(n_choices, num_steps=16):
     }
 
 
-def seat_reward_weights(is_defender: bool, attack_w_dealt: float, attack_w_taken: float):
-    """League 席位奖励权重 (w_dealt, w_taken)。
-
-    防守专员恒为 (0, 50):纯失分,不受攻击 ablation 影响。
-    攻击专员 V1 默认 (100, 50);V1.1 = (100, 0),攻击者不再因被击受罚。
-    """
-    if is_defender:
-        return 0.0, 50.0
-    return float(attack_w_dealt), float(attack_w_taken)
-
-
 def main():
     args = parse_args()
     masks, n_attack = build_masks()
@@ -200,8 +187,6 @@ def main():
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
-    # League 奖励:攻击/防守权重由 CLI 参数化(V1 默认攻击 100/50;防守恒 0/50)。
-    w_dealt, w_taken = seat_reward_weights(is_defender, args.attack_w_dealt, args.attack_w_taken)
     env = LeagueCombatVecEnv(
         num_envs=args.num_envs, device=args.device, seed=seed, lib=AMASS_RF,
         masks=masks, agent_id=args.agent_id, n_attack=n_attack, league_mode='specialist',
@@ -209,11 +194,11 @@ def main():
         theta=args.theta, pfsp_p=args.pfsp_p, pfsp_eta=args.pfsp_eta,
         ledger_n0=args.ledger_n0, attack_defender_prob=args.attack_defender_prob,
         seed_offset=917,
-        w_dealt=w_dealt, w_taken=w_taken, w_dist=0.02, d_free=0.7,
+        w_dist=0.02, d_free=0.7,
         r_down=args.r_down, c_idle=args.c_idle, d_atk=args.d_atk, w_fs=args.w_fs,
         trunc_min=args.trunc_min, trunc_max=args.trunc_max)
     print(f'[league-spec{args.agent_id}|{role}] env ready: legal={len(legal)} '
-          f'nenv={args.num_envs} seed={seed} wd/wt={w_dealt:.0f}/{w_taken:.0f} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)
+          f'nenv={args.num_envs} seed={seed} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)
 
     from rslrl_v2.runners.on_policy_runner import OnPolicyRunner
     cfg = make_cfg(n_choices=env.n_choices)
