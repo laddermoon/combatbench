@@ -553,7 +553,9 @@ class GraphHarness:
             # 1) 间距约束:不足 1m 沿垂直方向(优先靠场地中心侧)平移
             diff = pos_self - pos_opp
             dist = diff.norm(dim=-1)
-            need = (1.0 - dist).clamp(min=0)
+            # 侧移 L 与 diff 垂直 ⇒ 新距离² = dist² + L²;要 ≥1 需 L = sqrt(max(0, 1−dist²)),
+            # 而不是 (1−dist)(勾股关系,线性估计会不足——实测 0.5m 开局只撑到 0.707 的 bug)。
+            need = (1.0 - dist * dist).clamp(min=0).sqrt()
             if bool((need > 0).any()):
                 # 垂直于对手连线的单位向量(两个取向),选更靠场地中心的一侧
                 d_hat = diff / dist.clamp(min=1e-6)[:, None]
