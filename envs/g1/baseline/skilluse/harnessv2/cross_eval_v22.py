@@ -1,7 +1,7 @@
 """跨 tracker 对战评估 worker(V2.2 打击计分口径)。
 
 一个进程负责一个 (攻击 tracker X, 防守 tracker Y) 配对,两种模式:
-  --mode stats : 16 并行 env(固定种子 0)× 13 个攻击席位,用 StrikeScorer 统计命中/挥空/倒地,输出 stats.json
+  --mode stats : 16 并行 env × 13 个攻击席位,StrikeScorer 统计命中/挥空/击倒,输出 stats.json。\n         V2.2.2 协议:所有 env 同一标准站姿开局(2m 面对面),唯一差异=采样/物理噪声;\n         倒地不终结——原地站立重置(与训练同机制),回合打满 30s。
   --mode video : 1 env,13 个攻击席位各出一段 15 秒 50fps 对战视频
 
 实现:不改 GraphHarness。DualTracker 门面按 rb 分发 act()(rb0=攻击者 tracker X,rb1=防守者 tracker Y),
@@ -106,12 +106,38 @@ MACRO_S = 0.1   # 每 macro 5 控制步 × 0.02s
 
 
 def seeded_reset(h, seeds, dev):
-    """每个 env 独立种子决定开局(位置/朝向/站立帧);同一批种子在所有配对、席位间复用。"""
+    """V2.2.2 eval 协议:固定标准站立开局——所有 env 完全相同,只有后续采样/物理噪声不同。
+
+    双方用同一标准 idle 帧(reset_pool 第 0 帧,eval 池已裁剪为纯 idle),
+    robot_a 在 (-1,0) 朝 +x,robot_b 在 (+1,0) 朝 -x:相距 2m 面对面,零速度。
+    seeds 参数保留仅为接口兼容(姿态/位置不再随种子变化)。
+    """
+    from graph_harness import yaw_quat_torch, quat_mul_torch, HIST
     h.reset()
     h.reset_macro()
-    for i, sd in enumerate(seeds):
-        torch.manual_seed(int(sd))
-        h.reset_envs_macro(torch.tensor([i], device=dev))
+    dev = h.device
+    n = h.num_envs
+    allids = torch.arange(n, device=dev)
+    zero3 = torch.zeros(n, 3, device=dev)
+    for rb, x0, yaw0 in ((0, -1.0, 0.0), (1, 1.0, float(torch.pi))):
+        which = 'robot_a' if rb == 0 else 'robot_b'
+        ent = h.env.scene[which]
+        sel = torch.zeros(n, dtype=torch.long, device=dev)   # reset_pool 第 0 帧 = 标准站姿
+        yq = yaw_quat_torch(torch.full((n,), yaw0, device=dev))
+        quat = quat_mul_torch(yq, h.reset_pool['root_quat'][sel])
+        pos_xy = torch.zeros(n, 2, device=dev); pos_xy[:, 0] = x0
+        root_state = torch.cat([
+            torch.cat([pos_xy, h.reset_pool['root_z'][sel, None]], dim=-1),
+            quat, zero3, zero3], dim=-1)
+        ent.write_root_state_to_sim(root_state, allids)
+        jp = h.reset_pool['joint_pos'][sel][:, h._jmap]
+        ent.write_joint_state_to_sim(jp, torch.zeros_like(jp), env_ids=allids)
+        h._jump_anchor(allids, rb, torch.full((n,), h.a_idle, dtype=torch.long, device=dev))
+    h.env.sim.forward()
+    h.down_a[allids] = False
+    h.down_b[allids] = False
+    cur = h._make_obs()
+    h.history[allids] = cur[allids][:, :, None, :].expand(-1, -1, HIST, -1).clone()
 
 
 def seat_list(args):
@@ -172,6 +198,7 @@ def run_stats(args):
         scorer.end_episode(arange)
         acc = {k: 0.0 for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits',
                                 'misses', 'ko', 'fell_a', 'dist_sum', 'alive_macros', 'ko_time_sum', 'graze_ends')}
+        # V2.2.2 连续回合:ko=防守者倒计数(不终结),fell_a=攻击者自摔;回合全部打满。
         grp_touch = torch.zeros(6, dtype=torch.float64)
         grp_hit = torch.zeros(6, dtype=torch.float64)
         n_clips = int(extras_nclips(h))
@@ -199,11 +226,13 @@ def run_stats(args):
                 acc['alive_macros'] += float(w.sum().item())
                 d = h.pair_distance()
                 acc['dist_sum'] += float(((d.squeeze(-1) if d.dim() > 1 else d) * w).sum().item())
-                alive = alive & ~(ko | dn.bool())
-                if bool(dn.any()):
+                # V2.2.2 C3:倒地不终结——原地站立重置(与训练同一机制),回合打满 30s。
+                fell_a_rows = (ex['fell_a'].bool() & ~dn.bool()).nonzero(as_tuple=False).squeeze(-1)
+                fell_b_rows = (ex['fell_b'].bool() & ~dn.bool()).nonzero(as_tuple=False).squeeze(-1)
+                if len(fell_a_rows) or len(fell_b_rows):
+                    h.reset_fallen_in_place(fell_a_rows, fell_b_rows)
+                if bool(dn.any()):   # mjlab timeout auto-reset 行:scorer 回合清理,env 已自动新开局
                     scorer.end_episode(dn.nonzero(as_tuple=False).squeeze(-1))
-                if not bool(alive.any()):
-                    break
         sim_min = max(acc['alive_macros'], 1e-9) * MACRO_S / 60.0
         ends = max(acc['exec_ends'], 1e-9)
         hits = acc['core_hits'] + acc['limb_hits']
@@ -224,12 +253,14 @@ def run_stats(args):
             'pass_rate_by_part': {k: round(part[k] / ptch[k], 3) if ptch[k] > 0 else None for k in part},
             'defender_action_share': def_act,
             'knockdowns_per_min': acc['ko'] / sim_min,
+            'atk_falls_per_min': acc['fell_a'] / sim_min,
+            'kd_income_share': (20.0 * acc['ko']) / max(acc['hit_points'] + 20.0 * acc['ko'], 1e-9),
             'd_mean': acc['dist_sum'] / max(acc['alive_macros'], 1e-9),
             'ko_rate': acc['ko'] / n,
             'ko_time_mean_s': (acc['ko_time_sum'] / acc['ko']) if acc['ko'] > 0 else None,
             'survival_s_mean': acc['alive_macros'] * MACRO_S / n,
             'total_score_per_round': acc['hit_points'] / n,
-            'total_score_with_ko_per_round': (acc['hit_points'] + 100.0 * acc['ko']) / n,
+            'total_score_with_ko_per_round': (acc['hit_points'] + 20.0 * acc['ko']) / n,   # V2.2.2 击倒 ±20
         }
         r = seats_out[str(seat)]
         print(f'[stats] {args.atk_tracker}->{args.def_tracker} seat{seat}: '
@@ -256,7 +287,7 @@ def run_video(args):
     def_free = seat_free_bias(h, masks, DEF_SEAT, dev)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
-    state = {}
+    state = {'ko': False}
 
     def render_hook():
         seat = state['seat']
@@ -272,8 +303,8 @@ def run_video(args):
             arr = (arr * 255).astype(np.uint8) if arr.max() <= 1.0 else arr.astype(np.uint8)
         pim = Image.fromarray(arr)
         dr = ImageDraw.Draw(pim)
-        core = bool(strike[0, :, 1].any())
-        limb = bool(strike[0, :, 0].any())
+        core = bool(strike[0, :, 2:].any())   # V2.2.2 四层: torso/head=核心
+        limb = bool(strike[0, :, :2].any())  # shin/mid=肢体
         tag = 'CORE HIT' if (in_win and core) else 'limb hit' if (in_win and limb) else 'window' if in_win else ''
         if state.get('ko'):
             tag = 'KO!'
@@ -292,22 +323,19 @@ def run_video(args):
         torch.manual_seed(2000 + seat)
         path = out_dir / f'seat{seat:02d}.mp4'
         state['vid'] = imageio.get_writer(str(path), fps=50, codec='libx264', quality=8)
-        tail = None   # KO 后再录 1 秒(10 macro)收尾
+        # V2.2.2 连续回合:倒地不终止,原地重置继续录满 30s;KO 标记只作瞬时 overlay。
         with torch.no_grad():
             for m in range(args.macros):
                 act_a = infer(h, atk_actor, 0, atk_free, 1)
                 act_b = infer(h, def_actor, 1, def_free, 1)
                 _o, _r, dn, ex = h.macro_step(act_a, act_b)
-                if tail is None and bool(ex['fell_b'][0]):
-                    tail = 10
-                    state['ko'] = True
-                if tail is not None:
-                    tail -= 1
-                    if tail <= 0:
-                        break
+                state['ko'] = bool(ex['fell_b'][0])
+                fa = ex['fell_a'].bool().nonzero(as_tuple=False).squeeze(-1)
+                fb = ex['fell_b'].bool().nonzero(as_tuple=False).squeeze(-1)
+                if len(fa) or len(fb):
+                    h.reset_fallen_in_place(fa, fb)
                 if bool(dn.any()):
                     break
-        state['ko'] = False
         state['vid'].close()
         print(f'[video] {args.atk_tracker}->{args.def_tracker} seat{seat} -> {path}', flush=True)
 
