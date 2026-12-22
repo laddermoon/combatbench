@@ -430,6 +430,50 @@ class TestC3ResetProtocol(unittest.TestCase):
         self.assertLess(pos_diff, 1e-5, f'F5 回归:未倒地 robot_b 位置不应被动,差 {pos_diff}')
         self.assertLess(quat_diff, 1e-5, f'F5 回归:未倒地 robot_b 朝向不应被动,差 {quat_diff}')
 
+    def test_f5a_history_slot_isolation(self):
+        """F5a 回归(REVIEW_V2_2_2_R2 R2-2):history 槽位隔离——原 bug 形态是 history 整行覆盖
+        波及未倒地方,物理态从未出错(上面的 test_f5 抓不住原 bug)。判据:bitwise 不动。"""
+        env = self.env
+        h = env.h
+        dev = h.device
+        teleport_standing(env, rb=1, env_rows=[0], xy=(1.8, 0.2))
+        teleport_lying(env, rb=0, env_rows=[0], z=0.30, yaw=2.5, xy=(-1.5, 0.3))
+        # 裸 step 一步让 mjlab 诚实重算躺地观测并写入 history,复刻真实宏末状态
+        zero_act = torch.zeros(h.num_envs, 58, device=dev)
+        h._last_obs = h.env.step(zero_act)[0]
+        hist_b_before = h.history[0, 1].clone()
+        self._reset_and_measure(rb=0, env_rows=[0])
+        diff_b = float((h.history[0, 1] - hist_b_before).abs().max())
+        self.assertEqual(diff_b, 0.0, f'F5a 回归:未倒地方 history 槽位应逐位不动,max|Δ|={diff_b:.2e}')
+        # 对照:倒地者 history 确实被重建(整段历史=当前帧,HIST 帧间零差异)
+        ha = h.history[0, 0]
+        spread = float((ha - ha[0]).abs().max())
+        self.assertLess(spread, 1e-6, f'倒地者 history 应重建为当前帧回填,HIST 帧间 spread={spread:.2e}')
+
+    def test_f6_zero_time_recompute_consistency(self):
+        """F6 内容级断言(REVIEW_V2_2_2_R2 R2-3):重置后 proprio 是站立真值。
+        判据用零时间重算一致性(gap 容差 1e-6)——不用跨控制步连续性检验
+        (零速度初始化的真实物理演化会产生伪影 gap,见 R2 复审 §1 F6 归因)。"""
+        env = self.env
+        h = env.h
+        dev = h.device
+        teleport_standing(env, rb=1, env_rows=[0], xy=(1.8, 0.2))
+        teleport_lying(env, rb=0, env_rows=[0], z=0.30, yaw=2.5, xy=(-1.5, 0.3))
+        zero_act = torch.zeros(h.num_envs, 58, device=dev)
+        obs_lie = h.env.step(zero_act)[0]
+        lie_proprio = obs_lie['actor_a'][0, :97].clone()
+        h._last_obs = obs_lie   # 复刻宏末:reset 前 _last_obs=躺地观测(bug 的输入形态)
+        ids = torch.tensor([0], dtype=torch.long, device=dev)
+        h.reset_fallen_in_place(ids, torch.tensor([], dtype=torch.long, device=dev))
+        post = h._last_obs['actor_a'][0, :97].clone()
+        # 零时间重算:同一物理状态再算一遍观测,若 _last_obs 是站立真值应逐位一致
+        fresh = h.env.observation_manager.compute(update_history=True, env_ids=ids)
+        gap = float((fresh['actor_a'][0, :97].to(post.dtype) - post).abs().max())
+        self.assertLess(gap, 1e-6, f'F6:重置后 proprio 应与零时间重算逐位一致,gap={gap:.2e}')
+        # 阴性对照:bug 形态是 post==躺地观测(gap=0)——修复后必须远离躺地值
+        gap_lie = float((post - lie_proprio).norm())
+        self.assertGreater(gap_lie, 5.0, f'F6 阴性对照:post 仍接近躺地观测(bug 形态),L2={gap_lie:.2f}')
+
 
 class TestTruncationV222(unittest.TestCase):
     def test_random_truncation_exact_step(self):
@@ -455,6 +499,76 @@ class TestTruncationV222(unittest.TestCase):
             self.assertFalse(bool(both.any()), 'C2:任何 done 都必须是 bootstrap 截断')
             if bool(dones.all()):
                 break
+
+
+class TestC8SeatSubset(unittest.TestCase):
+    """C8 席位子集冒烟(REVIEW_V2_2_2_R2 R2-1):子集过滤路径(PFSP active_attack_seats)
+    此前无任何自动化验证。攻击席位 n=13(seat0-12),防守席=seat13。"""
+
+    def test_subset_construction_and_seat_probs(self):
+        # 显式 adp=0.7:混合路径下断言非空(默认 adp=1.0 时攻击席恒零概率,断言会空真)
+        env = make_league_env(agent_id=0, num_envs=2, active_attack_seats=[0, 5],
+                              attack_defender_prob=0.7)
+        self.assertEqual(env.active_attack_seats, [0, 5])
+        n_attack = env.n_attack
+        defender = n_attack
+        p_def = env.sampler.attack_defender_prob
+        # 攻击席位视角:defender 拿 attack_defender_prob,活跃席均分余量,非活跃席精确为 0
+        probs = env.sampler.specialist_seat_probs(my_seat=0)
+        self.assertAlmostEqual(float(probs[defender]), p_def, places=9)
+        self.assertAlmostEqual(float(probs[0]), (1.0 - p_def) / 2, places=9)
+        self.assertAlmostEqual(float(probs[5]), (1.0 - p_def) / 2, places=9)
+        for s in range(n_attack):
+            if s not in (0, 5):
+                self.assertEqual(float(probs[s]), 0.0, f'非活跃席 seat{s} 概率必须精确为 0')
+        self.assertAlmostEqual(float(probs.sum()), 1.0, places=9)
+        # 防守席视角:只在活跃攻击席上就均匀,defender 自身与非活跃席为 0
+        dprobs = env.sampler.specialist_seat_probs(my_seat=defender)
+        self.assertAlmostEqual(float(dprobs[0]), 0.5, places=9)
+        self.assertAlmostEqual(float(dprobs[5]), 0.5, places=9)
+        self.assertEqual(float(dprobs[defender]), 0.0)
+        for s in range(n_attack):
+            if s not in (0, 5):
+                self.assertEqual(float(dprobs[s]), 0.0, f'防守视角非活跃席 seat{s} 概率必须精确为 0')
+        self.assertAlmostEqual(float(dprobs.sum()), 1.0, places=9)
+
+    def test_full_seats_default_unchanged(self):
+        """默认(不传子集)= 全席位,分布与 C8 前语义一致。
+        注意 attack_defender_prob 默认 1.0(专员攻击者只打防守者)——
+        用显式 0.7 检验混合路径下全席位均有正概率。"""
+        env = make_league_env(agent_id=0, num_envs=2)
+        self.assertEqual(env.active_attack_seats, list(range(env.n_attack)))
+        # 默认 adp=1.0:攻击者对手恒为防守席(C8 前既有语义)
+        probs = env.sampler.specialist_seat_probs(my_seat=0)
+        self.assertAlmostEqual(float(probs[env.n_attack]), 1.0, places=9)
+        # adp=0.7 混合路径:全席位时所有攻击席都应有正概率
+        env2 = make_league_env(agent_id=0, num_envs=2, attack_defender_prob=0.7)
+        probs2 = env2.sampler.specialist_seat_probs(my_seat=0)
+        self.assertTrue(bool((probs2[:env2.n_attack] > 0).all()), 'adp<1 全席位时所有攻击席都应有正概率')
+        self.assertAlmostEqual(float(probs2.sum()), 1.0, places=9)
+
+    def test_invalid_subset_raises(self):
+        with self.assertRaises(ValueError):
+            make_league_env(agent_id=0, num_envs=2, active_attack_seats=[99])
+        with self.assertRaises(ValueError):
+            make_league_env(agent_id=0, num_envs=2, active_attack_seats=[])
+        with self.assertRaises(ValueError):
+            make_league_env(agent_id=0, num_envs=2, active_attack_seats=[-1])
+
+    def test_subset_smoke_steps(self):
+        """端到端冒烟:子集 env 跑若干 macro 不崩,实际采样席位全部落在活跃席+防守席。"""
+        env = make_league_env(agent_id=0, num_envs=2, active_attack_seats=[0, 5],
+                              attack_defender_prob=0.7)
+        for _ in range(4):
+            _, _, dones, ex = env.step(cont_actions(env))
+            if bool(dones.all()):
+                break
+        # sample_counts 记录 PFSP 实际采样的 (seat,version)——席位部分必须在 {0,5,13} 内
+        sampled = env._stats['sample_counts']
+        self.assertGreater(len(sampled), 0, '应有采样记录')
+        seats = {int(k.split(':')[0]) for k in sampled}
+        self.assertTrue(seats <= {0, 5, env.n_attack},
+                        f'对手采样越出活跃子集: {seats}')
 
 
 if __name__ == '__main__':

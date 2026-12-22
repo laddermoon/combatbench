@@ -100,23 +100,19 @@ PIDS_FILE="$RUN_ROOT/pids.txt"
 NUM_ENVS=1024
 GEN_COUNT=16
 UPDATES_PER_GEN=50
-META_ENVS=1024
-META_TOTAL=1000
 EXTRA_SMOKE=()
 if [ "$SMOKE" -eq 1 ]; then
   NUM_ENVS=64
   GEN_COUNT=3
   UPDATES_PER_GEN=2
-  META_ENVS=64
-  META_TOTAL=4
   EXTRA_SMOKE+=(--smoke)
 fi
 # 运行元数据:tracker/seed/规模等写进 run_root,供下游评估/视频脚本自动检测,
 # 使 viz/eval 工具对任意 tracker 开箱即用,无需调用方手工指定。
 GIT_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 TRACKER="$TRACKER" RUN_ROOT="$RUN_ROOT" SEED="$SEED" GEN_COUNT="$GEN_COUNT" \
-UPDATES_PER_GEN="$UPDATES_PER_GEN" NUM_ENVS="$NUM_ENVS" META_TOTAL="$META_TOTAL" \
-META_ENVS="$META_ENVS" DEF_DIST_REF="$DEF_DIST_REF" DEF_ESCAPE_WARMUP="$DEF_ESCAPE_WARMUP" \
+UPDATES_PER_GEN="$UPDATES_PER_GEN" NUM_ENVS="$NUM_ENVS" \
+DEF_DIST_REF="$DEF_DIST_REF" DEF_ESCAPE_WARMUP="$DEF_ESCAPE_WARMUP" \
 THETA="${THETA:-default0.0287304}" SMOKE="$SMOKE" GPUS_CSV="$GPUS_CSV" GIT_COMMIT="$GIT_COMMIT" SEATLIST_ENV="${SEAT_LIST[*]}" \
 $PY - <<'PYCFG' || echo "[warn] league_config.json 写入失败(不影响训练)" >&2
 import json, os, time
@@ -127,8 +123,6 @@ cfg = {
     'gen_count': int(os.environ['GEN_COUNT']),
     'updates_per_gen': int(os.environ['UPDATES_PER_GEN']),
     'num_envs': int(os.environ['NUM_ENVS']),
-    'meta_total_updates': int(os.environ['META_TOTAL']),
-    'meta_num_envs': int(os.environ['META_ENVS']),
     'def_dist_ref': float(os.environ['DEF_DIST_REF']),
     'def_escape_warmup': int(os.environ['DEF_ESCAPE_WARMUP']),
     'theta': os.environ['THETA'],

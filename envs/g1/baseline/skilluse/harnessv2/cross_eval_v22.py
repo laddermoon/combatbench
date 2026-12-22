@@ -199,7 +199,7 @@ def run_stats(args):
         scorer.set_attacker(arange, 0, [seat] * n)
         scorer.end_episode(arange)
         acc = {k: 0.0 for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits',
-                                'misses', 'ko', 'fell_a', 'dist_sum', 'alive_macros', 'ko_time_sum', 'graze_ends')}
+                                'misses', 'ko', 'fell_a', 'dist_sum', 'alive_macros', 'graze_ends')}
         # V2.2.2 连续回合:ko=防守者倒计数(不终结),fell_a=攻击者自摔;回合全部打满。
         grp_touch = torch.zeros(6, dtype=torch.float64)
         grp_hit = torch.zeros(6, dtype=torch.float64)
@@ -225,7 +225,6 @@ def run_stats(args):
                     def_clip_hist += torch.bincount(ids.cpu(), minlength=n_clips).double()
                 ko = ex['fell_b'].bool() & alive
                 acc['ko'] += float(ko.sum().item())
-                acc['ko_time_sum'] += float(ko.sum().item()) * (m + 1) * MACRO_S
                 acc['fell_a'] += float((ex['fell_a'].bool() & alive).sum().item())
                 acc['alive_macros'] += float(w.sum().item())
                 d = h.pair_distance()

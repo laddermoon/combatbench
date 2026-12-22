@@ -165,7 +165,8 @@ tier 分类逻辑在 torch 层按 geom id 查表实现(不在 warp kernel 内)�
   - `ko_rate` 消亡,`knockdowns_per_min`(防守者被放倒频率)升为主指标之一;
   - 新增 `attacker_falls_per_min`(攻击者自摔频率)与 `knockdown_income_share`(击倒奖占攻击者总收入比例)——后者是刷击倒 exploit 的晴雨表,**健康线 <40%**;
   - 其余(pts/min、hit/miss/graze、部位分解、防守者动作分布、d_mean)不变。
-- 种子/站姿开局协议不变。
+- **开局协议变更**:所有 env 统一标准站姿 2m 面对面((-1,0)/(+1,0)),
+  种子仅影响后续采样——消除开局几何方差,席位间比较更干净(用户裁定 2026-12-22)。
 
 ## 验收预案(与 rep1 复现对照实验并行)
 
@@ -188,7 +189,7 @@ V2.2.2 首轮训练验收时重点看:
 | `specialist_common.py` | 攻击者掩码剔 getup;防守者 retreat 解禁(C6) | ~3 行 |
 | `league_envs.py` | 击倒奖 100→20;段记账不再因倒地提前关段 | ~5 行 |
 | `strike_scoring.py` | C7 分表计分(踢/拳两表)+ 部位分解指标扩五层 | ~30 行 |
-| `strike_parts.py` / `strike_sensor.py` | C5+C7 五层分类、目标 tier 查表 kernel 重构、矩阵扩维 | **~80-120 行,本版最大工程量** |
+| `strike_parts.py` / `strike_sensor.py` | C5+C7 五层分类、目标 tier 查表(torch 层 `_tiers` 查表,非 warp kernel——F7 追认)、矩阵扩维 | **~80-120 行,本版最大工程量** |
 | `cross_eval_v22.py` / `aggregate_cross_eval.py` | eval 协议与指标 | ~20 行 |
 | 编排层 C8:train_league.sh / league_sync / league_envs / specialist | 显式席位列表贯穿四处 | ~40 行 |
 | 测试 | 倒地重置协议单测(朝向/间距/不动另一方/连续回合)+ 掩码/分类用例更新 + C8 子集冒烟 | 镜像现有 |
