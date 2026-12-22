@@ -132,6 +132,8 @@ def seeded_reset(h, seeds, dev):
         ent.write_root_state_to_sim(root_state, allids)
         jp = h.reset_pool['joint_pos'][sel][:, h._jmap]
         ent.write_joint_state_to_sim(jp, torch.zeros_like(jp), env_ids=allids)
+        # F1 修复:先 forward 刷新派生运动学,再锚定——否则锚在随机初始化位姿上
+        h.env.sim.forward()
         h._jump_anchor(allids, rb, torch.full((n,), h.a_idle, dtype=torch.long, device=dev))
     h.env.sim.forward()
     h.down_a[allids] = False
@@ -253,19 +255,16 @@ def run_stats(args):
             'pass_rate_by_part': {k: round(part[k] / ptch[k], 3) if ptch[k] > 0 else None for k in part},
             'defender_action_share': def_act,
             'knockdowns_per_min': acc['ko'] / sim_min,
-            'atk_falls_per_min': acc['fell_a'] / sim_min,
-            'kd_income_share': (20.0 * acc['ko']) / max(acc['hit_points'] + 20.0 * acc['ko'], 1e-9),
+            'attacker_falls_per_min': acc['fell_a'] / sim_min,
+            'knockdown_income_share': (20.0 * acc['ko']) / max(acc['hit_points'] + 20.0 * acc['ko'], 1e-9),
             'd_mean': acc['dist_sum'] / max(acc['alive_macros'], 1e-9),
-            'ko_rate': acc['ko'] / n,
-            'ko_time_mean_s': (acc['ko_time_sum'] / acc['ko']) if acc['ko'] > 0 else None,
-            'survival_s_mean': acc['alive_macros'] * MACRO_S / n,
             'total_score_per_round': acc['hit_points'] / n,
             'total_score_with_ko_per_round': (acc['hit_points'] + 20.0 * acc['ko']) / n,   # V2.2.2 击倒 ±20
         }
         r = seats_out[str(seat)]
         print(f'[stats] {args.atk_tracker}->{args.def_tracker} seat{seat}: '
               f'pts/min {r["hit_points_per_min"]:.2f} hit {r["hit_rate"] or 0:.2f} miss {r["miss_rate"]:.2f} '
-              f'KO {r["ko_rate"]:.2f} score/round {r["total_score_per_round"]:.2f}', flush=True)
+              f'kd/min {r["knockdowns_per_min"]:.2f} score/round {r["total_score_per_round"]:.2f}', flush=True)
     res = {'atk_tracker': args.atk_tracker, 'def_tracker': args.def_tracker,
            'atk_run': str(args.atk_run), 'def_run': str(args.def_run),
            'nenv': n, 'macros': args.macros, 'seeds': seeds, 'seats': seats_out}

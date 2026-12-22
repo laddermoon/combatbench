@@ -45,7 +45,7 @@ class StrikeScorer:
         self.p_j = torch.zeros(self.n, dtype=torch.float32, device=device)
         self.touched = torch.zeros(self.n, dtype=torch.bool, device=device)   # 本次执行窗口内碰到过有效目标
         # 挥空罚量级(正数,结算时按 -mag 计)。默认 1.0 = V2.1 原行为;
-        # V2.2 起由 league_envs.set_generation 按课表覆写(gen1-4=0 / 5-8=0.2 / 9+=0.5)。
+        # V2.2 起由 league_envs.set_generation 按课表覆写(gen1-4=0 / 5-8=0.05 / 9+=0.1)。
         self.miss_pen_mag = 1.0
 
     def set_attacker(self, env_ids, rb: int, seats) -> None:
@@ -105,6 +105,7 @@ class StrikeScorer:
         c_end = torch.zeros(n, device=dev)
         c_core = torch.zeros(n, device=dev)
         c_limb = torch.zeros(n, device=dev)
+        c_tier = torch.zeros(n, 4, device=dev)   # F8: shin/mid/torso/head 逐层升级计数(head=5 独立定价后 headhunting 监控用)
         c_miss = torch.zeros(n, device=dev)
         c_graze = torch.zeros(n, device=dev)
         c_gtch = torch.zeros(n, len(GROUP_VALUES), device=dev)   # [n,6] 窗口内碰到(不滤力)控制步数/组
@@ -158,6 +159,11 @@ class StrikeScorer:
             hit_points += torch.where(up, cand - self.p_j, torch.zeros_like(self.p_j))
             c_core += (up & (core_val >= limb_val)).float()
             c_limb += (up & (core_val < limb_val)).float()
+            # F8: 升级归属层——每层跨组最大,平局偏向更高层;up 行才计数
+            tier_max = val.max(dim=1).values                       # [n,4]
+            win = (tier_max == cand[:, None]) & up[:, None]
+            win_idx = (win.float() * torch.arange(4, device=dev).float()).max(dim=1).indices
+            c_tier += torch.nn.functional.one_hot(win_idx, 4).float() * up[:, None].float()
             self.p_j = torch.where(up, cand, self.p_j)
 
             # 3) 执行结束(锁定释放 ⇒ 必达 e ⇒ 完整执行):p_j==0 罚 −1。
@@ -174,4 +180,5 @@ class StrikeScorer:
         return {'hit_points': hit_points, 'miss_pen': miss_pen,
                 'exec_starts': c_start, 'exec_ends': c_end,
                 'core_hits': c_core, 'limb_hits': c_limb, 'misses': c_miss,
-                'graze_ends': c_graze, 'grp_touch_steps': c_gtch, 'grp_hit_steps': c_ghit}
+                'graze_ends': c_graze, 'grp_touch_steps': c_gtch, 'grp_hit_steps': c_ghit,
+                'tier_hits': c_tier}   # [n,4] shin/mid/torso/head 逐层升级计数

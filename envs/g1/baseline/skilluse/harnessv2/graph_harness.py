@@ -536,29 +536,32 @@ class GraphHarness:
         """V2.2.2 C3:倒地者原地站立重置(不终结回合)。仅重置倒地者,另一方状态完全不动。
 
         姿态:倒地点原地 + 正对对手 + idle 帧关节姿态零速度 + 运动跟踪回 idle 锚点;
-        间距 <1m 时沿垂直连线方向平移到 1m(优先场地中心侧)。obs 历史重建,down 边沿态同步。
+        间距 <1m 时沿垂直连线方向平移到 1m(优先场地中心侧)。obs 历史只重建倒地者槽位,
+        down 边沿态同步。
         """
         dev = self.device
+        rb_envs = {}
         for rb, env_ids in ((0, env_ids_a), (1, env_ids_b)):
             env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=dev)
             if len(env_ids) == 0:
                 continue
+            rb_envs[rb] = env_ids
             k = len(env_ids)
             which = 'robot_a' if rb == 0 else 'robot_b'
             opp = 'robot_b' if rb == 0 else 'robot_a'
             ent = self.env.scene[which]
             ent_opp = self.env.scene[opp]
-            pos_self = ent.data.body_link_pos_w[env_ids, 0, :2]   # 倒地者当前 xy
+            pos_self = ent.data.body_link_pos_w[env_ids, 0, :2]   # 倒地者当前 xy(重置前读取,语义正确)
             pos_opp = ent_opp.data.body_link_pos_w[env_ids, 0, :2]
             # 1) 间距约束:不足 1m 沿垂直方向(优先靠场地中心侧)平移
             diff = pos_self - pos_opp
             dist = diff.norm(dim=-1)
-            # 侧移 L 与 diff 垂直 ⇒ 新距离² = dist² + L²;要 ≥1 需 L = sqrt(max(0, 1−dist²)),
-            # 而不是 (1−dist)(勾股关系,线性估计会不足——实测 0.5m 开局只撑到 0.707 的 bug)。
+            # 侧移 L 与 diff 垂直 ⇒ 新距离² = dist² + L²;要 ≥1 需 L = sqrt(max(0, 1−dist²))
             need = (1.0 - dist * dist).clamp(min=0).sqrt()
             if bool((need > 0).any()):
-                # 垂直于对手连线的单位向量(两个取向),选更靠场地中心的一侧
-                d_hat = diff / dist.clamp(min=1e-6)[:, None]
+                # dist≈0 完全重叠时 d_hat 退化——回退到 +x 基准再取垂直(F9)
+                safe_diff = torch.where((dist < 1e-6)[:, None], torch.ones_like(diff), diff)
+                d_hat = safe_diff / dist.clamp(min=1e-6)[:, None]
                 perp = torch.stack([-d_hat[:, 1], d_hat[:, 0]], dim=-1)
                 center_dir = -pos_self / pos_self.norm(dim=-1).clamp(min=1e-6)[:, None]
                 sgn = torch.sign((perp * center_dir).sum(dim=-1))
@@ -580,19 +583,24 @@ class GraphHarness:
             jp = self.reset_pool['joint_pos'][sel][:, self._jmap]
             jv = torch.zeros_like(jp)
             ent.write_joint_state_to_sim(jp, jv, env_ids=env_ids)
-            # 4) 倒地者的运动跟踪回 idle 锚点(另一方不动)
+            # F1 修复:写入后必须先 forward 刷新派生运动学(xpos/xquat 是派生量),
+            # 否则 _jump_anchor 读到重置前躺地朝向,idle 参考锚定在错误方向上(REVIEW_V2_2_2 F1)。
+            self.env.sim.forward()
+            # 4) 倒地者的运动跟踪回 idle 锚点 + tracker 内部历史只清倒地者(F5b)
             e0 = torch.full((k,), self.a_idle, dtype=torch.long, device=dev)
             self._jump_anchor(env_ids, rb, e0)
-        self.env.sim.forward()
-        # 5) down 边沿态同步为站立;obs 历史重建
+            self.tracker.reset(env_ids, rb)
+        # 5) down 边沿态同步为站立;obs 历史按槽位只重建倒地者(F5a:未倒地方完全不动)
         za = self.env.scene['robot_a'].data.body_link_pos_w[:, 0, 2]
         zb = self.env.scene['robot_b'].data.body_link_pos_w[:, 0, 2]
-        allids = torch.cat([torch.as_tensor(env_ids_a, dtype=torch.long, device=dev),
-                            torch.as_tensor(env_ids_b, dtype=torch.long, device=dev)]).unique()
-        self.down_a[allids] = za[allids] < self.fall_height
-        self.down_b[allids] = zb[allids] < self.fall_height
         cur = self._make_obs()
-        self.history[allids] = cur[allids][:, :, None, :].expand(-1, -1, HIST, -1).clone()
+        for rb, env_ids in rb_envs.items():
+            which_z = za if rb == 0 else zb
+            down = self.down_a if rb == 0 else self.down_b
+            down[env_ids] = which_z[env_ids] < self.fall_height
+            self.history[env_ids, rb] = cur[env_ids, rb][:, None, :].expand(-1, HIST, -1).clone()
+        # F6 已知近似(备案):cur 的 proprio97 取自 macro 末控制步(重置前躺地)观测,
+        # 与 reset_envs_macro 既有行为一致;ori6 锚点特征是新的。量级待评估后裁决。
 
     def pair_distance(self):
         """双机器人 torso xy 距离 [nenv]"""

@@ -1,7 +1,7 @@
 """专员角色与掩码表(specialist_common.py)。
 
 角色编排(benchmark harness v1):
-  agent 0..N-1: 攻击专员,N = 攻击 clip 数(20),每专员绑定一个攻击 clip
+  agent 0..N-1: 攻击专员,N = 攻击 clip 数(13),每专员绑定一个攻击 clip
   agent N:      防守专员(唯一)
 掩码:
   攻击专员 i: 移动类全部锚点 + 第 i 个攻击 clip 的全部锚点
