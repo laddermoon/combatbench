@@ -93,7 +93,7 @@ if [ "$N_GPUS" -le 0 ]; then
   echo "[error] --gpus 为空" >&2; exit 2
 fi
 
-echo "== [2/4] 专员 League 训练: seats=$N_SEATS gpus=$GPUS_CSV per_gpu=$PER_GPU =="
+echo "== [2/4] 专员 League 训练: seats=$N_SEATS gpus=$GPUS_CSV seats_list=${SEAT_LIST[*]} =="
 SYNC_DIR="$RUN_ROOT/sync"
 mkdir -p "$SYNC_DIR" "$RUN_ROOT/spec"
 if [ -f "$SYNC_DIR/ABORT" ]; then
