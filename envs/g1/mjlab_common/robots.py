@@ -135,3 +135,59 @@ def capsule_hand_visuals(cfg: EntityCfg, material_name: str | None = None) -> En
 
   cfg.spec_fn = spec_fn
   return cfg
+
+def head_sphere_visuals(
+  cfg: EntityCfg,
+  material_name: str,
+  rgba: tuple[float, float, float, float],
+) -> EntityCfg:
+  """Overlay a translucent visual copy of the head collision sphere.
+
+  The stock head collision is a single r=6cm sphere at torso-frame z=0.43 while
+  the visual head shell is much larger, so punches visibly pass through the
+  shell without registering. This wrapper draws the true collision sphere inside
+  the shell (visible through the face opening) so videos honestly show how small
+  the hittable head volume is. Physics is untouched: the added geom is massless
+  (``density=0``) and non-colliding (``contype=0, conaffinity=0``), and its name
+  deliberately does NOT end with ``_collision`` so the strike/damage sensors
+  (which classify geoms by that suffix) never see it.
+
+  ``material_name``/``rgba`` define a fresh material (robot-tinted, alpha<1
+  recommended so the shell edges blending reads cleanly). Fails loud if the
+  collision geom or torso body is missing.
+  """
+  base_spec_fn: Callable[[], mujoco.MjSpec] = cfg.spec_fn
+
+  def spec_fn() -> mujoco.MjSpec:
+    spec = base_spec_fn()
+    coll = None
+    for geom in spec.geoms:
+      if geom.name == "head_collision":
+        coll = geom
+        break
+    if coll is None:
+      raise RuntimeError("Expected head_collision geom, not found")
+    if coll.type != mujoco.mjtGeom.mjGEOM_SPHERE:
+      raise RuntimeError(f"head_collision is not a sphere: {coll.type}")
+    if material_name in [m.name for m in spec.materials]:
+      raise RuntimeError(f"material {material_name!r} already exists; pick a unique name")
+    spec.add_material(name=material_name, rgba=list(rgba))
+    pos = [float(v) for v in coll.pos]
+    radius = float(coll.size[0])
+    body = spec.body("torso_link")
+    body.add_geom(
+      name="head_collision_visual",
+      type=mujoco.mjtGeom.mjGEOM_SPHERE,
+      pos=pos,
+      size=[radius, 0.0, 0.0],
+      contype=0,
+      conaffinity=0,
+      density=0.0,
+      group=2,
+      material=material_name,
+    )
+    return spec
+
+  cfg.spec_fn = spec_fn
+  return cfg
+

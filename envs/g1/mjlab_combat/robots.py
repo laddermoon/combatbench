@@ -9,7 +9,7 @@ import mujoco
 
 from mjlab.entity import EntityCfg
 
-from mjlab_common.robots import capsule_hand_visuals, make_g1_robot_cfg
+from mjlab_common.robots import capsule_hand_visuals, head_sphere_visuals, make_g1_robot_cfg
 
 ROBOT_A_TORSO_RGBA = (0.72, 0.24, 0.16, 1.0)
 ROBOT_B_TORSO_RGBA = (0.18, 0.36, 0.78, 1.0)
@@ -49,9 +49,11 @@ def make_g1_combat_robot_cfg(which: str) -> EntityCfg:
   if which == "robot_a":
     cfg = make_g1_robot_cfg(pos=(-1.0, 0.0, 0.76), yaw=0.0)
     cfg = _with_torso_tint(cfg, "torso_a_tint", ROBOT_A_TORSO_RGBA)
-    return capsule_hand_visuals(cfg, "torso_a_tint")
+    cfg = capsule_hand_visuals(cfg, "torso_a_tint")
+    return head_sphere_visuals(cfg, "head_vis_a", (*ROBOT_A_TORSO_RGBA[:3], 0.5))
   if which == "robot_b":
     cfg = make_g1_robot_cfg(pos=(1.0, 0.0, 0.76), yaw=math.pi)
     cfg = _with_torso_tint(cfg, "torso_b_tint", ROBOT_B_TORSO_RGBA)
-    return capsule_hand_visuals(cfg, "torso_b_tint")
+    cfg = capsule_hand_visuals(cfg, "torso_b_tint")
+    return head_sphere_visuals(cfg, "head_vis_b", (*ROBOT_B_TORSO_RGBA[:3], 0.5))
   raise ValueError(f"which must be 'robot_a' or 'robot_b', got {which!r}")
