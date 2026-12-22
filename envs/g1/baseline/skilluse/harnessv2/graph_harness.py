@@ -396,11 +396,9 @@ class GraphHarness:
         yaw = 2 * torch.pi * torch.rand(n, 2, device=dev)
 
         for rb, which in ((0, 'robot_a'), (1, 'robot_b')):
-            if self.defender_rb is not None and rb == self.defender_rb:
-                idx_pool = self.reset_pool['nogetup_idx']
-                sel = idx_pool[torch.randint(len(idx_pool), (n,), device=dev)]
-            else:
-                sel = torch.randint(P, (n,), device=dev)
+            # V2.2.2 C1:双方 reset 池都剔 getup(攻击者倒地原地重置,起身帧无训练价值)
+            idx_pool = self.reset_pool['nogetup_idx']
+            sel = idx_pool[torch.randint(len(idx_pool), (n,), device=dev)]
             yq = yaw_quat_torch(yaw[:, rb])
             quat = quat_mul_torch(yq, self.reset_pool['root_quat'][sel])
             lv0 = self.reset_pool['lin_vel'][sel]
@@ -533,6 +531,67 @@ class GraphHarness:
         cur = self._make_obs()
         self.history[env_ids] = cur[env_ids][:, :, None, :].expand(-1, -1, HIST, -1).clone()
 
+
+    def reset_fallen_in_place(self, env_ids_a, env_ids_b):
+        """V2.2.2 C3:倒地者原地站立重置(不终结回合)。仅重置倒地者,另一方状态完全不动。
+
+        姿态:倒地点原地 + 正对对手 + idle 帧关节姿态零速度 + 运动跟踪回 idle 锚点;
+        间距 <1m 时沿垂直连线方向平移到 1m(优先场地中心侧)。obs 历史重建,down 边沿态同步。
+        """
+        dev = self.device
+        for rb, env_ids in ((0, env_ids_a), (1, env_ids_b)):
+            env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=dev)
+            if len(env_ids) == 0:
+                continue
+            k = len(env_ids)
+            which = 'robot_a' if rb == 0 else 'robot_b'
+            opp = 'robot_b' if rb == 0 else 'robot_a'
+            ent = self.env.scene[which]
+            ent_opp = self.env.scene[opp]
+            pos_self = ent.data.body_link_pos_w[env_ids, 0, :2]   # 倒地者当前 xy
+            pos_opp = ent_opp.data.body_link_pos_w[env_ids, 0, :2]
+            # 1) 间距约束:不足 1m 沿垂直方向(优先靠场地中心侧)平移
+            diff = pos_self - pos_opp
+            dist = diff.norm(dim=-1)
+            need = (1.0 - dist).clamp(min=0)
+            if bool((need > 0).any()):
+                # 垂直于对手连线的单位向量(两个取向),选更靠场地中心的一侧
+                d_hat = diff / dist.clamp(min=1e-6)[:, None]
+                perp = torch.stack([-d_hat[:, 1], d_hat[:, 0]], dim=-1)
+                center_dir = -pos_self / pos_self.norm(dim=-1).clamp(min=1e-6)[:, None]
+                sgn = torch.sign((perp * center_dir).sum(dim=-1))
+                sgn = torch.where(sgn == 0, torch.ones_like(sgn), sgn)
+                pos_self = pos_self + perp * (need * sgn)[:, None]
+            # 2) 朝向对手 yaw
+            to_opp = pos_opp - pos_self
+            yaw = torch.atan2(to_opp[:, 1], to_opp[:, 0])
+            # 3) idle 帧姿态(从 reset 池 idle 帧取;无 idle_idx 时退 nogetup 首帧)
+            idx_pool = self.reset_pool.get('idle_idx', self.reset_pool['nogetup_idx'])
+            sel = idx_pool[torch.randint(len(idx_pool), (k,), device=dev)]
+            yq = yaw_quat_torch(yaw)
+            quat = quat_mul_torch(yq, self.reset_pool['root_quat'][sel])
+            zero3 = torch.zeros(k, 3, device=dev)
+            root_state = torch.cat([
+                torch.cat([pos_self, self.reset_pool['root_z'][sel, None]], dim=-1),
+                quat, zero3, zero3], dim=-1)
+            ent.write_root_state_to_sim(root_state, env_ids)
+            jp = self.reset_pool['joint_pos'][sel][:, self._jmap]
+            jv = torch.zeros_like(jp)
+            ent.write_joint_state_to_sim(jp, jv, env_ids=env_ids)
+            # 4) 倒地者的运动跟踪回 idle 锚点(另一方不动)
+            e0 = torch.full((k,), self.a_idle, dtype=torch.long, device=dev)
+            self._jump_anchor(env_ids, rb, e0)
+        self.env.sim.forward()
+        # 5) down 边沿态同步为站立;obs 历史重建
+        za = self.env.scene['robot_a'].data.body_link_pos_w[:, 0, 2]
+        zb = self.env.scene['robot_b'].data.body_link_pos_w[:, 0, 2]
+        allids = torch.cat([torch.as_tensor(env_ids_a, dtype=torch.long, device=dev),
+                            torch.as_tensor(env_ids_b, dtype=torch.long, device=dev)]).unique()
+        self.down_a[allids] = za[allids] < self.fall_height
+        self.down_b[allids] = zb[allids] < self.fall_height
+        cur = self._make_obs()
+        self.history[allids] = cur[allids][:, :, None, :].expand(-1, -1, HIST, -1).clone()
+
     def pair_distance(self):
         """双机器人 torso xy 距离 [nenv]"""
         xa, _, _ = self._robot_state('robot_a')
@@ -619,8 +678,8 @@ class GraphHarness:
         frame_b_steps = torch.zeros(L, n, dtype=torch.long, device=dev)
         locked_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)  # 逐控制步锁态(摔倒率/locked_frac)
         fall_a_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)    # 逐控制步摔倒边沿(atom_fall_rate 归因)
-        strike_steps = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)  # V2.1 打击接触矩阵(碰到,不滤力)
-        strike_force_steps = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)  # V2.2.1 力>阈值的命中矩阵(计分用)
+        strike_steps = torch.zeros(L, n, 2, 6, 4, dtype=torch.bool, device=dev)  # V2.2.2 打击接触矩阵(碰到,不滤力;四维目标层)
+        strike_force_steps = torch.zeros(L, n, 2, 6, 4, dtype=torch.bool, device=dev)  # 力>阈值的命中矩阵(计分用)
         active_steps = torch.zeros(L, n, dtype=torch.bool, device=dev)   # 逐控制步回合内有效行
         for step_i in range(self.macro_len):
             active = ~done_any  # auto-reset 后同一 macro 的剩余控制步属于下一回合,不计入本 macro
@@ -710,8 +769,8 @@ class GraphHarness:
                                                'motion_b_steps': motion_b_steps,    # [L,n]
                                                'frame_a_steps': frame_a_steps,      # [L,n] 逐控制步帧号
                                                'frame_b_steps': frame_b_steps,      # [L,n]
-                                               'strike_steps': strike_steps,        # [L,n,2,6,2] 打击接触矩阵
-                                               'strike_force_steps': strike_force_steps,  # [L,n,2,6,2] 力>阈值命中矩阵
+                                               'strike_steps': strike_steps,        # [L,n,2,6,4] 打击接触矩阵
+                                               'strike_force_steps': strike_force_steps,  # [L,n,2,6,4] 力>阈值命中矩阵
                                                'active_steps': active_steps,        # [L,n] 逐控制步有效行
                                                }
 

@@ -99,7 +99,7 @@ def parse_args():
     p.add_argument('--ledger-n0', type=float, default=4.0)
     p.add_argument('--attack-defender-prob', type=float, default=1.0)  # V2.1: 攻击者只打防守者
     # V2.1 计分超参(SPEC_V2_1 §11)
-    p.add_argument('--r-down', type=float, default=100.0)
+    p.add_argument('--r-down', type=float, default=20.0)
     p.add_argument('--c-idle', type=float, default=0.02)
     p.add_argument('--d-atk', type=float, default=1.0)
     p.add_argument('--w-fs', type=float, default=0.5)

@@ -104,7 +104,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
                  ledger_n0=4.0, attack_defender_prob=1.0,
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
                  meta_uniform_weight=0.1, seed_offset=0,
-                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
+                 r_down=20.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
                  w_face_def=0.5, w_dist_def=0.2, d_free_def=0.85,
                  active_attack_seats=None, **kwargs):
         if masks is None:
@@ -304,7 +304,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
     def _assemble_reward(self, extras, theta, d):
         """SPEC_V2_2_1 §3:攻击者 r = K_core + miss_pen + S^A;防守者 r = −K_core + S^D。
 
-        K_core(零和核心)= 命中计分 + R_down×防守者倒地(挥空罚不在其内,只罚攻击者);
+        K_core(零和核心)= 命中计分 + R_down×防守者倒地(V2.2.2 C4: R_down=20 零和,按 victim 身份定价不做接触归因;挥空罚不在其内,只罚攻击者);
         S^A 含 idle 罚(距离门控)与攻击者倒地惩罚 w_fs;
         S^D 仅 face/dist(系数在构造时按角色分叉:防守者 0.5/0.2,攻击者 0.05/0.02;
         倒地惩罚即 −R_down 本身)。
