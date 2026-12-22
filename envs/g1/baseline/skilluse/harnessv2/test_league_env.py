@@ -59,14 +59,16 @@ def get_env(agent_id=0, num_envs=2, **kwargs):
 def fake_extras(env, n, L=5):
     """伪造一个 macro 的逐控制步 extras——驱动真实 StrikeScorer.process_macro。"""
     dev = DEVICE
+    _st = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)
     return {
+        'strike_force_steps': _st,   # 与 strike_steps 同一张量:旧用例碰到==力过阈值命中
         # motion 默认 -1(非任何 clip)——zeros 会恰好等于 seat0 own clip(roundhouse=clip0)
         # 导致每个伪造用例都误触发执行状态机并跨用例污染。
         'motion_a_steps': torch.full((L, n), -1, dtype=torch.long, device=dev),
         'motion_b_steps': torch.full((L, n), -1, dtype=torch.long, device=dev),
         'frame_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
         'frame_b_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
-        'impulse_steps': torch.zeros(L, n, 2, 4, 2, dtype=torch.float32, device=dev),
+        'strike_steps': _st,
         'active_steps': torch.ones(L, n, dtype=torch.bool, device=dev),
         'fell_a': torch.zeros(n, dtype=torch.bool, device=dev),
         'fell_b': torch.zeros(n, dtype=torch.bool, device=dev),
@@ -87,7 +89,7 @@ def script_execution(env, ex, env_id, grp, with_hit):
     ex['frame_a_steps'][2, env_id] = s + 3
     ex['frame_a_steps'][3, env_id] = e               # 到 e 释锁 → 执行完结结算
     if with_hit:
-        ex['impulse_steps'][1, env_id, 0, grp, 1] = 10.5  # 窗口内核心冲量 10.5 N·s → q=1 → Q=3(dir0=A击B)
+        ex['strike_steps'][1, env_id, 0, grp, 1] = True  # 窗口内核心命中(dir0=A击B)
     return s, e
 
 
@@ -101,15 +103,13 @@ class TestRewardAssemblyV21(unittest.TestCase):
         for env in _ENVS.values():
             env.scorer.exec_active.zero_()
             env.scorer.p_j.zero_()
-            env.scorer.j_core.zero_()
-            env.scorer.j_limb.zero_()
             env.scorer.miss_pen_mag = miss_penalty_for_gen(1)
 
     def test_attacker_core_hit_exact(self):
         env = get_env(agent_id=0)
         n = 2
         ex = fake_extras(env, n)
-        grp = max(i for i, v in enumerate(seat_group_matrix()[0][0]) if v)  # seat0 击打组(roundhouse=R_FOOT=3)
+        grp = 3  # seat0 roundhouse 主击打组 R_FOOT(脚权重 1.0 × 核心 tier 3 = 3.0;R_SHIN=5 为小腿 0.5 权重)
         script_execution(env, ex, 0, grp, with_hit=True)
         theta = torch.zeros(n, device=DEVICE)
         d = torch.full((n,), 0.5, device=DEVICE)     # d<d_free → dist 项 0;locked → 无 idle
@@ -136,17 +136,17 @@ class TestRewardAssemblyV21(unittest.TestCase):
         rew, k_att, info = env._assemble_reward(ex, theta, d)
         self.assertAlmostEqual(float(info['miss_pen'][0]), -1.0, places=5)
         self.assertAlmostEqual(float(info['misses'][0]), 1.0, places=5)
-        self.assertAlmostEqual(float(k_att[0]), 0.0, places=5)     # V2.3:挥空罚移出零和核心
-        self.assertAlmostEqual(float(rew[0]), -1.0, places=5)      # 攻击者单方约束仍入其奖励
+        self.assertAlmostEqual(float(k_att[0]), 0.0, places=5)     # V2.2.1:挥空罚移出零和核心
+        self.assertAlmostEqual(float(rew[0]), -1.0, places=5)      # 攻击者本人仍吃罚
 
     def test_miss_penalty_ramp_in(self):
-        """V2.2 挥空罚课表:gen1-4=0 / 5-8=0.2 / 9+=0.5,经 set_generation 应用到 scorer。"""
+        """V2.2.1 挥空罚课表:gen1-4=0 / 5-8=0.05 / 9+=0.1,经 set_generation 应用到 scorer。"""
         from league_envs import miss_penalty_for_gen
-        for g, want in ((1, 0.0), (4, 0.0), (5, 0.2), (8, 0.2), (9, 0.5), (16, 0.5)):
+        for g, want in ((1, 0.0), (4, 0.0), (5, 0.05), (8, 0.05), (9, 0.1), (16, 0.1)):
             self.assertAlmostEqual(miss_penalty_for_gen(g), want, places=6)
         env = get_env(agent_id=0)
         n = 2
-        for gen, expect_pen in ((1, 0.0), (5, -0.2), (9, -0.5)):
+        for gen, expect_pen in ((1, 0.0), (5, -0.05), (9, -0.1)):
             env.set_generation(gen)
             self.assertAlmostEqual(float(env.scorer.miss_pen_mag), -expect_pen if expect_pen else 0.0, places=6)
             ex = fake_extras(env, n)
@@ -159,8 +159,6 @@ class TestRewardAssemblyV21(unittest.TestCase):
             self.assertAlmostEqual(float(info['misses'][0]), 1.0, places=5)
             env.scorer.exec_active.zero_()
             env.scorer.p_j.zero_()
-            env.scorer.j_core.zero_()
-            env.scorer.j_limb.zero_()
 
     def test_idle_penalty_distance_gate(self):
         env = get_env(agent_id=0)
@@ -214,36 +212,44 @@ class TestRewardAssemblyV21(unittest.TestCase):
         # 防守席位无 idle、无 w_fs 项
         self.assertAlmostEqual(float(info['idle_pen'][0]), 0.0, places=6)
 
-
-class TestDefenderV23(unittest.TestCase):
-    """SPEC_V2_3:挥空对防守者中性;防守者 shaping 系数 10x;攻击者系数不变。"""
-
-    def test_whiff_neutral_for_defender_and_coeffs(self):
+    def test_defender_constraint_coefficients_asymmetric(self):
         envd = get_env(agent_id=13)
+        enva = get_env(agent_id=0)
         self.assertAlmostEqual(envd.w_face, 0.5, places=6)
         self.assertAlmostEqual(envd.w_dist, 0.2, places=6)
-        enva = get_env(agent_id=0)
         self.assertAlmostEqual(enva.w_face, 0.05, places=6)
         self.assertAlmostEqual(enva.w_dist, 0.02, places=6)
+
+    def test_defender_wide_front_band_and_free_distance(self):
+        import math
+        envd = get_env(agent_id=13)
+        enva = get_env(agent_id=0)
+        # 防守者:前方 ±90° 全免,d_free=0.85
+        self.assertAlmostEqual(envd.theta_lo, -math.pi / 2, places=6)
+        self.assertAlmostEqual(envd.theta_hi, math.pi / 2, places=6)
+        self.assertAlmostEqual(envd.d_free, 0.85, places=6)
+        # 攻击者不变:右前 [30°,90°] 扇区,d_free=0.7
+        self.assertAlmostEqual(enva.theta_lo, 0.5236, places=4)
+        self.assertAlmostEqual(enva.theta_hi, 1.5708, places=4)
+        self.assertAlmostEqual(enva.d_free, 0.7, places=6)
+
+    def test_defender_gets_nothing_from_attacker_whiff(self):
+        envd = get_env(agent_id=13)
         n = 2
         envd.scorer.miss_pen_mag = 1.0
-        envd.scorer.exec_active.zero_()
+        allids = torch.arange(n, device=DEVICE)
+        envd.scorer.set_attacker(allids, 0, [0] * n)   # 借 rb=0 通道编排一次完整挥空
         ex = fake_extras(envd, n)
-        own = int(attack_clip_ids()[0])
-        s = int(envd.h.atom_tab.c_atom_s[own]); e = int(envd.h.atom_tab.c_atom_e[own])
-        envd.scorer.set_attacker(torch.arange(n, device=DEVICE), 1, [0] * n)
-        ex['motion_b_steps'][:, 0] = own
-        ex['frame_b_steps'][:, 0] = e
-        ex['frame_b_steps'][0, 0] = max(s - 2, 0)
-        ex['frame_b_steps'][1, 0] = s + 2
+        script_execution(envd, ex, 0, 3, with_hit=False)
         theta = torch.zeros(n, device=DEVICE)
         d = torch.full((n,), 0.5, device=DEVICE)
         rew, k_att, info = envd._assemble_reward(ex, theta, d)
-        self.assertAlmostEqual(float(info['misses'][0]), 1.0, places=5)
-        self.assertAlmostEqual(float(rew[0]), 0.0, places=5, msg='攻击者挥空,防守者中性(不得分)')
-        d2 = torch.full((n,), 1.7, device=DEVICE)
-        rew2, _, _ = envd._assemble_reward(fake_extras(envd, n), torch.ones(n, device=DEVICE), d2)
-        self.assertAlmostEqual(float(rew2[1]), -0.5 - 0.2 * (1.7 - envd.d_free), places=5)
+        self.assertAlmostEqual(float(info['miss_pen'][0]), -1.0, places=5)
+        self.assertAlmostEqual(float(k_att[0]), 0.0, places=5)
+        self.assertAlmostEqual(float(rew[0]), 0.0, places=5)   # V2.2.1:防守者不因对方挥空得分
+        envd.scorer.set_attacker(allids, 1, [0] * n)
+        envd.scorer.exec_active.zero_()
+        envd.scorer.p_j.zero_()
 
 
 class TestFallTerminationPhysical(unittest.TestCase):

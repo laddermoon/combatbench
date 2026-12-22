@@ -3,11 +3,18 @@
 seat 无关、机器人对称:只记录「击打组 geom 碰到对方 geom」的原始事实,
 不关心谁是攻击者/哪个 clip/什么窗口(全部由 strike_scoring 层判定)。
 
-输出:每控制步布尔矩阵 step_hits [nworld, 2, 4, 2]
+输出:每控制步两个布尔矩阵(形状同为 [nworld, 2, 6, 4],V2.2.2 C7):
+  step_hits        碰到(任何接触,不设力阈值)——用于判定"没有挥空"
+  step_force_hits  接触力 > HIT_FORCE_N 的命中——用于计分
+  下述维度含义对两者相同:
   dim1 方向:  0 = robot_a 击打 robot_b;1 = robot_b 击打 robot_a
-  dim2 击打组:0=L_HAND 1=R_HAND 2=L_FOOT(+shin) 3=R_FOOT(+shin)
-  dim3 目标:  0=四肢(对方除 head/torso/pelvis 外一切 *_collision geom) 1=核心
-control step 内 4 个 substep 取 OR;任何接触力 > 0 即算命中(D4 暂不滤,用户裁决)。
+  dim2 击打组:0=L_HAND 1=R_HAND 2=L_FOOT 3=R_FOOT 4=L_SHIN 5=R_SHIN
+  dim3 目标层:0=小腿 1=中段 2=躯干 3=头(顺序 = strike_parts.TIER_NAMES)
+  脚(IGNORED_TARGET_GEOMS)不属于任何目标层,打到不产生命中记录。
+  V2.2.2 实现:bitmask 只剩 12 打击组位 + 2 目标有效位(16 位上限约束),
+  目标层由 geom id 查 _tiers 表解析,不再占用 bit。
+control step 内 4 个 substep 取 OR;step_hits 不滤力(0.35m 贴靠时求解力可归零,力过滤会把擦碰误杀,
+故「碰到」保持任意接触);计分另看 step_force_hits。
 
 auto-reset 语义:与 damage sensor 相同的丢失风险——终止控制步的接触会在 reset 时清零,
 故 reset() 先把当步缓冲快照进 prereset 副本;harness 对终止行读快照、其余行读实时值。
@@ -23,19 +30,17 @@ import warp as wp
 
 from mjlab.sensor import Sensor, SensorCfg
 
-# 击打组 bit(攻击方)——dim2 顺序固定
-GRP_BITS = {
-    'L_HAND': 0, 'R_HAND': 1, 'L_FOOT': 2, 'R_FOOT': 3,
-}
-_GROUP_GEOM_NAMES = {
-    'L_HAND': {'left_hand_collision'},
-    'R_HAND': {'right_hand_collision'},
-    'L_FOOT': {f'left_foot{i}_collision' for i in range(1, 8)} | {'left_shin_collision'},
-    'R_FOOT': {f'right_foot{i}_collision' for i in range(1, 8)} | {'right_shin_collision'},
-}
-# SPEC_V2_3 §2:单 geom 对单 substep 力模长钳位(求解器深穿透尖峰伪影上界,实测真实打击 p90≤1800N)
-FORCE_CAP_N = 2000.0
-CORE_GEOMS = {'head_collision', 'torso_collision', 'pelvis_collision'}
+from strike_parts import HEAD_TARGET_GEOMS as HEAD_GEOMS  # noqa: E402
+from strike_parts import GROUP_GEOMS as _GROUP_GEOM_NAMES  # noqa: E402
+from strike_parts import GROUP_NAMES as _GROUP_NAMES  # noqa: E402
+from strike_parts import HIT_FORCE_N  # noqa: E402
+from strike_parts import IGNORED_TARGET_GEOMS  # noqa: E402
+from strike_parts import SHIN_TARGET_GEOMS as SHIN_GEOMS  # noqa: E402
+from strike_parts import TORSO_TARGET_GEOMS as TORSO_GEOMS  # noqa: E402
+
+NGRP = len(_GROUP_NAMES)  # 6
+# 击打组 bit(攻击方)——dim2 顺序固定 = GROUP_NAMES
+GRP_BITS = {g: i for i, g in enumerate(_GROUP_NAMES)}
 
 
 def _as_raw(obj):
@@ -46,6 +51,7 @@ def _as_raw(obj):
 class StrikeContactSensorCfg(SensorCfg):
     name: str = 'strike_contact'
     decimation: int = 4  # = env decimation;update() 每 substep 调用,内部按 4 步折叠
+    force_thresh: float = HIT_FORCE_N  # 计分命中的接触力阈值(N)
 
     def build(self) -> 'StrikeContactSensor':
         return StrikeContactSensor(self)
@@ -64,15 +70,18 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         self._data = _as_raw(data)
         self._device = device
 
-        # ---- geom 角色表:striker 组 bit(每机器人 4 组)+ 目标类(核心/四肢) ----
-        # bit 布局(dim2 组 bit 按 robot 分组):
-        #   bit0-3   = robot_a 的 L_HAND/R_HAND/L_FOOT/R_FOOT(作为攻击方)
-        #   bit4-7   = robot_b 同上
-        #   bit8     = robot_a 核心目标;bit9 = robot_a 四肢目标
-        #   bit10    = robot_b 核心目标;bit11 = robot_b 四肢目标
+        # ---- geom 角色表(V2.2.2):striker bit + 目标有效 bit + tier 查表 ----
+        # bit 布局(16 位上限):
+        #   bit0-5   = robot_a 六打击组;bit6-11 = robot_b 六打击组
+        #   bit12    = robot_a 有效目标(任何层);bit13 = robot_b 有效目标(任何层)
+        #   脚 geom 既是打击组成员也是忽略目标:不带目标 bit。
+        # 目标层(shin/mid/torso/head)不进 bit——由 _tiers[geom] 查表(1-4;0=非有效目标)。
         ngeom = mj_model.ngeom
         roles = [0] * ngeom
-        counts = {'a_grp': [0] * 4, 'b_grp': [0] * 4, 'a_core': 0, 'a_limb': 0, 'b_core': 0, 'b_limb': 0}
+        tiers = [0] * ngeom
+        counts = {'a_grp': [0] * NGRP, 'b_grp': [0] * NGRP,
+                  'a_shin': 0, 'a_mid': 0, 'a_torso': 0, 'a_head': 0, 'a_ign': 0,
+                  'b_shin': 0, 'b_mid': 0, 'b_torso': 0, 'b_head': 0, 'b_ign': 0}
         for geom_id in range(ngeom):
             full_name = mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_GEOM, geom_id) or ''
             if '/' in full_name:
@@ -82,33 +91,44 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
             if entity_name not in {'robot_a', 'robot_b'} or not geom_name.endswith('_collision'):
                 continue
             is_a = entity_name == 'robot_a'
-            base = 0 if is_a else 4
+            base = 0 if is_a else NGRP
             role = 0
-            for gi, gname in enumerate(('L_HAND', 'R_HAND', 'L_FOOT', 'R_FOOT')):
+            for gi, gname in enumerate(_GROUP_NAMES):
                 if geom_name in _GROUP_GEOM_NAMES[gname]:
                     role |= 1 << (base + gi)
                     counts['a_grp' if is_a else 'b_grp'][gi] += 1
-            core_bit = 8 if is_a else 10
-            limb_bit = 9 if is_a else 11
-            if geom_name in CORE_GEOMS:
-                role |= 1 << core_bit
-                counts['a_core' if is_a else 'b_core'] += 1
+            # ---- 目标层分类 ----
+            pfx = 'a' if is_a else 'b'
+            tier = 0
+            if geom_name in IGNORED_TARGET_GEOMS:
+                counts[f'{pfx}_ign'] += 1
+            elif geom_name in SHIN_GEOMS:
+                tier = 1; counts[f'{pfx}_shin'] += 1
+            elif geom_name in TORSO_GEOMS:
+                tier = 3; counts[f'{pfx}_torso'] += 1
+            elif geom_name in HEAD_GEOMS:
+                tier = 4; counts[f'{pfx}_head'] += 1
             else:
-                role |= 1 << limb_bit
-                counts['a_limb' if is_a else 'b_limb'] += 1
+                tier = 2; counts[f'{pfx}_mid'] += 1   # 其余 *_collision = 中段
+            if tier > 0:
+                role |= 1 << (2 * NGRP if is_a else 2 * NGRP + 1)   # bit12/13 目标有效位
+                tiers[geom_id] = tier
             roles[geom_id] = role
-        expect_grp = [1, 1, 8, 8]  # 单手 1 geom;脚+小腿 8 geom
+        expect_grp = [1, 1, 7, 7, 1, 1]  # 单手 1 geom;脚 7 geom;小腿 1 geom
         for side in ('a_grp', 'b_grp'):
             if counts[side] != expect_grp:
                 raise RuntimeError(f'strike geom 映射不符: {side}={counts[side]},期望 {expect_grp}')
-        for k in ('a_core', 'b_core'):
-            if counts[k] != 3:
-                raise RuntimeError(f'strike 核心目标数不符: {k}={counts[k]},期望 3')
-        if counts['a_limb'] != 30 or counts['b_limb'] != 30:
-            raise RuntimeError(f'strike 四肢目标数不符: a={counts["a_limb"]} b={counts["b_limb"]},期望 30(33-3)')
+        for pfx in ('a', 'b'):
+            if counts[f'{pfx}_ign'] != 14:
+                raise RuntimeError(f'strike 忽略目标数不符: {pfx}_ign={counts[f"{pfx}_ign"]},期望 14(脚)')
+            if counts[f'{pfx}_shin'] != 4:
+                raise RuntimeError(f'strike 小腿层数不符: {pfx}_shin={counts[f"{pfx}_shin"]},期望 4(shin×2+linkage×2)')
+            if counts[f'{pfx}_torso'] != 1 or counts[f'{pfx}_head'] != 1:
+                raise RuntimeError(f'strike 躯干/头数不符: {pfx} torso={counts[f"{pfx}_torso"]} head={counts[f"{pfx}_head"]},期望各 1')
+            if counts[f'{pfx}_mid'] != 13:
+                raise RuntimeError(f'strike 中段数不符: {pfx}_mid={counts[f"{pfx}_mid"]},期望 13(33-14-4-1-1)')
         self._roles = torch.tensor(roles, dtype=torch.int32, device=device)
-        # geom 全名表(含 robot_a/robot_b 前缀)——离线分析/采集解析用
-        self.geom_names = [mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_GEOM, i) or '' for i in range(ngeom)]
+        self._tiers = torch.tensor(tiers, dtype=torch.long, device=device)
 
         self._ncon_alloc = int(self._data.contact.geom.shape[0])
         device_wp = wp.get_device(device)
@@ -119,16 +139,11 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
             self._contact_forces_wp = wp.zeros(self._ncon_alloc, dtype=wp.spatial_vector, device=device_wp)
 
         nworld = int(self._data.nworld)
-        self.step_hits = torch.zeros(nworld, 2, 4, 2, dtype=torch.bool, device=device)
-        self.step_hits_prereset = torch.zeros(nworld, 2, 4, 2, dtype=torch.bool, device=device)
-        # V2.3:控制步内冲量累积 [nworld,2,4,2](N·s)= Σ_substep dt·Σ_contact min(|F|,FORCE_CAP_N)
-        self.step_impulse = torch.zeros(nworld, 2, 4, 2, dtype=torch.float32, device=device)
-        self.step_impulse_prereset = torch.zeros(nworld, 2, 4, 2, dtype=torch.float32, device=device)
+        self.step_hits = torch.zeros(nworld, 2, NGRP, 4, dtype=torch.bool, device=device)
+        self.step_hits_prereset = torch.zeros(nworld, 2, NGRP, 4, dtype=torch.bool, device=device)
+        self.step_force_hits = torch.zeros(nworld, 2, NGRP, 4, dtype=torch.bool, device=device)
+        self.step_force_hits_prereset = torch.zeros(nworld, 2, NGRP, 4, dtype=torch.bool, device=device)
         self._substep_in_control = 0
-        # 离线测量插桩(默认 None,不影响训练/评测行为):
-        # 若设置,update() 每 substep 回调 (valid, geom, worldid, forces)——
-        # 用于 collect_strike_forces.py 采集真实接触力-时间曲线(V2.3 质量系数设计的数据基础)。
-        self.force_record_hook = None
 
     def reset(self, env_ids=None) -> None:
         super().reset(env_ids)
@@ -137,30 +152,27 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         # 先快照再清零——终止控制步的接触事实供 harness 结算(auto-reset 后实时缓冲已丢)
         self.step_hits_prereset[env_ids] = self.step_hits[env_ids]
         self.step_hits[env_ids] = False
-        self.step_impulse_prereset[env_ids] = self.step_impulse[env_ids]
-        self.step_impulse[env_ids] = 0.0
+        self.step_force_hits_prereset[env_ids] = self.step_force_hits[env_ids]
+        self.step_force_hits[env_ids] = False
         self._substep_in_control = 0
 
     def update(self, dt: float) -> None:
         super().update(dt)
+        del dt
         if self._substep_in_control == 0:
             self.step_hits.zero_()
-            self.step_impulse.zero_()
+            self.step_force_hits.zero_()
 
         with wp.ScopedDevice(self._device_wp):
             mjwarp.contact_force(self._model, self._data, self._contact_ids_wp, False, self._contact_forces_wp)
         forces = wp.to_torch(self._contact_forces_wp)[:, :3]
         force_mag = torch.linalg.norm(forces, dim=1)
-        impulse = force_mag.clamp(max=FORCE_CAP_N) * float(dt)  # 本 substep 每接触对冲量 N·s
 
         geom = wp.to_torch(self._data.contact.geom).long()
         worldid = wp.to_torch(self._data.contact.worldid).long()
         nacon = wp.to_torch(self._data.nacon).reshape(-1)[0]
-        # SPEC_V2_1 §3:任何接触即算命中,不设力阈值——求解力在轻触/贴靠时可归零,
-        # 力过滤会把真实擦碰误杀(隔离测试实锤:0.35m 贴靠接触力为零被全灭)。
+        # step_hits 不滤力(碰到即记);step_force_hits 另按 HIT_FORCE_N 过滤(V2.2.1 起)。
         valid = self._contact_ids_torch < nacon
-        if self.force_record_hook is not None:
-            self.force_record_hook(valid, geom, worldid, forces)
         if not bool(valid.any()):
             self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
             return
@@ -169,23 +181,28 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         role0 = self._roles[safe0]
         role1 = self._roles[safe1]
 
-        # 方向 d=0: robot_a 攻击 robot_b。a 方 striker bit0-3,b 方目标 bit10/11。
-        # 方向 d=1: robot_b 攻击 robot_a。b 方 striker bit4-7,a 方目标 bit8/9。
+        # 方向 d=0: robot_a 攻击 robot_b——striker bit0-5,目标有效 bit13;
+        # 方向 d=1: robot_b 攻击 robot_a——striker bit6-11,目标有效 bit12。
+        # 目标层由 _tiers 查表(1-4)→ dim3 索引 tier-1。
         for d in (0, 1):
-            s_base = 0 if d == 0 else 4   # 攻击方 striker bit 起点
-            core_bit = 10 if d == 0 else 8
-            limb_bit = 11 if d == 0 else 9
-            for g in range(4):
+            s_base = 0 if d == 0 else NGRP
+            tbit = 1 << (2 * NGRP + (1 if d == 0 else 0))
+            for g in range(NGRP):
                 sbit = 1 << (s_base + g)
-                for tgt_pos, cls in ((core_bit, 1), (limb_bit, 0)):
-                    tbit = 1 << tgt_pos   # tgt_pos 是位号——必须移位成掩码(曾是全零 bug 的根源)
-                    m01 = valid & ((role0 & sbit) != 0) & ((role1 & tbit) != 0)
-                    m10 = valid & ((role1 & sbit) != 0) & ((role0 & tbit) != 0)
-                    m = m01 | m10
-                    if bool(m.any()):
-                        self.step_hits[worldid[m], d, g, cls] = True
-                        self.step_impulse[:, d, g, cls].index_add_(0, worldid[m], impulse[m])
+                m01 = valid & ((role0 & sbit) != 0) & ((role1 & tbit) != 0)
+                m10 = valid & ((role1 & sbit) != 0) & ((role0 & tbit) != 0)
+                m = m01 | m10
+                if not bool(m.any()):
+                    continue
+                tgt_geom = torch.where(m01, geom[:, 1], geom[:, 0])
+                cls = self._tiers[torch.where(valid, tgt_geom, torch.zeros_like(tgt_geom))][m] - 1   # [k] ∈ 0..3
+                rows = worldid[m]
+                self.step_hits[rows, d, g, cls] = True
+                mf = m & (force_mag > self.cfg.force_thresh)
+                if bool(mf.any()):
+                    cls_f = self._tiers[torch.where(valid & mf, tgt_geom, torch.zeros_like(tgt_geom))][mf] - 1
+                    self.step_force_hits[worldid[mf], d, g, cls_f] = True
         self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
 
     def _compute_data(self) -> dict[str, torch.Tensor]:
-        return {'step_hits': self.step_hits.clone()}
+        return {'step_hits': self.step_hits.clone(), 'step_force_hits': self.step_force_hits.clone()}

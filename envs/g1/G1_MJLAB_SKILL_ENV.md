@@ -285,3 +285,5 @@ PYTHONPATH=$PWD .venv/bin/python scripts/skill_rollout_video.py \
   脚底滑动摩擦 0.6 → 1.0(**物理变更**,前后 clipviz/评测指标不可直接比较,
   `G1_FOOT_MU=0.6` 可回退)。验证: `tests/verify_hand_capsule_visual.py`、
   `tests/verify_foot_friction.py`。
+- **CH-002(2026-12-21 生效)**: 手部碰撞 condim 1→3(手-身体摩擦);skill 场景下
+  手-地本已有摩擦,此变更对 getup 等 clip 无实质影响。`G1_HAND_CONDIM=1` 可回退。

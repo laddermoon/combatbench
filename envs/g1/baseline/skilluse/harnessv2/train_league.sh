@@ -3,7 +3,8 @@
 #
 # 用法:
 #   bash train_league.sh <tracker> <run_root> [--gpus 0,2,3,4,5,6,7] [--smoke]
-#   可选: [--seed N] [--def-dist-ref X] [--def-escape-warmup N] [--theta X] [--attack-w-taken X]
+#   可选: [--seed N] [--seats 0,5,9] [--def-dist-ref X] [--def-escape-warmup N] [--theta X] [--attack-w-taken X]
+#   --seats: C8 攻击席位子集(逗号分隔,防守席自动追加);缺省 = 全部 13 攻击席。
 #
 # --smoke: 专员 G=3/ΔU=2/num_envs=64,用于全链路冒烟。
 
@@ -20,6 +21,7 @@ SMOKE=0
 DEF_DIST_REF="1.1994"
 DEF_ESCAPE_WARMUP="4"
 SEED="0"
+SEATS_CSV=""
 THETA=""
 ATTACK_W_DEALT="100"
 ATTACK_W_TAKEN="50"
@@ -37,6 +39,8 @@ while [ $# -gt 0 ]; do
       DEF_ESCAPE_WARMUP=${2:?--def-escape-warmup needs value}; shift 2 ;;
     --seed)
       SEED=${2:?--seed needs value}; shift 2 ;;
+    --seats)
+      SEATS_CSV=${2:?--seats needs value}; shift 2 ;;
     --theta)
       THETA=${2:?--theta needs value}; shift 2 ;;
     --attack-w-dealt)
@@ -65,25 +69,31 @@ else
   $PY ../data/build_library_elite.py || exit 1
 fi
 
-N_SEATS=$($PY - <<'PY'
-import sys
+# C8:席位列表 = 攻击子集(或全部)+ 防守席。SEAT_LIST 为 bash 数组,元素即全局席位 id。
+read -r -a SEAT_LIST <<< "$(SEATS_CSV="$SEATS_CSV" $PY - <<'PY'
+import os, sys
 sys.path.insert(0, '.')
 from specialist_common import build_masks
-print(build_masks()[1] + 1)
+n_attack = build_masks()[1]
+csv = os.environ.get('SEATS_CSV', '').strip()
+if csv:
+    atk = sorted({int(x) for x in csv.split(',') if x.strip()})
+    if not atk or min(atk) < 0 or max(atk) >= n_attack:
+        raise SystemExit(f'--seats 越界或为空: {csv}(n_attack={n_attack})')
+else:
+    atk = list(range(n_attack))
+print(' '.join(str(s) for s in atk + [n_attack]))
 PY
-)
+)"
+[ -z "${SEAT_LIST[*]}" ] && { echo "[error] 席位列表为空" >&2; exit 2; }
+N_SEATS=${#SEAT_LIST[@]}
 IFS=',' read -r -a GPU_LIST <<< "$GPUS_CSV"
 N_GPUS=${#GPU_LIST[@]}
 if [ "$N_GPUS" -le 0 ]; then
   echo "[error] --gpus 为空" >&2; exit 2
 fi
-if [ $((N_SEATS % N_GPUS)) -ne 0 ]; then
-  echo "[error] 席位数 $N_SEATS 不能被 GPU 数 $N_GPUS 均分;拒绝静默不均" >&2
-  exit 2
-fi
-PER_GPU=$((N_SEATS / N_GPUS))
 
-echo "== [2/4] 专员 League 训练: seats=$N_SEATS gpus=$GPUS_CSV per_gpu=$PER_GPU =="
+echo "== [2/4] 专员 League 训练: seats=$N_SEATS gpus=$GPUS_CSV seats_list=${SEAT_LIST[*]} =="
 SYNC_DIR="$RUN_ROOT/sync"
 mkdir -p "$SYNC_DIR" "$RUN_ROOT/spec"
 if [ -f "$SYNC_DIR/ABORT" ]; then
@@ -119,12 +129,13 @@ GIT_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
 TRACKER="$TRACKER" RUN_ROOT="$RUN_ROOT" SEED="$SEED" GEN_COUNT="$GEN_COUNT" \
 UPDATES_PER_GEN="$UPDATES_PER_GEN" NUM_ENVS="$NUM_ENVS" META_TOTAL="$META_TOTAL" \
 META_ENVS="$META_ENVS" DEF_DIST_REF="$DEF_DIST_REF" DEF_ESCAPE_WARMUP="$DEF_ESCAPE_WARMUP" \
-THETA="${THETA:-default0.0287304}" SMOKE="$SMOKE" GPUS_CSV="$GPUS_CSV" GIT_COMMIT="$GIT_COMMIT" \
+THETA="${THETA:-default0.0287304}" SMOKE="$SMOKE" GPUS_CSV="$GPUS_CSV" GIT_COMMIT="$GIT_COMMIT" SEATLIST_ENV="${SEAT_LIST[*]}" \
 ATTACK_W_DEALT="$ATTACK_W_DEALT" ATTACK_W_TAKEN="$ATTACK_W_TAKEN" META_W_DEALT="$META_W_DEALT" META_W_TAKEN="$META_W_TAKEN" \
 $PY - <<'PYCFG' || echo "[warn] league_config.json 写入失败(不影响训练)" >&2
 import json, os, time
 cfg = {
     'tracker': os.environ['TRACKER'],
+    'seat_list': os.environ.get('SEATLIST_ENV', ''),
     'seed': int(os.environ['SEED']),
     'gen_count': int(os.environ['GEN_COUNT']),
     'updates_per_gen': int(os.environ['UPDATES_PER_GEN']),
@@ -162,24 +173,31 @@ if [ -n "$THETA" ]; then
   EXTRA_ARGS+=(--theta "$THETA")
 fi
 
-for round in $(seq 0 $((PER_GPU - 1))); do
+# C8:席位按顺序铺到 GPU(i % N_GPUS),每批 N_GPUS 个,批间 60s 错开 CUDA graph 捕获。
+# 席位 < GPU 数时剩余 GPU 空闲(不再要求整除);席位 > GPU 数时后批叠加到同卡。
+SEATLIST_CSV=$(IFS=,; echo "${SEAT_LIST[*]}")
+nbatch=$(( (N_SEATS + N_GPUS - 1) / N_GPUS ))
+for batch in $(seq 0 $((nbatch - 1))); do
   for gpu_idx in $(seq 0 $((N_GPUS - 1))); do
-    seat=$((gpu_idx * PER_GPU + round))
+    i=$((batch * N_GPUS + gpu_idx))
+    [ "$i" -ge "$N_SEATS" ] && break
+    seat=${SEAT_LIST[$i]}
     gpu=${GPU_LIST[$gpu_idx]}
     log="$RUN_ROOT/spec/agent$seat.console.log"
     mkdir -p "$RUN_ROOT/spec/agent$seat"
-    echo "[launch] seat $seat -> gpu $gpu (round $round) pid pending"
+    echo "[launch] seat $seat -> gpu $gpu (batch $batch) pid pending"
     MUJOCO_GL=osmesa CUDA_VISIBLE_DEVICES=$gpu "$PY" train_league_specialist.py \
       --agent-id "$seat" --sync-dir "$SYNC_DIR" --run-dir "$RUN_ROOT/spec/agent$seat" \
       --device cuda:0 --num-envs "$NUM_ENVS" \
       --gen-count "$GEN_COUNT" --updates-per-gen "$UPDATES_PER_GEN" \
+      --seat-list "$SEATLIST_CSV" \
       "${EXTRA_SMOKE[@]}" "${EXTRA_ARGS[@]}" \
       > "$log" 2>&1 &
     pid=$!
     echo "$pid $seat $gpu" >> "$PIDS_FILE"
     echo "[launch] seat $seat -> gpu $gpu pid $pid"
   done
-  if [ "$round" -lt $((PER_GPU - 1)) ]; then
+  if [ "$batch" -lt $((nbatch - 1)) ]; then
     echo "[launch] 等待 60s 错开同卡 CUDA graph 捕获..."
     sleep 60
   fi
@@ -228,7 +246,7 @@ while true; do
     break
   fi
   done_n=0
-  for seat in $(seq 0 $((N_SEATS - 1))); do
+  for seat in "${SEAT_LIST[@]}"; do
     [ -f "$RUN_ROOT/spec/agent$seat/final_policy.pt" ] && done_n=$((done_n + 1))
   done
   echo "[monitor] $done_n/$N_SEATS 完成 $(date +%H:%M:%S)"

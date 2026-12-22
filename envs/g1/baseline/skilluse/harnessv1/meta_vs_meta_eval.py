@@ -38,6 +38,8 @@ def run_match_mvm(h, stack_a, stack_b, nenv, macros, dev):
 
     dealt = torch.zeros(nenv, device=dev)
     taken = torch.zeros(nenv, device=dev)
+    falls_a = torch.zeros(nenv, device=dev)
+    falls_b = torch.zeros(nenv, device=dev)
     dist_sum = torch.zeros(nenv, device=dev)
     pick_hist = {'a': Counter(), 'b': Counter()}
     for t in range(macros):
@@ -58,6 +60,8 @@ def run_match_mvm(h, stack_a, stack_b, nenv, macros, dev):
         _, _, _, ex = h.macro_step(acts[0], acts[1])
         dealt += ex['dmg_dealt']
         taken += ex['dmg_taken']
+        falls_a += ex['fell_a'].float()
+        falls_b += ex['fell_b'].float()
         d = h.pair_distance()
         dist_sum += d.squeeze(-1) if d.dim() > 1 else d
     net = (dealt - taken).cpu()
@@ -67,6 +71,7 @@ def run_match_mvm(h, stack_a, stack_b, nenv, macros, dev):
         'wins': int((net > 0.05).sum()), 'losses': int((net < -0.05).sum()),
         'draws': int((net.abs() <= 0.05).sum()),
         'avg_dist': (dist_sum / macros).mean().item(),
+        'falls_a_per_ep': falls_a.mean().item(), 'falls_b_per_ep': falls_b.mean().item(),
         'pick_a': {str(k): v for k, v in pick_hist['a'].items()},
         'pick_b': {str(k): v for k, v in pick_hist['b'].items()},
     }
@@ -90,8 +95,12 @@ def main():
     p.add_argument('--macros', type=int, default=300)
     p.add_argument('--final-gen', type=int, default=16)
     p.add_argument('--out', required=True)
+    p.add_argument('--stiffhip', action='store_true', help='hip_pitch 增益 40.2→99.1 因果干预')
     args = p.parse_args()
     dev = args.device
+    if args.stiffhip:
+        import stiffhip
+        stiffhip.apply()
 
     from graph_harness import GraphHarness, TRACKED_BODIES
     h = GraphHarness(num_envs=args.nenv, device=dev, auto_reset=True, lib=AMASS_RF,

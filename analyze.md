@@ -1,4 +1,15 @@
-# CombatBench / skilluse 阶段审查（2026-12-13）
+# CombatBench / skilluse 阶段审查
+
+## Harness V2.2（2026-12-21）
+
+范围：`envs/g1/baseline/skilluse/harnessv2`。静态审查与本地训练日志复算，未重跑仿真。交叉矩阵尚未生成。
+
+- `train_league_specialist.py` 使用 PyTorch / RSL-RL 训练 13 个单攻击片段专员和 1 个防守者。`league_pool.py` 均匀抽攻击席，按历史表现和代次抽版本。`graph_harness.py` 在 MJLab 中锁定攻击原子段。适合测固定样本预算下的闭环技能利用，不单独识别跟踪精度或中途切换能力。
+- `cross_eval_v22.py` 直接调用 `macro_step`，绕开 `rslrl_adapter.py` 的防守倒地终止；也未传 `defender_rb=1`，防守初态可能抽到起身帧。修复后应重新生成评测统计，不复用旧缓存。分列命中分、倒地与挥空，明确主指标。
+- `runs/league_v2_2_*/spec/agent6/gen16/stats.json` 中 SuperMimic、HoloMotion、PinTracker、SONIC 的 `atom_start_count` 分别为 23138、5、1、0。属于 seed 0 的训练覆盖差异，不是交叉测试或动作执行失败率。对近零执行席用固定入口、配对初态复测。
+- `aggregate_cross_eval.py` 的每分钟得分受执行频率影响。按共同外部对手比较同席差异，拆分出手、命中与得分；对角线单报，独立训练种子验证排名。另以共同冻结攻击池复训防守者，估计本家课程影响。
+
+## 早期四风格方案（2026-12-13）
 
 范围：`envs/g1/baseline/skilluse`。静态审查代码并复算本地 JSON，未重跑训练。
 

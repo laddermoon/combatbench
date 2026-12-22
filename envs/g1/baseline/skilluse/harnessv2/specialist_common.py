@@ -54,11 +54,13 @@ def build_masks(lib=LIB):
     for seat, cid in enumerate(clips):
         atk_idx = [i for i, x in enumerate(anchors) if x['clip'] == cid]
         masks[seat] = sorted(set(move_idx) | set(atk_idx))
-    retreat_idx = {i for i, x in enumerate(anchors) if x['cat'] == 'retreat'}
-    # V2.1(SPEC_V2_1 §2.2):防守者倒地即回合终止,起身 clip 永远用不到,
-    # entry/cont 全部锚点从防守掩码剔除;攻击者掩码不变(保留起身)。
+    # V2.2.2:C1 攻击者也剔 getup(倒地原地重置,起身永远用不到);
+    # C6 防守者 retreat 回归(r2 塑形已封死风筝经济账,后退是合法防御工具);
+    # getup 对双方全部剔除。
     getup_idx = {i for i, x in enumerate(anchors) if x['cat'] == 'getup'}
-    masks[len(clips)] = sorted((set(move_idx) | set(def_idx)) - retreat_idx - getup_idx)  # 防守专员: 无 quick_retreat/getup
+    for seat in masks:
+        masks[seat] = sorted(set(masks[seat]) - getup_idx)
+    masks[len(clips)] = sorted((set(move_idx) | set(def_idx)) - getup_idx)  # 防守专员: retreat 保留,getup 剔除
     return masks, len(clips)
 
 

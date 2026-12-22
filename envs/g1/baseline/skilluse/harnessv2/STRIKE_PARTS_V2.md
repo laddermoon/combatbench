@@ -21,13 +21,13 @@
 
 | seat | clip_id | clip_name | cat | 原子段 [s,e] | 时长 | strike_parts |
 |---|---|---|---|---|---|---|
-| 0 | 0 | accad_m2ma_kicks_g11_roundhouse_leading_right | roundhouse | [10,75] | 1.30s | R_FOOT |
-| 1 | 1 | accad_m2ma_kicks_g16_double_kick | double_kick | [10,105] | 1.90s | R_FOOT |
+| 0 | 0 | accad_m2ma_kicks_g11_roundhouse_leading_right | roundhouse | [10,75] | 1.30s | R_FOOT,R_SHIN |
+| 1 | 1 | accad_m2ma_kicks_g16_double_kick | double_kick | [10,105] | 1.90s | R_FOOT,R_SHIN |
 | 2 | 2 | accad_m2ma_kicks_g18_push_kick_right | push_kick | [0,65] | 1.30s | R_FOOT |
-| 3 | 3 | accad_m2ma_kicks_g3_front_kick | front_kick | [10,60] | 1.00s | R_FOOT |
-| 4 | 4 | accad_m2ma_kicks_g3_sidekick_leading_right | sidekick | [10,65] | 1.10s | R_FOOT |
+| 3 | 3 | accad_m2ma_kicks_g3_front_kick | front_kick | [10,60] | 1.00s | R_FOOT,R_SHIN |
+| 4 | 4 | accad_m2ma_kicks_g3_sidekick_leading_right | sidekick | [10,65] | 1.10s | R_FOOT,R_SHIN |
 | 5 | 5 | accad_m2ma_kicks_g5_back_kick | back_kick | [10,80] | 1.40s | R_FOOT |
-| 6 | 6 | accad_m2ma_kicks_g8_roundhouse_left | roundhouse | [0,85] | 1.70s | L_FOOT |
+| 6 | 6 | accad_m2ma_kicks_g8_roundhouse_left | roundhouse | [0,85] | 1.70s | L_FOOT,L_SHIN |
 | 7 | 7 | accad_m2ma_punches_e12_backfist_right | backfist | [5,55] | 1.00s | R_HAND |
 | 8 | 8 | accad_m2ma_punches_e15_body_jab_right | jab | [10,35] | 0.50s | R_HAND |
 | 9 | 9 | accad_m2ma_punches_e2_jab_right | jab | [15,30] | 0.30s | R_HAND |

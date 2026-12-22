@@ -4,7 +4,7 @@ V2.1(SPEC_V2_1 §5/§6):
   - 奖励在 league_envs._assemble_reward 装配:r = sign·K + shaping,
     K = 打击命中计分(命中 +1/+3、未命中 -1)+ R_down×防守者倒地;sign 按席位角色 ±1;
   - 防守者倒地 = 真终止(time_outs=0 不 bootstrap);攻击者倒地不终止,仅 w_fs 弱惩罚;
-  - 环境固定超时与训练用随机截断都是 truncation(time_outs=1),由 rsl-rl 做 bootstrap;
+  - V2.2.2 连续回合:倒地不终止,原地站立重置;唯一终止 = 随机截断/timeout,bootstrap 处处一致;
   - KO/HP 制已删除(combat_damage sensor 仍在,仅作物理观察量,不进奖励)。
 
 对手:league 版本池掩码 actor,经 version_pool.infer(mask_bias=...) 推理(三处掩码一致)。
@@ -260,21 +260,21 @@ class MacroCombatVecEnv:
         p_dist = self.w_dist * (d - self.d_free).clamp(min=0)
         rew, k_att, rew_info = self._assemble_reward(extras, theta, d)
 
-        # ---- terminal/truncation 分解 + 随机截断(V2.1 SPEC §5) ----
-        # mjlab 层终止只剩 round_timeout(ko 已删);防守者倒地 = 真终止,
-        # 在 vecenv 层裁决并按随机截断同一路径显式复位。
+        # ---- terminal/truncation 分解 + 随机截断(V2.2.2 C2 连续回合) ----
+        # 倒地不再终止回合——定价后原地站立重置(下方 reset_fallen_in_place);
+        # 唯一终止机制 = 随机截断(+mjlab round_timeout)。bootstrap 处处一致,
+        # 激励全部来自显式赏罚:C4 防守者倒地 ±20 零和、攻击者自摔 -0.5 只罚不赏。
         env_terminated = extras['terminated_any'].bool()   # mjlab 层真终止(V2.1 应为全 False)
         timeout_any = extras['timeout_any'].bool()
         fell_def = extras['fell_a'].bool() if self._defender_rb() == 0 else extras['fell_b'].bool()
         env_done = env_terminated | timeout_any            # mjlab auto-reset 覆盖的行
         if not torch.equal(done.bool(), env_done):
             raise RuntimeError('macro_step done 与 mjlab 层 terminated/timeout 分解不一致')
-        terminated_all = env_terminated | fell_def         # 真终止(不 bootstrap)
+        terminated_all = env_terminated                    # 真终止(不 bootstrap;实际全 False)
         random_trunc = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         if self.trunc_enabled:
-            random_trunc = (self.episode_length_buf >= self.trunc_T) & ~env_done & ~fell_def
-        final_done = env_done | fell_def | random_trunc
-        # 倒地终止优先:同一 macro 同时 terminal 与 timeout 时按 terminal,不做 bootstrap。
+            random_trunc = (self.episode_length_buf >= self.trunc_T) & ~env_done
+        final_done = env_done | random_trunc
         time_outs = (timeout_any | random_trunc) & ~terminated_all
 
         # League 段记账:本 macro 计分先计入旧段,然后才因回合结束关段。
@@ -294,6 +294,15 @@ class MacroCombatVecEnv:
             self._draw_trunc(did)
             self._reassign_opponents(did)
             self._start_episode_segments(did)
+
+        # V2.2.2 C3:倒地原地站立重置(连续回合的核心机制)。
+        # 与本步全量 reset 的行互斥——那些行已被 reset_envs_macro 全新开局。
+        fell_a_rows = extras['fell_a'].bool() & ~final_done
+        fell_b_rows = extras['fell_b'].bool() & ~final_done
+        if bool(fell_a_rows.any()) or bool(fell_b_rows.any()):
+            self.h.reset_fallen_in_place(
+                fell_a_rows.nonzero(as_tuple=False).squeeze(-1),
+                fell_b_rows.nonzero(as_tuple=False).squeeze(-1))
 
         self._obs_cache = self._obs_all()
         dones = final_done.clone().float()

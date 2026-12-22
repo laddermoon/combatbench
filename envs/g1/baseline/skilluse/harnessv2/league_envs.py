@@ -78,19 +78,19 @@ def load_version_actor(path: str | Path, num_obs: int, n_choices: int, device):
 
 
 def miss_penalty_for_gen(gen: int) -> float:
-    """V2.2 挥空罚课表(ramp-in):冷启动期放手试错,后期逐步加压。
+    """V2.2.1 挥空罚课表(ramp-in):冷启动期放手试错,后期逐步加压(V2.2 为 0/0.2/0.5)。
 
     gen 1-4   免罚 0.0  ——探索期不掐死出手意愿(V2.1 的 4 席位灭绝根因);
-    gen 5-8   -0.2      ——breakeven 命中率 ~12%,滥打仍为负期望;
-    gen 9+    -0.5      ——终态压力(V2.1 为恒定 -1.0,已证过早)。
+    gen 5-8   -0.05     ——中间档;
+    gen 9+    -0.1      ——终值(挥空罚只罚攻击者,不进零和)。
     """
     if gen < 1:
         raise ValueError(f'训练代从 1 开始: {gen}')
     if gen <= 4:
         return 0.0
     if gen <= 8:
-        return 0.2
-    return 0.5
+        return 0.05
+    return 0.1
 
 
 class LeagueCombatVecEnv(MacroCombatVecEnv):
@@ -104,8 +104,9 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
                  ledger_n0=4.0, attack_defender_prob=1.0,
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
                  meta_uniform_weight=0.1, seed_offset=0,
-                 r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
-                 w_face_def=0.5, w_dist_def=0.2, **kwargs):
+                 r_down=20.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
+                 w_face_def=0.5, w_dist_def=0.2, d_free_def=0.85,
+                 active_attack_seats=None, **kwargs):
         if masks is None:
             raise ValueError('LeagueCombatVecEnv 需要 masks')
         if league_mode not in ('specialist', 'meta'):
@@ -122,6 +123,9 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.c_idle = float(c_idle)
         self.d_atk = float(d_atk)
         self.w_fs = float(w_fs)
+        self._w_face_def = float(w_face_def)
+        self._w_dist_def = float(w_dist_def)
+        self._d_free_def = float(d_free_def)
         # V2.1 防守者 robot 索引:攻击席位训练时防守者是对手(robot_b=1);
         # 防守席位训练时防守者是学习者自己(robot_a=0)。harness 初始姿态池按角色过滤。
         learner_role_pre = role_of(self.agent_id, self.n_attack)
@@ -130,8 +134,19 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
 
         learner_role = role_of(self.agent_id, self.n_attack)
         self.my_role = 'meta' if league_mode == 'meta' else learner_role
+        if self.my_role == 'defender':   # V2.2.1:塑形/约束不对称——防守者约束加重,攻击者不变
+            self.w_face, self.w_dist = self._w_face_def, self._w_dist_def
+            # V2.2.1r2:豁免带改为前方 ±90°(不再要求右侧朝前),免罚距离 0.85m——
+            # r1 的 [30°,90°] 右前扇区 + 0.7m 对防守者过苛(只能站桩挨打)
+            self.theta_lo, self.theta_hi = -torch.pi / 2, torch.pi / 2
+            self.d_free = self._d_free_def
         self.ledger = Ledger(self.my_role, theta=theta, n0=ledger_n0,
                              t_max=self.max_episode_length)
+        # C8:参与训练的攻击席位(全局 id);None = 全部。版本装载与对手采样都按此过滤。
+        if active_attack_seats is None:
+            self.active_attack_seats = list(range(self.n_attack))
+        else:
+            self.active_attack_seats = sorted({int(s) for s in active_attack_seats})
         rng = np.random.default_rng(int(kwargs.get('seed', 0)) + seed_offset)
         self.sampler = PFSPSampler(
             self.ledger, self.n_attack, p=pfsp_p, eta=pfsp_eta,
@@ -139,7 +154,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             meta_latest_weight=meta_latest_weight,
             meta_pfsp_weight=meta_pfsp_weight,
             meta_uniform_weight=meta_uniform_weight,
-            rng=rng)
+            rng=rng, active_attack_seats=self.active_attack_seats)
         self.segments = SegmentTracker(self.num_envs, device=self.device)
         self.version_pool = VersionPool(device=self.device)
         # 兼容 MacroCombatVecEnv 的字段语义:opp_pool 就是版本池 actors 列表(同一 list 对象)。
@@ -181,10 +196,6 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             allids = torch.arange(self.num_envs, device=self.device)
             self.scorer.set_attacker(allids, 0, [self.agent_id] * self.num_envs)
         self.scorer.miss_pen_mag = miss_penalty_for_gen(1)
-        # V2.3 §6.2:防守者 shaping 是约束,系数 10x(攻击者引导项系数不变);
-        # 防守者逃跑预案(w_dist→0.2)与此基线重合,自然退化为空操作。
-        if self.my_role == 'defender':
-            self.w_face, self.w_dist = float(w_face_def), float(w_dist_def)
         self._reset_stats()
 
     # ---------- actor/版本装载 ----------
@@ -202,10 +213,11 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         return self.version_pool.add_actor(key, actor)
 
     def load_gen_from_sync(self, sync_dir: str | Path, gen: int) -> list[tuple[int, int]]:
-        """装载 sync/gen{gen:02d}/seatXX.pt 的全部席位。缺文件直接 fail loud。"""
+        """装载 sync/gen{gen:02d}/seatXX.pt 的参与席位(C8:active_attack_seats + 防守席)。缺文件直接 fail loud。"""
         sync_dir = Path(sync_dir)
         loaded = []
-        for seat in range(self.n_seats):
+        seats = sorted(set(self.active_attack_seats) | {self.n_attack})
+        for seat in seats:
             path = sync_dir / f'gen{gen:02d}' / f'seat{seat:02d}.pt'
             if not path.exists():
                 raise FileNotFoundError(f'缺少版本文件: {path}')
@@ -290,28 +302,28 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.scorer.set_attacker(env_ids, 1, seats)
 
     def _assemble_reward(self, extras, theta, d):
-        """SPEC_V2_3 §5/§6:攻击者 r = K + miss_pen + S^A;防守者 r = −K + S^D。
+        """SPEC_V2_2_1 §3:攻击者 r = K_core + miss_pen + S^A;防守者 r = −K_core + S^D。
 
-        K(零和核心)= 冲量质量得分 + R_down×防守者倒地;挥空罚 miss_pen 是攻击者单方约束,
-        不入零和(攻击者挥空防守者不得分,SPEC_V2_3 §5)。
-        S^A 含 idle 罚(距离门控)与倒地弱惩罚;S^D 仅 face/dist(系数见构造参数 w_face_def/w_dist_def)。
+        K_core(零和核心)= 命中计分 + R_down×防守者倒地(V2.2.2 C4: R_down=20 零和,按 victim 身份定价不做接触归因;挥空罚不在其内,只罚攻击者);
+        S^A 含 idle 罚(距离门控)与攻击者倒地惩罚 w_fs;
+        S^D 仅 face/dist(系数在构造时按角色分叉:防守者 0.5/0.2,攻击者 0.05/0.02;
+        倒地惩罚即 −R_down 本身)。
         """
         if self.my_role == 'meta':
             raise RuntimeError('V2.1 已移除 meta 阶段(SPEC_V2_1 §1),meta 奖励无定义')
         sc = self.scorer.process_macro(extras)
         fell_def = extras['fell_a'].float() if self._defender_rb() == 0 else extras['fell_b'].float()
-        k_att = sc['hit_points'] + self.r_down * fell_def
+        k_core = sc['hit_points'] + self.r_down * fell_def   # 零和核心(V2.2.1:挥空罚移出)
         shaping = -self.w_face * theta - self.w_dist * (d - self.d_free).clamp(min=0)
         if self.my_role == 'attacker':
             free = (~extras['locked_bnd_a']).float()
             idle = self.c_idle * free * (d < self.d_atk).float()
             shaping = shaping - idle - self.w_fs * extras['fell_a'].float()
-            sign = 1.0
-            shaping = shaping + sc['miss_pen']
+            rew = k_core + sc['miss_pen'] + shaping   # 挥空罚只罚攻击者
         else:
             idle = torch.zeros_like(d)
-            sign = -1.0
-        rew = sign * k_att + shaping
+            rew = -k_core + shaping                    # 防守者不因对方挥空得分
+        k_att = k_core
         info = {'hit_points': sc['hit_points'], 'miss_pen': sc['miss_pen'],
                 'exec_starts': sc['exec_starts'], 'exec_ends': sc['exec_ends'],
                 'core_hits': sc['core_hits'], 'limb_hits': sc['limb_hits'], 'misses': sc['misses'],
@@ -375,8 +387,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             for sk, tk in (('exec_starts', 'v21_exec_starts'), ('exec_ends', 'v21_exec_ends'),
                            ('core_hits', 'v21_core_hits'), ('limb_hits', 'v21_limb_hits'),
                            ('misses', 'v21_misses'), ('hit_points', 'v21_hit_points'),
-                           ('miss_pen', 'v21_miss_pen'), ('j_core', 'v23_j_core'),
-                           ('j_limb', 'v23_j_limb'), ('blocked', 'v23_blocked')):
+                           ('miss_pen', 'v21_miss_pen')):
                 st[tk] += float(sc[sk].sum().item())
         st['dealt_sum'] += float(dmg_taken.sum().item()) * 0.0  # 口径退役,保持键存在
         st['taken_sum'] += float(dmg_taken.sum().item())
@@ -462,9 +473,6 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             'v21_misses': 0.0,
             'v21_hit_points': 0.0,
             'v21_miss_pen': 0.0,
-            'v23_j_core': 0.0,
-            'v23_j_limb': 0.0,
-            'v23_blocked': 0.0,
             'dist_sum': 0.0,
             'dist_gt_1p5_count': 0.0,
             'fall_self_count': 0.0,
@@ -543,12 +551,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             'miss_penalty': float(self.scorer.miss_pen_mag),
             'mean_k_per_macro': st['k_sum'] / mcnt,
             'exec_per_macro': st['v21_exec_starts'] / mcnt,
-            'hit_rate': 1.0 - st['v21_misses'] / execs,     # 有效接触执行/完结执行(V2.3:J≥J_FLOOR)
+            'hit_rate': hits / execs,                       # 命中执行/完结执行
             'core_share': st['v21_core_hits'] / max(hits, 1e-9),
-            'mean_quality_per_exec': st['v21_hit_points'] / execs,   # V2.3 平均执行质量分 Q
-            'mean_j_core_per_exec': st['v23_j_core'] / execs,        # 平均核心冲量 N·s
-            'mean_j_limb_per_exec': st['v23_j_limb'] / execs,
-            'blocked_rate': st['v23_blocked'] / execs,               # 被格挡率(肢体过线、核心未过线)
             'miss_rate': st['v21_misses'] / execs,
             'mean_dealt_per_macro': st['dealt_sum'] / mcnt,
             'mean_taken_per_macro': st['taken_sum'] / mcnt,

@@ -531,6 +531,19 @@ static_data = sim.accessor.get_static_data()
 
 ## Code Principles
 
+### 进程杀死禁令(血泪教训,必须遵守)
+
+**禁止在 shell 命令里直接使用 `pkill -f`/`pgrep -f` 加模式串杀进程**——只要模式串出现在
+你自己这条命令的文本里(包括 heredoc 内容!),`pkill -f` 就会匹配到执行命令的 shell 自身,
+把整条命令链杀死(exit -1),后续步骤全部丢失。已因此反复翻车 3 次。
+
+正确做法,按优先级:
+1. **按 PID 杀**:训练 run 目录里有 `pids.txt`,`kill $(cat pids.txt | awk '{print $1}')`。
+   模式匹配一概不需要。
+2. 实在需要模式匹配时:**脚本写入与脚本执行必须分两次 exec 调用**
+   (写入命令的 cmdline 含模式串,执行时该进程已退出才安全)。
+3. 杀完必须验证 `ps aux | grep -c` 归零,没归零用 `kill -9` 按 PID 补刀。
+
 ### Fail Loud, Never Hide Problems
 
 **不要静默失败，不要隐藏问题。** 这是本项目的核心代码守则。
