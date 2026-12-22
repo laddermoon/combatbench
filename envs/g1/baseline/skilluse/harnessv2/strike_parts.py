@@ -9,12 +9,13 @@
   L_FOOT/R_FOOT = 单侧 foot1..7_collision(仅脚)
   L_SHIN/R_SHIN = 单侧 shin_collision(小腿)
 
-目标分类(防守方 geom):
-  核心 = head/torso/pelvis_collision;
-  忽略 = 小腿 shin_collision + foot1..7_collision(踢击都是高位,打到不计命中);
-  其余 *_collision geom = 四肢。
+目标分类(防守方 geom,V2.2.2 C7 五层):
+  忽略 = foot1..7_collision(唯一全忽略层,打到不产生任何记录);
+  小腿 = shin_collision + linkage_brace_collision(连杆物理上就是小腿下段);
+  中段 = pelvis/thigh/hip/手臂等其余 *_collision;躯干 = torso;头 = head。
 
-单次命中分值 = 目标 tier(核心 3 / 四肢 1)× 攻击部位权重(手/脚 1.0,小腿 0.5);拳打四肢 = 0。
+单次命中分值 = 目标层分(踢表: 小腿0.5/中段1/躯干3/头5;拳表: 0/0/3/5)× 攻击部位权重(手/脚 1.0,小腿 0.5);
+拳打小腿/中段 = 0 分但算碰到(免挥空)。一次执行所有接触独立计分取最大。
 """
 from __future__ import annotations
 
@@ -35,20 +36,33 @@ GROUP_GEOMS = {
     'R_SHIN': {'right_shin_collision'},
 }
 
-CORE_TARGET_GEOMS = {'head_collision', 'torso_collision', 'pelvis_collision'}
-IGNORED_TARGET_GEOMS = (
-    {f'{s}_foot{i}_collision' for s in ('left', 'right') for i in range(1, 8)}
-    | {'left_shin_collision', 'right_shin_collision'})
+# ---- V2.2.2 C7:被打目标五层(sensor dim3 顺序 = TIER_NAMES) ----
+# 脚=忽略层(不计入五层,不产生任何记录);小腿含 linkage_brace(物理上就是小腿下段);
+# 中段=pelvis+大腿+hip+手臂等其余 *_collision;躯干/头独立定价。
+TIER_NAMES = ('shin', 'mid', 'torso', 'head')   # sensor dim3 索引 0..3
+SHIN_TARGET_GEOMS = {'left_shin_collision', 'right_shin_collision',
+                     'left_linkage_brace_collision', 'right_linkage_brace_collision'}
+TORSO_TARGET_GEOMS = {'torso_collision'}
+HEAD_TARGET_GEOMS = {'head_collision'}
+IGNORED_TARGET_GEOMS = {f'{s}_foot{i}_collision' for s in ('left', 'right') for i in range(1, 8)}
+# 向后兼容:旧代码引用 CORE_TARGET_GEOMS 的地方(若有)按 躯干+头 理解。
+CORE_TARGET_GEOMS = TORSO_TARGET_GEOMS | HEAD_TARGET_GEOMS
 
-# 攻击部位权重 × 目标 tier ⇒ GROUP_VALUES[group] = (四肢分, 核心分);顺序 = GROUP_NAMES
-# 命中力阈值(N):对方核心/四肢接触力(接触坐标系 3 分量模长)超过才算命中得分;
-# 没到阈值只算「碰到」——既不得分也不算挥空。
-HIT_FORCE_N = 20.0
-TIER_CORE, TIER_LIMB = 3.0, 1.0
+# 踢/拳分表:值 = 目标层分;攻击部位权重另乘。拳打小腿/中段 = 0 分但算碰到(免挥空)。
+KICK_TIER_VALUES = {'shin': 0.5, 'mid': 1.0, 'torso': 3.0, 'head': 5.0}
+PUNCH_TIER_VALUES = {'shin': 0.0, 'mid': 0.0, 'torso': 3.0, 'head': 5.0}
 PART_WEIGHT = {'L_HAND': 1.0, 'R_HAND': 1.0, 'L_FOOT': 1.0, 'R_FOOT': 1.0, 'L_SHIN': 0.5, 'R_SHIN': 0.5}
-GROUP_VALUES = tuple(
-    (0.0 if g.endswith('HAND') else TIER_LIMB * PART_WEIGHT[g], TIER_CORE * PART_WEIGHT[g])
-    for g in GROUP_NAMES)
+
+# GROUP_VALUES[g] = [shin, mid, torso, head] 该组命中各目标层的分值(已乘部位权重);顺序 = GROUP_NAMES。
+# 手→拳表;脚/小腿→踢表。
+HIT_FORCE_N = 10.0
+def _group_values():
+    out = []
+    for g in GROUP_NAMES:
+        table = PUNCH_TIER_VALUES if g.endswith('HAND') else KICK_TIER_VALUES
+        out.append(tuple(table[t] * PART_WEIGHT[g] for t in TIER_NAMES))
+    return tuple(out)
+GROUP_VALUES = _group_values()
 
 TABLE_PATH = Path(__file__).resolve().parent / 'STRIKE_PARTS_V2.md'
 

@@ -8,12 +8,13 @@
   锁定释放 ⇒ 必达 e ⇒ 执行必然完整 ⇒ 未命中罚(−miss_pen_mag)在释放当控制步结算;
   回合终止/截断造成的未完结执行不罚 −1(由 active_steps 掩码 + end_episode 清理保证)。
 
-得分(V2.2.1):p_j 从 0 开始,单调取大;每次命中分值 = 目标 tier(核心 3/四肢 1)× 攻击部位权重
-(手/脚 1.0、小腿 0.5;拳打四肢 0),见 strike_parts.GROUP_VALUES。窗口内取最大分值,
-按增量发放(新分值 − p_j)。
+得分(V2.2.2 C7):p_j 从 0 开始,单调取大;每次命中分值 = 目标层分 × 攻击部位权重,
+见 strike_parts.GROUP_VALUES([6,4]:踢表 小腿0.5/中段1/躯干3/头5,拳表 0/0/3/5;部位权重 手脚1.0 小腿0.5)。
+窗口内所有接触独立计分取最大,按增量发放(新分值 − p_j)。
 命中力阈值:只有接触力 > HIT_FORCE_N 才计分(strike_force_steps);没到阈值只算「碰到」(strike_steps),
-既不得分也不算挥空。挥空 = 窗口释放时 p_j==0 且整次执行没碰到任何有效目标(核心/四肢)。
-对方小腿/脚(忽略目标)被打到不产生任何记录(既不碰到也不命中)。拳以力>阈值打四肢:算碰到,0 分,不算挥空。
+既不得分也不算挥空。挥空 = 窗口释放时 p_j==0 且整次执行没碰到任何有效目标(任何非忽略层)。
+对方的脚(唯一忽略层)被打到不产生任何记录;拳打小腿/中段:算碰到,0 分,不算挥空。
+统计口径:core_hits 按 躯干+头 计,limb_hits 按 小腿+中段 计。
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ class StrikeScorer:
         self.att_rb = torch.zeros(self.n, dtype=torch.long, device=device)   # 0=robot_a 1=robot_b
         self.att_clip = torch.full((self.n,), -1, dtype=torch.long, device=device)
         self.att_gmask = torch.zeros(self.n, len(GROUP_VALUES), dtype=torch.bool, device=device)
-        self.group_val = torch.as_tensor(GROUP_VALUES, dtype=torch.float32, device=device)  # [6,2] (四肢分,核心分)
+        self.group_val = torch.as_tensor(GROUP_VALUES, dtype=torch.float32, device=device)  # [6,4] (小腿/中段/躯干/头)
         # ---- 执行状态机 ----
         self.exec_active = torch.zeros(self.n, dtype=torch.bool, device=device)
         self.p_j = torch.zeros(self.n, dtype=torch.float32, device=device)
@@ -113,8 +114,8 @@ class StrikeScorer:
         mo_b = extras['motion_b_steps']
         fr_a = extras['frame_a_steps']
         fr_b = extras['frame_b_steps']
-        strike = extras['strike_steps']      # [L,n,2,6,2] 碰到(不滤力)
-        strike_f = extras['strike_force_steps']  # [L,n,2,6,2] 力>阈值
+        strike = extras['strike_steps']      # [L,n,2,6,4] 碰到(不滤力)
+        strike_f = extras['strike_force_steps']  # [L,n,2,6,4] 力>阈值
         active = extras['active_steps']      # [L,n]
         L = strike.shape[0]
         clip_safe = self.att_clip.clamp(min=0)
@@ -146,11 +147,11 @@ class StrikeScorer:
             h_grp0 = (strike_f[l][arange, rb] & self.att_gmask[:, :, None]).any(dim=2)
             c_gtch += (t_grp & live0[:, None]).float()
             c_ghit += (h_grp0 & live0[:, None]).float()
-            hits = strike_f[l][arange, rb]                   # [n,6,2]
+            hits = strike_f[l][arange, rb]                   # [n,6,4] (层序: 小腿/中段/躯干/头)
             grp = hits & self.att_gmask[:, :, None]
-            val = grp.float() * self.group_val[None]         # [n,6,2] 命中分值
-            limb_val = val[:, :, 0].max(dim=1).values
-            core_val = val[:, :, 1].max(dim=1).values
+            val = grp.float() * self.group_val[None]         # [n,6,4] 命中分值
+            limb_val = val[:, :, 0:2].flatten(1).max(dim=1).values   # 小腿+中段 → 统计口径 limb
+            core_val = val[:, :, 2:4].flatten(1).max(dim=1).values   # 躯干+头 → 统计口径 core
             live = in_win & self.exec_active
             cand = torch.where(live, torch.maximum(limb_val, core_val), torch.zeros_like(self.p_j))
             up = cand > self.p_j

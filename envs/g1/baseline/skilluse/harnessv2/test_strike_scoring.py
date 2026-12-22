@@ -27,7 +27,7 @@ class FakeAtomTab:
 
 
 def make_extras(L, n, dev):
-    _st = torch.zeros(L, n, 2, 6, 2, dtype=torch.bool, device=dev)
+    _st = torch.zeros(L, n, 2, 6, 4, dtype=torch.bool, device=dev)
     return {
         'strike_force_steps': _st,   # 与 strike_steps 同一张量:旧用例碰到==力过阈值命中
         'motion_a_steps': torch.zeros(L, n, dtype=torch.long, device=dev),
@@ -62,8 +62,8 @@ def run():
     ex2 = make_extras(5, 1, dev)
     ex2['motion_a_steps'][:] = 5
     ex2['frame_a_steps'][:] = torch.arange(10, 15)[..., None]
-    ex2['strike_steps'][2, 0, 0, 3, 0] = True   # 四肢
-    ex2['strike_steps'][2, 0, 0, 0, 1] = True   # 非本席组(L_HAND)核心——不应计
+    ex2['strike_steps'][2, 0, 0, 3, 1] = True   # 四肢
+    ex2['strike_steps'][2, 0, 0, 0, 2] = True   # 非本席组(L_HAND)核心——不应计
     out = sc.process_macro(ex2)
     assert out['hit_points'].item() == 1.0, f'四肢命中应 +1, got {out["hit_points"].item()}'
     assert out['limb_hits'].item() == 1.0 and out['core_hits'].item() == 0.0
@@ -96,7 +96,7 @@ def run():
     exx = make_extras(5, 1, dev)
     exx['motion_a_steps'][:] = 5
     exx['frame_a_steps'][:] = torch.arange(20, 25)[..., None]
-    exx['strike_steps'][0, 0, 0, 3, 1] = True   # frame20==e 的核心接触——窗口外,不应计
+    exx['strike_steps'][0, 0, 0, 3, 2] = True   # frame20==e 的核心接触——窗口外,不应计
     out = sc.process_macro(exx)
     assert out['hit_points'].item() == 0.0, 'frame==e 半开窗口外命中不应计分'
     assert out['miss_pen'].item() == -1.0, f'全程无接触应罚 −1, got {out["miss_pen"].item()}'
@@ -109,8 +109,8 @@ def run():
     ex = make_extras(5, 1, dev)
     ex['motion_a_steps'][:] = 5
     ex['frame_a_steps'][:] = torch.arange(10, 15)[..., None]
-    ex['strike_steps'][0, 0, 0, 3, 0] = True   # 四肢先
-    ex['strike_steps'][2, 0, 0, 3, 1] = True   # 核心后
+    ex['strike_steps'][0, 0, 0, 3, 1] = True   # 四肢先
+    ex['strike_steps'][2, 0, 0, 3, 2] = True   # 核心后
     out = sc.process_macro(ex)
     assert out['hit_points'].item() == 3.0, f'四肢+核心应合计 3, got {out["hit_points"].item()}'
     passed.append('case3 upgrade limb->core total 3')
@@ -138,14 +138,14 @@ def run():
     ex = make_extras(5, 1, dev)
     ex['motion_b_steps'][:] = 7
     ex['frame_b_steps'][:] = torch.arange(0, 5)[..., None]   # clip7 窗口 [0,10)
-    ex['strike_steps'][1, 0, 1, 0, 1] = True   # 方向1(b 打 a),L_HAND,核心
+    ex['strike_steps'][1, 0, 1, 0, 2] = True   # 方向1(b 打 a),L_HAND,核心
     out = sc.process_macro(ex)
     assert out['hit_points'].item() == 3.0, f'robot_b L_HAND 核心命中应 +3, got {out["hit_points"].item()}'
     # 方向0(a 打 b)的同类接触不应计
     sc2 = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
     sc2.set_attacker(torch.arange(1), 1, [1])
     ex['strike_steps'][:] = False
-    ex['strike_steps'][1, 0, 0, 0, 1] = True   # 方向0——攻击者是 b,不计
+    ex['strike_steps'][1, 0, 0, 0, 2] = True   # 方向0——攻击者是 b,不计
     out = sc2.process_macro(ex)
     assert out['hit_points'].item() == 0.0, '反方向接触不应计分'
     passed.append('case5 robot_b direction + seat group selectivity')
@@ -160,7 +160,7 @@ def run():
     ex['frame_b_steps'][0] = 2
     ex['frame_b_steps'][1] = 3
     ex['frame_b_steps'][2] = 12
-    ex['strike_steps'][1, :, 1, 0, 1] = True
+    ex['strike_steps'][1, :, 1, 0, 2] = True
     with torch.inference_mode():
         out = sc.process_macro(ex)     # rebind 在 inference_mode 内 → 状态成 inference tensor
     assert out['hit_points'][0].item() == 3.0
@@ -186,19 +186,19 @@ def run():
             e['strike_steps'][2, 0, 0, grp_idx, cls] = True
         return sc7.process_macro(e)
     FOOT, SHIN = 3, 5
-    o = one_exec(FOOT, 1, [FOOT, SHIN]); assert o['hit_points'].item() == 3.0, o
-    o = one_exec(SHIN, 1, [FOOT, SHIN]); assert o['hit_points'].item() == 1.5, o
-    o = one_exec(FOOT, 0, [FOOT, SHIN]); assert o['hit_points'].item() == 1.0, o
-    o = one_exec(SHIN, 0, [FOOT, SHIN]); assert o['hit_points'].item() == 0.5, o
-    o = one_exec(SHIN, 1, [FOOT]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 1.0, '未标注小腿不计分且记挥空'
-    o = one_exec(0, 0, [0]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0, '拳打四肢=0分,但碰到了不算挥空'
-    o = one_exec(0, 1, [0]); assert o['hit_points'].item() == 3.0, o
+    o = one_exec(FOOT, 2, [FOOT, SHIN]); assert o['hit_points'].item() == 3.0, o
+    o = one_exec(SHIN, 2, [FOOT, SHIN]); assert o['hit_points'].item() == 1.5, o
+    o = one_exec(FOOT, 1, [FOOT, SHIN]); assert o['hit_points'].item() == 1.0, o
+    o = one_exec(SHIN, 1, [FOOT, SHIN]); assert o['hit_points'].item() == 0.5, o
+    o = one_exec(SHIN, 2, [FOOT]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 1.0, '未标注小腿不计分且记挥空'
+    o = one_exec(0, 1, [0]); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0, '拳打四肢=0分,但碰到了不算挥空'
+    o = one_exec(0, 2, [0]); assert o['hit_points'].item() == 3.0, o
     # 先小腿核心(1.5)后脚核心:增量补到 3.0
     g = torch.zeros(2, 6, dtype=torch.bool); g[0, FOOT] = True; g[0, SHIN] = True
     sc7 = StrikeScorer(1, FakeAtomTab(dev), clips, g, dev); sc7.set_attacker(torch.arange(1), 0, [0])
     e = make_extras(11, 1, dev); e['motion_a_steps'][:] = 5
     e['frame_a_steps'][:] = torch.arange(10, 21).view(11, 1)
-    e['strike_steps'][1, 0, 0, SHIN, 1] = True; e['strike_steps'][4, 0, 0, FOOT, 1] = True
+    e['strike_steps'][1, 0, 0, SHIN, 2] = True; e['strike_steps'][4, 0, 0, FOOT, 2] = True
     o = sc7.process_macro(e); assert abs(o['hit_points'].item() - 3.0) < 1e-6 and o['misses'].item() == 0.0, o
     passed.append('case7 foot/shin weights, punch-on-limb=0, unlisted part ignored')
 
@@ -219,11 +219,11 @@ def run():
             e['strike_force_steps'][2, 0, 0, force[0], force[1]] = True
             e['strike_steps'][2, 0, 0, force[0], force[1]] = True   # 力过阈值必然也是碰到
         return sc8.process_macro(e)
-    o = run8(touch=(3, 1)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0 and o['miss_pen'].item() == 0.0, '碰到没到阈值:不得分不算挥空'
+    o = run8(touch=(3, 2)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0 and o['miss_pen'].item() == 0.0, '碰到没到阈值:不得分不算挥空'
     o = run8(); assert o['misses'].item() == 1.0, '完全没碰到:挥空'
-    o = run8(force=(3, 1)); assert o['hit_points'].item() == 3.0 and o['misses'].item() == 0.0
-    o = run8(force=(0, 0), seat_groups=(0,)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0, '拳力过阈值打四肢:碰到,0 分,不算挥空'
-    o = run8(touch=(0, 0), seat_groups=(0,)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0
+    o = run8(force=(3, 2)); assert o['hit_points'].item() == 3.0 and o['misses'].item() == 0.0
+    o = run8(force=(0, 1), seat_groups=(0,)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0, '拳力过阈值打四肢:碰到,0 分,不算挥空'
+    o = run8(touch=(0, 1), seat_groups=(0,)); assert o['hit_points'].item() == 0.0 and o['misses'].item() == 0.0
     passed.append('case8 force threshold: sub-threshold touch is neither hit nor miss')
 
     print(f'T-scoring PASS {len(passed)}/8:')
