@@ -105,7 +105,8 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
                  meta_final_gen=16, meta_latest_weight=0.2, meta_pfsp_weight=0.7,
                  meta_uniform_weight=0.1, seed_offset=0,
                  r_down=100.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
-                 w_face_def=0.5, w_dist_def=0.2, d_free_def=0.85, **kwargs):
+                 w_face_def=0.5, w_dist_def=0.2, d_free_def=0.85,
+                 active_attack_seats=None, **kwargs):
         if masks is None:
             raise ValueError('LeagueCombatVecEnv 需要 masks')
         if league_mode not in ('specialist', 'meta'):
@@ -141,6 +142,11 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             self.d_free = self._d_free_def
         self.ledger = Ledger(self.my_role, theta=theta, n0=ledger_n0,
                              t_max=self.max_episode_length)
+        # C8:参与训练的攻击席位(全局 id);None = 全部。版本装载与对手采样都按此过滤。
+        if active_attack_seats is None:
+            self.active_attack_seats = list(range(self.n_attack))
+        else:
+            self.active_attack_seats = sorted({int(s) for s in active_attack_seats})
         rng = np.random.default_rng(int(kwargs.get('seed', 0)) + seed_offset)
         self.sampler = PFSPSampler(
             self.ledger, self.n_attack, p=pfsp_p, eta=pfsp_eta,
@@ -148,7 +154,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             meta_latest_weight=meta_latest_weight,
             meta_pfsp_weight=meta_pfsp_weight,
             meta_uniform_weight=meta_uniform_weight,
-            rng=rng)
+            rng=rng, active_attack_seats=self.active_attack_seats)
         self.segments = SegmentTracker(self.num_envs, device=self.device)
         self.version_pool = VersionPool(device=self.device)
         # 兼容 MacroCombatVecEnv 的字段语义:opp_pool 就是版本池 actors 列表(同一 list 对象)。
@@ -207,10 +213,11 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         return self.version_pool.add_actor(key, actor)
 
     def load_gen_from_sync(self, sync_dir: str | Path, gen: int) -> list[tuple[int, int]]:
-        """装载 sync/gen{gen:02d}/seatXX.pt 的全部席位。缺文件直接 fail loud。"""
+        """装载 sync/gen{gen:02d}/seatXX.pt 的参与席位(C8:active_attack_seats + 防守席)。缺文件直接 fail loud。"""
         sync_dir = Path(sync_dir)
         loaded = []
-        for seat in range(self.n_seats):
+        seats = sorted(set(self.active_attack_seats) | {self.n_attack})
+        for seat in seats:
             path = sync_dir / f'gen{gen:02d}' / f'seat{seat:02d}.pt'
             if not path.exists():
                 raise FileNotFoundError(f'缺少版本文件: {path}')

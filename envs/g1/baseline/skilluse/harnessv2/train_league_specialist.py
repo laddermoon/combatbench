@@ -80,6 +80,8 @@ def parse_args():
     p.add_argument('--num-envs', type=int, default=1024)
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--seat-list', type=str, default='',
+                   help='C8: 本 run 参与席位逗号表(含防守席,如 0,5,9,13);空 = 全部 14 席')
     # 奖励权重:V1 默认攻击 100/50 非对称;V1.1 ablation 用 --attack-w-taken 0 去掉攻击者被击惩罚。
     p.add_argument('--attack-w-dealt', type=float, default=100.0)
     p.add_argument('--attack-w-taken', type=float, default=50.0)
@@ -168,8 +170,14 @@ def main():
     args = parse_args()
     masks, n_attack = build_masks()
     n_seats = n_attack + 1
-    if not (0 <= args.agent_id < n_seats):
-        raise ValueError(f'agent-id ∈ [0,{n_seats - 1}], got {args.agent_id}')
+    # C8:本 run 的参与席位(含防守席);空 = 全部连续席位(向后兼容)。
+    seat_list = ([int(x) for x in args.seat_list.split(',') if x.strip() != '']
+                 if args.seat_list else list(range(n_seats)))
+    if n_attack not in seat_list:
+        raise ValueError(f'C8: 防守席 {n_attack} 必须在 seat-list 内: {seat_list}')
+    if args.agent_id not in seat_list:
+        raise ValueError(f'agent-id {args.agent_id} 不在本 run 席位列表 {seat_list}')
+    active_attack_seats = sorted(s for s in seat_list if s != n_attack)
     role = role_desc(args.agent_id, n_attack)
     legal = masks[args.agent_id]
     is_defender = args.agent_id == n_attack
@@ -197,6 +205,7 @@ def main():
     env = LeagueCombatVecEnv(
         num_envs=args.num_envs, device=args.device, seed=seed, lib=AMASS_RF,
         masks=masks, agent_id=args.agent_id, n_attack=n_attack, league_mode='specialist',
+        active_attack_seats=active_attack_seats,
         theta=args.theta, pfsp_p=args.pfsp_p, pfsp_eta=args.pfsp_eta,
         ledger_n0=args.ledger_n0, attack_defender_prob=args.attack_defender_prob,
         seed_offset=917,
@@ -238,7 +247,7 @@ def main():
         print(f'[league-spec{args.agent_id}|{role}] resumed gen{args.resume_gen}, '
               f'continue at gen{start_gen}', flush=True)
 
-    wait_barrier(sync_dir, 0, n_seats,
+    wait_barrier(sync_dir, 0, seat_list,
                  timeout_s=args.barrier_timeout, interval_s=args.barrier_interval)
 
     for gen in range(start_gen, gen_count + 1):
@@ -295,7 +304,7 @@ def main():
               f'{wall:.1f}s ({wall / max(updates_per_gen, 1):.2f}s/iter) '
               f'd_mean={stats["d_mean"]:.3f} Hq={stats["H_q_mean"]:.3f} '
               f'w_dist_next={env.w_dist:.3f}; waiting barrier', flush=True)
-        wait_barrier(sync_dir, gen, n_seats,
+        wait_barrier(sync_dir, gen, seat_list,
                      timeout_s=args.barrier_timeout, interval_s=args.barrier_interval)
 
     atomic_torch_save({'actor': runner.alg.actor.state_dict(),

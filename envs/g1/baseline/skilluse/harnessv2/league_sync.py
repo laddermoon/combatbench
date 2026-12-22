@@ -30,13 +30,16 @@ def write_version_snapshot(sync_dir: str | Path, seat: int, gen: int,
     return path
 
 
-def wait_barrier(sync_dir: str | Path, gen: int, n_seats: int,
+def wait_barrier(sync_dir: str | Path, gen: int, seats,
                  timeout_s: float = 1800.0, interval_s: float = 2.0) -> None:
-    """等待 sync/genXX 下 n_seats 个 seat 文件齐全;ABORT 或超时立即失败。"""
+    """等待 sync/genXX 下 seats(显式席位列表;int 则兼容为 range)的 seat 文件齐全;ABORT 或超时立即失败。"""
     sync_dir = Path(sync_dir)
     abort = sync_dir / 'ABORT'
     t0 = time.time()
-    expected = [version_path(sync_dir, seat, gen) for seat in range(int(n_seats))]
+    if isinstance(seats, int):
+        seats = range(seats)
+    seats = [int(s) for s in seats]
+    expected = [version_path(sync_dir, seat, gen) for seat in seats]
     while True:
         if abort.exists():
             raise RuntimeError(f'league sync ABORT 存在,Gen {gen} barrier 退出: {abort}')

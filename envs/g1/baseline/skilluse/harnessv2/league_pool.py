@@ -287,11 +287,20 @@ class PFSPSampler:
                  attack_defender_prob: float = 0.7,
                  meta_latest_weight: float = 0.2, meta_pfsp_weight: float = 0.7,
                  meta_uniform_weight: float = 0.1,
-                 rng: np.random.Generator | None = None):
+                 rng: np.random.Generator | None = None,
+                 active_attack_seats: list | tuple | None = None):
         if n_attack <= 0:
             raise ValueError('n_attack 必须为正')
         self.ledger = ledger
         self.n_attack = int(n_attack)
+        # C8:参与训练的攻击席位子集(全局 id,不重编号);None = 全部。
+        if active_attack_seats is None:
+            self.active_attack_seats = list(range(self.n_attack))
+        else:
+            seats = sorted({int(s) for s in active_attack_seats})
+            if not seats or any(s < 0 or s >= self.n_attack for s in seats):
+                raise ValueError(f'active_attack_seats 越界或为空: {seats}(n_attack={self.n_attack})')
+            self.active_attack_seats = seats
         self.defender_seat = int(n_attack)
         self.n_seats = int(n_attack) + 1
         self.p = float(p)
@@ -306,11 +315,14 @@ class PFSPSampler:
     # ---------- 专员 Level1: 席位 ----------
     def specialist_seat_probs(self, my_seat: int) -> np.ndarray:
         probs = np.zeros(self.n_seats, dtype=np.float64)
+        n_act = len(self.active_attack_seats)
         if int(my_seat) == self.defender_seat:
-            probs[:self.n_attack] = 1.0 / self.n_attack
+            for s in self.active_attack_seats:
+                probs[s] = 1.0 / n_act   # C8:只在参与训练的攻击席位上均匀
         else:
             probs[self.defender_seat] = self.attack_defender_prob
-            probs[:self.n_attack] = (1.0 - self.attack_defender_prob) / self.n_attack
+            for s in self.active_attack_seats:
+                probs[s] = (1.0 - self.attack_defender_prob) / n_act
         if not np.isclose(probs.sum(), 1.0):
             raise AssertionError('席位分布未归一')
         return probs
