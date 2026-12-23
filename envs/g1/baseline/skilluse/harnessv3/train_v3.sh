@@ -11,7 +11,7 @@ BASE=/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library
 ATOM=/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/ATOM_SEGMENTS_MANIFEST.json
 CACHE=/data1/dev/combatbench_v3/cache/dynlib
 mkdir -p "$RUN_ROOT"
-DYNLIB=$(PYTHONPATH="$H3" python3 - "$SKILL" "$BASE" "$ATOM" "$CACHE" <<'PY'
+DYNLIB=$(PYTHONPATH="$H3" /data1/mono/things/combatbench/envs/g1/.venv/bin/python - "$SKILL" "$BASE" "$ATOM" "$CACHE" <<'PY'
 import sys
 from skill_spec import load_skill_spec
 from dynamic_library import build_dynamic_library
@@ -24,8 +24,8 @@ SYNC="$RUN_ROOT/sync"; mkdir -p "$SYNC" "$RUN_ROOT/attacker" "$RUN_ROOT/defender
 IFS=',' read -r G0 G1 <<< "$GPUS"; G1=${G1:-$G0}
 COMMON=(--sync-dir "$SYNC" --num-envs "$NENVS" --seed "$SEED" --attacker-tracker "$ATK" --defender-tracker "$DEF")
 [[ "$SMOKE" == 1 ]] && COMMON+=(--smoke)
-CUDA_VISIBLE_DEVICES="$G0" PYTHONPATH="$H3" python3 "$H3/train_league_specialist.py" --agent-id 0 --run-dir "$RUN_ROOT/attacker" "${COMMON[@]}" >"$RUN_ROOT/attacker.log" 2>&1 & PA=$!
-CUDA_VISIBLE_DEVICES="$G1" PYTHONPATH="$H3" python3 "$H3/train_league_specialist.py" --agent-id 1 --run-dir "$RUN_ROOT/defender" "${COMMON[@]}" >"$RUN_ROOT/defender.log" 2>&1 & PD=$!
+CUDA_VISIBLE_DEVICES="$G0" PYTHONPATH="$H3" /data1/mono/things/combatbench/envs/g1/.venv/bin/python "$H3/train_league_specialist.py" --agent-id 0 --run-dir "$RUN_ROOT/attacker" "${COMMON[@]}" >"$RUN_ROOT/attacker.log" 2>&1 & PA=$!
+CUDA_VISIBLE_DEVICES="$G1" PYTHONPATH="$H3" /data1/mono/things/combatbench/envs/g1/.venv/bin/python "$H3/train_league_specialist.py" --agent-id 1 --run-dir "$RUN_ROOT/defender" "${COMMON[@]}" >"$RUN_ROOT/defender.log" 2>&1 & PD=$!
 echo "$PA" > "$RUN_ROOT/attacker.pid"; echo "$PD" > "$RUN_ROOT/defender.pid"
 echo "[v3] launched attacker=$PA defender=$PD logs=$RUN_ROOT/*.log"
 wait "$PA"; RA=$?; wait "$PD"; RD=$?
