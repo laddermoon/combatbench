@@ -6,6 +6,76 @@
 > 审计方式:全量通读实现源码;与 harnessv2 逐文件 diff 核验继承纯度;检查 `/data1/dev/combatbench_v3/` 真实 smoke 产物;运行 `test_v3_foundation`(5/5 通过)。
 
 ---
+---
+
+# 第二轮再审报告(修复后复核)
+
+> 再审日期:2026-12-23
+> 再审对象:修复 commit `ecaec602`(600 行新增,12 文件)
+> 再审方式:逐行读全部变更;对照 SPEC 验证"改对了"而非仅"改了";运行全部测试文件;检查修复后新 smoke 产物(`roundhouse_finalcheck_smoke`/`roundhouse_pintracker_smoke`/`roundhouse_auditfix_smoke_v2`)的 eval JSON、league_config、版本快照、视频帧。
+
+## R0. 再审总判定
+
+**第一轮 6 项严重问题全部修复且有产物级实证,8 项中等问题全部修复或实质解决;确认无偏差的 10 个正面项无回归。实现现已基本具备产出 spec 意义下有效 assay 结果的能力。**
+
+但发现 **1 项既存未修的中等问题**(`test_league_env` 全套 18 个测试因数据文件缺失而崩溃——V2.2.2 继承机制的回归测试层在 harnessv3 完全不工作)与 5 项轻微残余。建议修复 N1 后即可进入 pilot。
+
+### 严重问题复核(S1–S6):全部 FIXED
+
+| # | 判定 | 关键证据 |
+|---|---|---|
+| S1 | **FIXED** | 输出重构为 `combatbench.v3_eval/v1` 全结构(schema/版本/skill/base_library/双 tracker/training/evaluation/metrics/raw/diagnostics);`zero_sum_income_per_min = (hit_points+20×ko)/sim_minutes` 公式正确;新增 `eval_schema.py` 运行时校验且写出前强制执行(fail loud);真实产物 `roundhouse_finalcheck_smoke/eval/eval_stats_smoke.json` 逐字段核验通过 |
+| S2 | **FIXED** | `train_v3.sh` 写 `league_config.json`:git commit+dirty、双 tracker 的 name+checkpoint 绝对路径+sha256(`tracker_meta.py` 静态解析,fail loud)、movement_defense/category_vocab/base/dynlib 四种 hash、skill id/hash/cat、seed/num_envs/gen/updates/trunc/ppo/pfsp 全参数;`skill_spec.yaml` 拷入 run root;版本快照 payload 现含 skill_id/skill_hash/dynlib/dynlib_hash/tracker_pair(实物 sync/gen01/seat*.pt 核验) |
+| S3 | **FIXED** | 视频模式不再依赖不存在的 `STRIKE_PARTS_V2.md`;overlay 改用 Skill Package 的 skill_id。实证:`roundhouse_auditfix_smoke_v2/eval/video_overlay_check/seat00.mp4` 真实产出,抽帧确认 overlay 文字 `ATK supermimic elite_m2ma_kicks_g11_roundhouse_leading_right vs DEF supermimic` |
+| S4 | **FIXED** | 训练路径三处 cat 探测全部改为 clip-id 驱动:`train_league_specialist` 动态分支用 `build_role_masks`(掩码),`league_envs` 的 `own_attack_clip` 与 StrikeScorer seat_clip 用 `_attack_clip_ids_for_lib`(读 `v3_library.json` 的 attack_clip_id);obs 的 cat one-hot 词表由 harness 从库锚点动态推导(`sorted(set(a_cats))`),新类别自动获得独立维度——开放类别端到端真正落地。掩码语义与 V2 逐条核对一致(双方剔 getup、defender=movement+defense) |
+| S5 | **FIXED** | hit/miss/graze rate、core/head share、knockdown_income_share 全部改为分母 0 时输出 null;实证:两个新 smoke eval 的 `exec_ends=0` 时 `hit_rate: null`/`miss_rate: null` 正确落盘;`eval_schema` 校验器强制"有限数或 null"且 `sim_minutes>0` |
+| S6 | **FIXED** | eval CLI 重构为 `--run-root` 单入口:`prepare_eval_args` 从 `league_config.json` 自动恢复 dynlib 路径+skill spec+双 run 目录,tracker 名与 checkpoint 逐项比对训练 config,不一致即 raise(embodiment 一致性有了强制机制);`--atk/def-checkpoint` 参数存在但被 config 一致性约束,无法静默跨 embodiment;attacker/defender 强制同 run-root,结构性不可能跨 assay 混评 |
+
+### 中等问题复核(M1–M8):全部 FIXED 或实质解决
+
+| # | 判定 | 说明 |
+|---|---|---|
+| M1 | **FIXED** | `train_v3.sh --smoke` 现自动 `NENVS=64`(非 smoke 默认 1024),不再依赖手工传参 |
+| M2 | **FIXED** | 新增 `validate_against_runtime_artifacts`:锚点 stride=5 且连续、锚点 cat 集合与 `semantics.cat` 一致、`e<=末锚点`、entry 锚点(t<=s)存在性、external npz 实际 fps/joint_names/帧数与库核对——§5.2 装载期 fail-loud 补齐。残留轻微项见 N2 |
+| M3 | **FIXED** | cache key 现覆盖 atom manifest+全部 base npz+attack npz 字节;`movement_defense_hash` 改为内容 hash(npz+meta+锚点+atom 条目);新增 `dynlib_hash`;`BUILDER_SCHEMA` 升 `v3dynlib/2` 正确失效旧 cache;**重建确定性实测**:同输入重跑命中既有 cache 目录 `747419b5…` |
+| M4 | **实质解决** | 新增:schema 负面测试 6 用例、n_attack=1 PFSP 坍缩逐概率断言、两进程 role→tracker 映射单测、eval schema 正/反校验测试、V2 种子表 vs V3 provider 等价性测试(groups+window 对照)。`test_v3_foundation` 10/10 通过。**但**既有 `test_league_env` 全红——见 N1,§11 回归层仍未闭合 |
+| M5 | **FIXED** | `roundhouse_pintracker_smoke`:pintracker-s(攻击)×supermimic(防守)双异 tracker 训练双进程双双跑完(`DONE final_policy`),eval 产出 schema 合法 JSON 且 tracker 元数据正确——`RoleDualTracker` 真实链路首次实践验证通过 |
+| M6 | **FIXED** | `post_entry_count`/`entry_count` 已聚合进 eval `diagnostics`(与 tier_hits/by_part/d_mean/defender_action_share 同层) |
+| M7 | **FIXED** | 训练 stats 改名 `exec_hit_rate` 并注明口径差异;全仓无下游残留引用旧键 |
+| M8 | **未变(可接受)** | 显存双空转/全版本加载为效率观察项,不影响正确性,pilot 阶段可接受 |
+
+### 回归检查(第一轮 §3 正面项)
+
+- 修复 diff 范围核查:`graph_harness/dual_tracker/specialist_common/strike_scoring/atom_table/league_pool` **零改动**;`league_envs` 仅三处注入点+键名修改;`league_sync` 仅加可选 metadata 参数(向后兼容);继承纯度无破坏。
+- `build_role_masks` 与 V2 `build_masks` 掩码语义逐条一致(getup 双方剔除、retreat 保留);`tracker_pair_for_learner` 映射与原内联分支逻辑等价且有单测。
+- config 硬编码超参与 trainer 默认值逐项核对一致(trunc 150/300、pfsp p2.0/η0.1/adp1.0/decay0.7/n0 4.0、γ0.995/λ0.97/steps16、gen16×50u×1024envs)。
+
+### 新发现问题
+
+**N1(中等,既存未修,非修复引入):`test_league_env` 18/18 全部崩溃——V2.2.2 继承机制的回归测试层在 harnessv3 完全不工作。**
+全部错误同为 `FileNotFoundError: harnessv3/STRIKE_PARTS_V2.md`。根因:`strike_parts.py` 的 `TABLE_PATH` 仍指向 `STRIKE_PARTS_V2.md`,而 harnessv3 只带了改名后的 `STRIKE_PARTS_ELITE_SEED.md`(经 diff 二者逐字节相同);`league_envs` 的非 dynlib fallback 分支调用无参 `seat_group_matrix()` 即崩。修复前(bb39ae8d)该 fallback 已存在,属既存问题;第一轮审计只跑了 test_v3_foundation 未发现。**影响**:生产 V3 路径不走 fallback 故无功能影响,但这 18 个测试正是连续回合/五层计分/截断不变量(§11.x、第一轮 P3/P4 项)的回归保护——目前形同虚设,第一轮"确认无偏差"结论在 v3 缺乏可执行的测试层保障。**修复建议**(小成本):将 `STRIKE_PARTS_ELITE_SEED.md` 复制/软链为 `STRIKE_PARTS_V2.md`,或修正 `TABLE_PATH`;修复后需实跑确认 18 测试转绿。
+
+**N2(轻微):cat 与 movement/defense 词表冲突未校验。** §5.3 允许任意 snake_case cat,但若恶意/错误的 Skill Package 用 `cat='advance'`(或 block/dodge/getup 等),攻击锚点会落入 `move` 集合而渗入 defender 掩码——defender 结构性无攻击动作的保证被静默破坏。建议 `validate_raw` 增加 cat ∉ MOVEMENT_CATS∪DEFENSE_CATS 校验。
+
+**N3(轻微):external skill 相对路径在 eval 时会错解。** `load_skill_spec` 将相对 `source.path` 按 spec 文件所在目录解析;eval 用的是 run root 的**拷贝**,相对路径会失去原锚点目录。elite/绝对路径无影响;建议 config 记录原始 spec 绝对路径或要求 external 一律绝对路径并校验。
+
+**N4(轻微,设计取舍):非默认 checkpoint 训练的 assay,eval 必须显式重传 checkpoint 才能通过一致性校验**——fail-loud 方向正确但体验冗余;更顺手的做法是用户未传时默认采用 config 的 checkpoint(仍保留显式不一致即报错)。
+
+**N5(轻微):`league_config.json` 的超参由 shell heredoc 硬编码而非 trainer 自报。** 当前 `train_v3.sh` 不暴露这些旋钮故实际一致;但 trainer 默认值若未来演进,config 会静默失真。长期建议由 trainer 启动时自写或校验。
+
+**N6(轻微):V2/V3 scorer 端到端对照测试仍缺。** 现有的是输入等价性测试(groups 矩阵+window 对照 seed 表),非 scorer 级别的同输入同输出全链路对照;鉴于 `strike_scoring.py` 与 V2 逐字节一致,风险低。
+
+### 再审后的 §12 验收判定更新
+
+- §11.7 smoke 验收(训练/sync/final export/eval/**视频**):**首次完整达成**。
+- mixed-tracker 验收(impl plan M3):**达成**(pintracker×supermimic 实证)。
+- 产出 spec 有效 assay 的能力:schema/config/复现性契约齐备,**达成**(待 N1 修复后可声称测试层闭环)。
+- 剩余唯一中等 blocker:**N1**。
+
+---
+---
+
+# 第一轮审计报告(存档,问题已全部修复——见上)
 
 ## 0. 总体结论
 
