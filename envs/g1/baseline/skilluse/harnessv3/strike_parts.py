@@ -65,6 +65,10 @@ def _group_values():
 GROUP_VALUES = _group_values()
 
 TABLE_PATH = Path(__file__).resolve().parent / 'STRIKE_PARTS_V2.md'
+if not TABLE_PATH.exists():
+    # harnessv3 中同一份表以种子语料命名保存(materialize 用),V2 回归测试的
+    # 固定表 fallback 共用此真源,避免双拷贝漂移。
+    TABLE_PATH = Path(__file__).resolve().parent / 'STRIKE_PARTS_ELITE_SEED.md'
 
 _ROW_RE = re.compile(r'^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\S+)\s*\|\s*(\S+)\s*\|\s*\[(\d+),(\d+)\]\s*\|\s*(\S+)\s*\|\s*([^|]*)\|')
 

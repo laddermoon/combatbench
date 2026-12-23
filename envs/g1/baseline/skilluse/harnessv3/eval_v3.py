@@ -442,9 +442,14 @@ def prepare_eval_args(args):
         if cli_name and cli_name != want['name']:
             raise ValueError(f'{role} tracker 与训练 config 不一致: cli={cli_name} config={want["name"]}')
         setattr(args, f'{prefix}_tracker', want['name'])
-        resolved = resolve_tracker_checkpoint(want['name'], getattr(args, f'{prefix}_checkpoint'))
-        if str(Path(resolved).resolve()) != str(Path(want['checkpoint']).resolve()):
-            raise ValueError(f'{role} checkpoint 与训练 config 不一致: eval={resolved} train={want["checkpoint"]}')
+        cli_ckpt = getattr(args, f'{prefix}_checkpoint')
+        if cli_ckpt is None:
+            # 未显式指定:直接采用训练 config 的 checkpoint(默认/非默认都正确)。
+            resolved = want['checkpoint']
+        else:
+            resolved = resolve_tracker_checkpoint(want['name'], cli_ckpt)
+            if str(Path(resolved).resolve()) != str(Path(want['checkpoint']).resolve()):
+                raise ValueError(f'{role} checkpoint 与训练 config 不一致: eval={resolved} train={want["checkpoint"]}')
         setattr(args, f'{prefix}_checkpoint', str(Path(resolved).resolve()))
     return args
 

@@ -203,6 +203,29 @@ def main():
 
     gen_count = 3 if args.smoke else args.gen_count
     updates_per_gen = 2 if args.smoke else args.updates_per_gen
+
+    # league_config 由编排 shell 写入;trainer 启动时校验自身生效超参与之一致,
+    # 防止 shell 硬编码与 trainer 默认值未来演进后静默失真。
+    cfg_path = Path(args.run_dir).parent / 'league_config.json'
+    if cfg_path.exists():
+        cfg = json.load(open(cfg_path))
+        ct = cfg.get('training', {})
+        checks = {
+            'num_envs': (int(args.num_envs), ct.get('num_envs')),
+            'base_seed': (int(args.seed), ct.get('base_seed')),
+            'gen_count': (int(gen_count), ct.get('gen_count')),
+            'updates_per_gen': (int(updates_per_gen), ct.get('updates_per_gen')),
+            'trunc_min': (int(args.trunc_min), ct.get('trunc_min')),
+            'trunc_max': (int(args.trunc_max), ct.get('trunc_max')),
+        }
+        cp = ct.get('pfsp', {})
+        for key, actual in (('p', args.pfsp_p), ('eta', args.pfsp_eta),
+                            ('attack_defender_prob', args.attack_defender_prob),
+                            ('ledger_decay', args.ledger_decay), ('ledger_n0', args.ledger_n0)):
+            checks[f'pfsp.{key}'] = (float(actual), cp.get(key))
+        bad = {k: v for k, v in checks.items() if v[1] is not None and float(v[0]) != float(v[1])}
+        if bad:
+            raise ValueError(f'trainer 生效超参与 {cfg_path} 不一致,拒绝启动: {bad}')
     if args.resume_gen is not None and not (1 <= args.resume_gen < gen_count):
         raise ValueError(f'--resume-gen 必须 ∈ [1,{gen_count - 1}], got {args.resume_gen}')
 

@@ -134,6 +134,53 @@ class V3FoundationTest(unittest.TestCase):
         bad=json.loads(json.dumps(good)); bad['raw']['sim_minutes']=0
         with self.assertRaises(ValueError): validate_eval_result(bad)
 
+    def test_scorer_end_to_end_v2_v3_equivalence(self):
+        """N6: 同一合成输入流经 byte-identical StrikeScorer,V2 固定表行 vs V3 SkillSpec provider 行,
+        全部输出键逐 macro 一致(不止输入矩阵相等,而是状态机出口相等)。"""
+        import torch
+        from strike_parts import load_strike_table, GROUP_NAMES
+        from strike_scoring import StrikeScorer
+        rows=load_strike_table(Path(__file__).with_name('STRIKE_PARTS_ELITE_SEED.md'))
+        row=next(r for r in rows.values() if r['clip_name']==CLIP)
+        v2row=[g in row['groups'] for g in GROUP_NAMES]
+        v3row=seat_group_matrix_from_skill(self.skill)[0]
+        s,e=self.skill.atom_window   # roundhouse [10,75]
+
+        class FakeAtom:
+            def __init__(self,dev):
+                self.c_atom_s=torch.zeros(20,dtype=torch.long,device=dev)
+                self.c_atom_e=torch.zeros(20,dtype=torch.long,device=dev)
+                self.c_atom_s[16]=s; self.c_atom_e[16]=e
+
+        def make_ex(L,dev):
+            st=torch.zeros(L,1,2,6,4,dtype=torch.bool,device=dev)
+            return {'strike_force_steps':st,'strike_steps':st,
+                    'motion_a_steps':torch.full((L,1),16,dtype=torch.long,device=dev),
+                    'motion_b_steps':torch.zeros(L,1,dtype=torch.long,device=dev),
+                    'frame_a_steps':torch.zeros(L,1,dtype=torch.long,device=dev),
+                    'frame_b_steps':torch.zeros(L,1,dtype=torch.long,device=dev),
+                    'active_steps':torch.ones(L,1,dtype=torch.bool,device=dev)}
+
+        dev='cpu'; keys=None; series=[]
+        for rowvec in (v2row,v3row):
+            groups=torch.tensor([rowvec],dtype=torch.bool)
+            sc=StrikeScorer(1,FakeAtom(dev),[16],groups,dev)
+            sc.set_attacker(torch.arange(1),0,[0])
+            outs=[]
+            # 脚本化三段:窗口内 R_FOOT 命中 → 空窗 → 窗口结束结算
+            for base,hit in ((s+0,True),(s+5,False),(e,False)):
+                ex=make_ex(5,dev)
+                ex['frame_a_steps'][:]=torch.arange(base,base+5)[...,None]
+                if hit: ex['strike_steps'][1,0,0,3,2]=True  # R_FOOT 核心命中
+                outs.append(sc.process_macro(ex))
+            series.append(outs)
+            keys=list(outs[0].keys())
+        for k in keys:
+            seq0=[float(o[k].sum().item()) for o in series[0]]
+            seq1=[float(o[k].sum().item()) for o in series[1]]
+            self.assertEqual(seq0,seq1,f'scorer 输出键 {k} 在 V2/V3 provider 间不一致')
+        self.assertGreater(sum(float(o['hit_points'].sum().item()) for o in series[0]),0.0,'脚本命中应产生分数(防止空转等价)')
+
 
 class DualTrackerTest(unittest.TestCase):
     def test_routing_and_reset(self):

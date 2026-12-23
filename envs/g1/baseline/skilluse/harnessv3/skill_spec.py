@@ -59,13 +59,19 @@ def validate_raw(raw: dict) -> None:
     if raw['source'].get('kind') not in ('elite_clip','external_elite_format'):
         raise ValueError(f"未知 source.kind: {raw['source'].get('kind')}")
     if not raw['source'].get('clip_name'): raise ValueError('source.clip_name 必填')
-    if raw['source']['kind']=='external_elite_format' and not raw['source'].get('path'):
-        raise ValueError('external_elite_format 需要 source.path')
+    if raw['source']['kind']=='external_elite_format':
+        if not raw['source'].get('path'):
+            raise ValueError('external_elite_format 需要 source.path')
+        if not Path(raw['source']['path']).expanduser().is_absolute():
+            raise ValueError('external_elite_format 的 source.path 必须是绝对路径(skill_spec 拷入 run root 后相对路径会失去锚点)')
     if int(raw['motion'].get('fps',0)) != 50: raise ValueError('motion.fps 必须为 50')
     if raw['motion'].get('joint_layout') != 'g1_elite_v1': raise ValueError('motion.joint_layout 必须为 g1_elite_v1')
     sem=raw['semantics']
     cat=sem.get('cat','')
     if not cat or not CAT_RE.match(cat): raise ValueError(f'semantics.cat 非法: {cat!r}')
+    from v3_roles import MOVEMENT_CATS, DEFENSE_CATS
+    if cat in MOVEMENT_CATS or cat in DEFENSE_CATS:
+        raise ValueError(f'semantics.cat={cat!r} 与移动/防守词表冲突:攻击锚点会被误分类进 defender 掩码')
     s,e=sem.get('atom_window_rel_v2lock',[None,None])
     if not isinstance(s,int) or not isinstance(e,int) or not (0<=s<e):
         raise ValueError(f'atom_window_rel_v2lock 非法: {[s,e]}')
