@@ -5,7 +5,7 @@
 cross_left(e3, L_HAND, 窗口[10,60]=1.0s) × supermimic×supermimic × seed 0,
 协议与 roundhouse 基线全同(16gen×50upd, 16×1024)。
 run: `/data1/dev/combatbench_v3/runs/cross_formal_v1`,训练 16/16 完成,
-墙钟 ~55min,训练过程本身健康(exec 35/min 说明 attacker 高频挥拳)。
+墙钟 3250s/learner(54min,4.06s/iter),训练过程本身健康(exec 35/min 说明 attacker 高频挥拳)。
 
 ## 结果(canonical eval, 16env×300macro)
 
