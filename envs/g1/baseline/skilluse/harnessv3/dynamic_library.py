@@ -7,7 +7,7 @@ from pathlib import Path
 
 from skill_spec import SkillSpec, compute_skill_hash
 
-BUILDER_SCHEMA='v3dynlib/1'
+BUILDER_SCHEMA='v3dynlib/2'
 BASE_ATTACK_GROUP_PREFIX='攻击'
 
 @dataclass(frozen=True)
@@ -87,7 +87,14 @@ def build_dynamic_library(skill: SkillSpec, base_lib: str|Path, atom_manifest_pa
         npz_src=base/'padded_clips'/(clip+'.npz')
         meta=dict(next(m for m in cm0 if m['name']==clip))
         atom_entry=dict(am0[clip])
-    keyhash=hashlib.sha256((BUILDER_SCHEMA+skill.skill_hash).encode()+ (base/'clips_meta.json').read_bytes()+(base/'anchor_info.json').read_bytes()).hexdigest()[:24]
+    keyh=hashlib.sha256()
+    keyh.update((BUILDER_SCHEMA+skill.skill_hash).encode())
+    for f in (base/'clips_meta.json',base/'anchor_info.json',Path(atom_manifest_path)):
+        keyh.update(f.read_bytes())
+    for name in base_names:
+        keyh.update((base/'padded_clips'/(name+'.npz')).read_bytes())
+    keyh.update(npz_src.read_bytes())
+    keyhash=keyh.hexdigest()[:24]
     final=cache_root/keyhash
     if (final/'v3_library.json').exists():
         d=json.load(open(final/'v3_library.json'))
@@ -118,8 +125,15 @@ def build_dynamic_library(skill: SkillSpec, base_lib: str|Path, atom_manifest_pa
         json.dump(owners,open(tmp/'frame_owners.json','w'),indent=2)
         json.dump({'schema':'atom_segments_v3_dynlib_v1','fps':50,'clips':manclips},open(tmp/'atom_manifest.json','w'),indent=2,ensure_ascii=False)
         cats=sorted({a['cat'] for a in newanchors})
-        move_def=sorted(set(a['cat'] for a in newanchors if a['clip']<len(base_names)))
-        libinfo={'builder_schema':BUILDER_SCHEMA,'skill_id':skill.skill_id,'skill_hash':skill.skill_hash,'attack_clip_id':len(base_names),'n_clips':len(names),'n_anchors':len(newanchors),'base_clip_names':base_names,'attack_clip_name':clip,'base_hash':_sha(_canon(base_names)),'category_vocab_hash':_sha(_canon(cats)),'movement_defense_hash':_sha(_canon(move_def))}
+        # movement/defense base library hash 必须是内容 hash,不只是 clip 名列表:
+        # 覆盖每个非攻击 base clip 的 npz 字节、clip meta、锚点与 atom 条目。
+        bh=hashlib.sha256()
+        for name in base_names:
+            oid=oldidx[name]
+            bh.update(_canon(name)); bh.update((base/'padded_clips'/(name+'.npz')).read_bytes())
+            bh.update(_canon(cm0[oid])); bh.update(_canon([a for a in ai0['anchors'] if a['clip']==oid])); bh.update(_canon(am0[name]))
+        base_content_hash=bh.hexdigest()
+        libinfo={'builder_schema':BUILDER_SCHEMA,'skill_id':skill.skill_id,'skill_hash':skill.skill_hash,'attack_clip_id':len(base_names),'n_clips':len(names),'n_anchors':len(newanchors),'base_clip_names':base_names,'attack_clip_name':clip,'dynlib_hash':keyhash,'base_hash':base_content_hash,'category_vocab_hash':_sha(_canon(cats)),'movement_defense_hash':base_content_hash}
         json.dump(libinfo,open(tmp/'v3_library.json','w'),indent=2,ensure_ascii=False)
         os.replace(tmp,final)
         return DynLib(final,libinfo['attack_clip_id'],len(names),len(newanchors),libinfo['base_hash'],libinfo['category_vocab_hash'],libinfo['movement_defense_hash'])

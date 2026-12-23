@@ -37,6 +37,10 @@ def canonical_payload(raw: dict) -> dict:
     out.pop('skill_hash', None)
     if isinstance(out.get('provenance'), dict):
         out['provenance'].pop('notes', None)
+    if isinstance(out.get('source'), dict) and out['source'].get('path') is not None:
+        # path 是文件位置而非技能语义;移动/重命名 package 不应改变题目 hash。
+        # 但 ELITE 既有 spec 显式携带 path:null,保留该键以维持既有 hash 兼容。
+        out['source'].pop('path', None)
     return out
 
 
@@ -78,10 +82,70 @@ def validate_raw(raw: dict) -> None:
         raise ValueError('skill_hash 必须是 sha256 hex')
 
 
+def _skilluse_root() -> Path:
+    return Path(__file__).resolve().parents[1]
+
+
+def _load_json(path: Path):
+    return json.loads(path.read_text())
+
+
+def validate_against_runtime_artifacts(raw: dict) -> None:
+    """校验 spec 声明与真实帧/锚点工件一致(§5.2 的装载期 fail-loud 部分)。"""
+    root=_skilluse_root()
+    sem=raw['semantics']; s,e=sem['atom_window_rel_v2lock']; clip=raw['source']['clip_name']
+    if raw['source']['kind']=='elite_clip':
+        base=root/'data/frame_library_elite'
+        cm=_load_json(base/'clips_meta.json'); ai=_load_json(base/'anchor_info.json')
+        meta=next((m for m in cm if m['name']==clip),None)
+        if meta is None: raise ValueError(f'ELITE clip 不存在: {clip}')
+        cid=cm.index(meta)
+        anchors=[a for a in ai['anchors'] if a['clip']==cid]
+        npz=base/'padded_clips'/(clip+'.npz')
+    else:
+        pkg=Path(raw['source']['path']).expanduser()
+        if not pkg.is_absolute():
+            # load_skill_spec 会再按 spec 文件位置解析;此处只接受调用方已给绝对/ cwd 相对路径。
+            pkg=pkg.resolve()
+        meta_file=pkg/'clips_meta.fragment.json'; anchor_file=pkg/'anchor_info.fragment.json'; npz=pkg/(clip+'.npz')
+        for f in (meta_file,anchor_file,npz):
+            if not f.exists(): raise ValueError(f'external skill 缺文件: {f}')
+        meta=dict(_load_json(meta_file)); meta.setdefault('nframes',meta.get('T_total'))
+        anchors=list(_load_json(anchor_file))
+    if not anchors: raise ValueError('attack clip 没有锚点')
+    ts=sorted(int(a['t']) for a in anchors)
+    if any((t%5)!=0 for t in ts) or any(b-a!=5 for a,b in zip(ts,ts[1:])):
+        raise ValueError(f'attack clip 锚点必须 stride=5 且连续: {ts[:10]}...')
+    cats={a.get('cat') for a in anchors}
+    if cats != {sem['cat']}:
+        raise ValueError(f'锚点 cat {sorted(cats)} 与 semantics.cat={sem["cat"]} 不一致')
+    n_anchor=int(meta.get('n_anchor',len(anchors)))
+    f_last=5*(n_anchor-1)
+    if e>f_last: raise ValueError(f'atom e={e} 超出末锚点 {f_last}')
+    if not any(int(a['t'])<=s for a in anchors):
+        raise ValueError('atom entry 锚点不存在(需要 t<=s)')
+    if raw['source']['kind']=='external_elite_format':
+        import numpy as np
+        z=np.load(npz)
+        if 'fps' in z and int(np.asarray(z['fps']).reshape(-1)[0])!=50:
+            raise ValueError('external npz 实际 fps 不是 50')
+        base=root/'data/frame_library_elite'
+        ref=np.load(base/'padded_clips'/'accad_m2ma_kicks_g11_roundhouse_leading_right.npz')
+        if 'joint_names' in z and tuple(z['joint_names'].tolist())!=tuple(ref['joint_names'].tolist()):
+            raise ValueError('external npz joint_names 与 g1_elite_v1 不一致')
+        if int(z['joint_pos'].shape[0]) != int(meta.get('nframes',z['joint_pos'].shape[0])):
+            raise ValueError('external npz 帧数与 clips_meta fragment 不一致')
+
+
 def load_skill_spec(path: str|Path) -> SkillSpec:
     path=Path(path)
     raw=yaml.safe_load(path.read_text())
     validate_raw(raw)
+    if raw['source'].get('kind')=='external_elite_format':
+        sp=Path(raw['source']['path']).expanduser()
+        if not sp.is_absolute():
+            raw=dict(raw); raw['source']=dict(raw['source']); raw['source']['path']=str((path.parent/sp).resolve())
+    validate_against_runtime_artifacts(raw)
     return SkillSpec(raw['schema'],raw['skill_id'],raw['display_name'],raw['source'],raw['motion'],raw['semantics'],raw['provenance'],raw['skill_hash'],path)
 
 

@@ -13,7 +13,7 @@ def version_path(sync_dir: str | Path, seat: int, gen: int) -> Path:
 
 
 def write_version_snapshot(sync_dir: str | Path, seat: int, gen: int,
-                           actor_state: dict, legal_indices, role: str) -> Path:
+                           actor_state: dict, legal_indices, role: str, metadata: dict | None = None) -> Path:
     """原子写 sync/genXX/seatXX.pt。内容为方案约定的版本快照。"""
     path = version_path(sync_dir, seat, gen)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -25,6 +25,8 @@ def write_version_snapshot(sync_dir: str | Path, seat: int, gen: int,
         'gen': int(gen),
         'seat': int(seat),
     }
+    if metadata:
+        payload.update(metadata)
     torch.save(payload, tmp)
     os.replace(tmp, path)
     return path

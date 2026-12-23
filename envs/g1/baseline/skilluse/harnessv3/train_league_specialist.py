@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import sys
 import time
@@ -27,7 +28,7 @@ from league_envs import LeagueCombatVecEnv  # noqa: E402
 from league_sync import (load_league_checkpoint, save_league_checkpoint,  # noqa: E402
                          wait_barrier, write_version_snapshot)
 from rslrl_adapter import AMASS_RF  # noqa: E402
-from specialist_common import build_masks, role_desc  # noqa: E402
+from specialist_common import build_masks  # noqa: E402
 
 
 
@@ -159,7 +160,15 @@ def make_cfg(n_choices, num_steps=16):
 
 def main():
     args = parse_args()
-    masks, n_attack = build_masks()
+    dynamic_v3 = (Path(os.environ.get('SKILL_LIB','')) / 'v3_library.json').exists()
+    if dynamic_v3:
+        from v3_roles import build_role_masks, tracker_pair_for_learner
+        masks, n_attack = build_role_masks(os.environ['SKILL_LIB']), 1
+        from tracker_meta import resolve_tracker_checkpoint
+        args.attacker_checkpoint = resolve_tracker_checkpoint(args.attacker_tracker, args.attacker_checkpoint)
+        args.defender_checkpoint = resolve_tracker_checkpoint(args.defender_tracker, args.defender_checkpoint)
+    else:
+        masks, n_attack = build_masks()
     n_seats = n_attack + 1
     # C8:本 run 的参与席位(含防守席);空 = 全部连续席位(向后兼容)。
     seat_list = ([int(x) for x in args.seat_list.split(',') if x.strip() != '']
@@ -169,9 +178,28 @@ def main():
     if args.agent_id not in seat_list:
         raise ValueError(f'agent-id {args.agent_id} 不在本 run 席位列表 {seat_list}')
     active_attack_seats = sorted(s for s in seat_list if s != n_attack)
-    role = role_desc(args.agent_id, n_attack)
+    role = 'defender' if args.agent_id == n_attack else 'attacker'
     legal = masks[args.agent_id]
     is_defender = args.agent_id == n_attack
+    _dyn = Path(os.environ.get('SKILL_LIB', ''))
+    _v3info = json.load(open(_dyn / 'v3_library.json')) if (_dyn / 'v3_library.json').exists() else {}
+    version_metadata = {
+        'skill_spec': os.environ.get('V3_SKILL_SPEC'),
+        'dynlib': os.environ.get('SKILL_LIB'),
+        'dynlib_hash': _v3info.get('dynlib_hash') or (_dyn.name if str(_dyn) else None),
+        'skill_hash': None,
+        'tracker_pair': {
+            'attacker': [args.attacker_tracker, args.attacker_checkpoint],
+            'defender': [args.defender_tracker, args.defender_checkpoint],
+        },
+    }
+    if dynamic_v3:
+        if not os.environ.get('V3_SKILL_SPEC'):
+            raise RuntimeError('V3 dynamic library 训练需要 V3_SKILL_SPEC')
+        from skill_spec import load_skill_spec
+        _sp = load_skill_spec(os.environ['V3_SKILL_SPEC'])
+        version_metadata['skill_id'] = _sp.skill_id
+        version_metadata['skill_hash'] = _sp.skill_hash
 
     gen_count = 3 if args.smoke else args.gen_count
     updates_per_gen = 2 if args.smoke else args.updates_per_gen
@@ -201,9 +229,9 @@ def main():
         w_dist=0.02, d_free=0.7,
         r_down=args.r_down, c_idle=args.c_idle, d_atk=args.d_atk, w_fs=args.w_fs,
         trunc_min=args.trunc_min, trunc_max=args.trunc_max,
-        tracker_pair=(((args.attacker_tracker,args.attacker_checkpoint),(args.defender_tracker,args.defender_checkpoint))
-                      if args.agent_id != n_attack else
-                      ((args.defender_tracker,args.defender_checkpoint),(args.attacker_tracker,args.attacker_checkpoint))))
+        tracker_pair=(tracker_pair_for_learner(args.agent_id,n_attack,
+                      (args.attacker_tracker,args.attacker_checkpoint),
+                      (args.defender_tracker,args.defender_checkpoint)) if dynamic_v3 else None))
     print(f'[league-spec{args.agent_id}|{role}] env ready: legal={len(legal)} '
           f'nenv={args.num_envs} seed={seed} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)
 
@@ -219,7 +247,7 @@ def main():
 
     if args.resume_gen is None:
         sd0 = cpu_state_dict(runner.alg._raw_actor)
-        write_version_snapshot(sync_dir, args.agent_id, 0, sd0, legal, role)
+        write_version_snapshot(sync_dir, args.agent_id, 0, sd0, legal, role, metadata=version_metadata)
         print(f'[league-spec{args.agent_id}|{role}] gen00 written, waiting barrier', flush=True)
     else:
         ckpt_path = run_dir / f'gen{args.resume_gen:02d}' / 'ckpt.pt'
@@ -256,7 +284,7 @@ def main():
         wall = time.time() - t0
 
         sd = cpu_state_dict(runner.alg._raw_actor)
-        write_version_snapshot(sync_dir, args.agent_id, gen, sd, legal, role)
+        write_version_snapshot(sync_dir, args.agent_id, gen, sd, legal, role, metadata=version_metadata)
 
         # 代边界是本代段的终点;先关段再取 stats,避免段统计滞后一代。
         env.close_open_segments()

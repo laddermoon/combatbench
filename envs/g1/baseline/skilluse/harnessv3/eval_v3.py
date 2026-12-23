@@ -58,6 +58,12 @@ class DualTracker:
             self.tb.reset(env_ids, 1)
 
 
+def _attack_clip_ids_for_lib(libdir):
+    if (libdir / 'v3_library.json').exists():
+        return [int(json.load(open(libdir / 'v3_library.json'))['attack_clip_id'])]
+    return attack_clip_ids()
+
+
 def seat_free_bias(h, masks, seat, device):
     tab = h.atom_tab
     legal = torch.zeros(h.n_anchors, dtype=torch.bool, device=device)
@@ -83,10 +89,10 @@ def infer(h, actor, rb, free_bias, n):
 
 
 def build_harness(args, n, render):
-    h = GraphHarness(num_envs=n, device=args.device, lib=AMASS_RF, seed=0,
+    h = GraphHarness(num_envs=n, device=args.device, lib=getattr(args, 'skill_lib', AMASS_RF), seed=0,
                      render_mode='rgb_array' if render else None,
                      auto_reset=not render, tracker=args.atk_tracker,
-                     tracker_pair=((args.atk_tracker,None),(args.def_tracker,None)))
+                     tracker_pair=((args.atk_tracker,args.atk_checkpoint),(args.def_tracker,args.def_checkpoint)))
     # V2.2.1 eval:攻防双方均从严格站立开局(reset_pool 只留 idle/stance 帧,无起身帧、无运动中帧)。
     idx = h.reset_pool['idle_idx']
     for k in ('joint_pos', 'joint_vel', 'root_quat', 'root_z', 'lin_vel', 'ang_vel'):
@@ -177,11 +183,12 @@ def run_stats(args):
     from strike_parts import seat_group_matrix
     from strike_scoring import StrikeScorer
     dev, n = args.device, args.nenv
-    masks, _ = build_masks()
     h = build_harness(args, n, render=False)
     if (h.libdir / 'v3_library.json').exists():
         from v3_roles import build_role_masks
         masks = build_role_masks(h.libdir)
+    else:
+        masks, _ = build_masks()
     num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats + 3
     def_actor, _ = load_version_actor(policy_path(args.def_run, DEF_SEAT), num_obs, h.n_anchors, dev)
     def_free = seat_free_bias(h, masks, DEF_SEAT, dev)
@@ -192,7 +199,7 @@ def run_stats(args):
         groups = seat_group_matrix_from_skill(load_skill_spec(os.environ['V3_SKILL_SPEC']))
     else:
         groups, _w = seat_group_matrix()
-    scorer = StrikeScorer(n, h.atom_tab, attack_clip_ids(), torch.as_tensor(groups), dev)
+    scorer = StrikeScorer(n, h.atom_tab, _attack_clip_ids_for_lib(h.libdir), torch.as_tensor(groups), dev)
     scorer.miss_pen_mag = 0.0
     arange = torch.arange(n, device=dev)
     seeds = [SEED_BASE + i for i in range(n)]
@@ -205,7 +212,7 @@ def run_stats(args):
         scorer.set_attacker(arange, 0, [seat] * n)
         scorer.end_episode(arange)
         acc = {k: 0.0 for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits',
-                                'misses', 'ko', 'fell_a', 'dist_sum', 'alive_macros', 'graze_ends')}
+                                'misses', 'ko', 'fell_a', 'dist_sum', 'alive_macros', 'graze_ends', 'post_entry_count', 'entry_count')}
         # V2.2.2 连续回合:ko=防守者倒计数(不终结),fell_a=攻击者自摔;回合全部打满。
         grp_touch = torch.zeros(6, dtype=torch.float64)
         grp_hit = torch.zeros(6, dtype=torch.float64)
@@ -222,6 +229,8 @@ def run_stats(args):
                 w = alive.float()
                 for k in ('hit_points', 'exec_starts', 'exec_ends', 'core_hits', 'limb_hits', 'misses', 'graze_ends'):
                     acc[k] += float((sc[k] * w).sum().item())
+                acc['post_entry_count'] += float((ex['jump_post_a'].float() * w).sum().item())
+                acc['entry_count'] += float((ex['jump_entry_a'].float() * w).sum().item())
                 grp_touch += (sc['grp_touch_steps'] * w[:, None]).sum(dim=0).double().cpu()
                 grp_hit += (sc['grp_hit_steps'] * w[:, None]).sum(dim=0).double().cpu()
                 tier_acc += (sc['tier_hits'] * w[:, None]).sum(dim=0).double().cpu()
@@ -253,30 +262,76 @@ def run_stats(args):
             **acc,
             'hit_points_per_min': acc['hit_points'] / sim_min,
             'exec_per_min': acc['exec_starts'] / sim_min,
-            'hit_rate': (1.0 - acc['misses'] / ends) if acc['exec_ends'] > 0 else None,
-            'core_share': acc['core_hits'] / max(hits, 1e-9),
-            'miss_rate': acc['misses'] / ends,
-            'graze_rate': acc['graze_ends'] / ends_safe,
+            'hit_rate': (1.0 - acc['misses'] / acc['exec_ends']) if acc['exec_ends'] > 0 else None,
+            'core_share': (acc['core_hits'] / hits) if hits > 0 else None,
+            'miss_rate': (acc['misses'] / acc['exec_ends']) if acc['exec_ends'] > 0 else None,
+            'graze_rate': (acc['graze_ends'] / acc['exec_ends']) if acc['exec_ends'] > 0 else None,
             'hit_steps_by_part': {k: round(v, 1) for k, v in part.items()},
             'touch_steps_by_part': {k: round(v, 1) for k, v in ptch.items()},
             'pass_rate_by_part': {k: round(part[k] / ptch[k], 3) if ptch[k] > 0 else None for k in part},
             'defender_action_share': def_act,
             'tier_hits': {k: round(float(tier_acc[i]), 1) for i, k in enumerate(('shin', 'mid', 'torso', 'head'))},
-            'head_hit_share': float(tier_acc[3] / max(tier_acc.sum(), 1e-9)),
+            'head_hit_share': (float(tier_acc[3] / tier_acc.sum()) if tier_acc.sum() > 0 else None),
             'knockdowns_per_min': acc['ko'] / sim_min,
             'attacker_falls_per_min': acc['fell_a'] / sim_min,
-            'knockdown_income_share': (20.0 * acc['ko']) / max(acc['hit_points'] + 20.0 * acc['ko'], 1e-9),
+            'knockdown_income_share': ((20.0 * acc['ko']) / (acc['hit_points'] + 20.0 * acc['ko'])) if (acc['hit_points'] + 20.0 * acc['ko']) > 0 else None,
             'd_mean': acc['dist_sum'] / max(acc['alive_macros'], 1e-9),
             'total_score_per_round': acc['hit_points'] / n,
             'total_score_with_ko_per_round': (acc['hit_points'] + 20.0 * acc['ko']) / n,   # V2.2.2 击倒 ±20
+            'zero_sum_income_per_min': (acc['hit_points'] + 20.0 * acc['ko']) / sim_min,
+            'sim_minutes': sim_min,
         }
         r = seats_out[str(seat)]
         print(f'[stats] {args.atk_tracker}->{args.def_tracker} seat{seat}: '
-              f'pts/min {r["hit_points_per_min"]:.2f} hit {r["hit_rate"] or 0:.2f} miss {r["miss_rate"]:.2f} '
+              f'pts/min {r["hit_points_per_min"]:.2f} hit {r["hit_rate"] or 0:.2f} miss {(r["miss_rate"] if r["miss_rate"] is not None else 0):.2f} '
               f'kd/min {r["knockdowns_per_min"]:.2f} score/round {r["total_score_per_round"]:.2f}', flush=True)
-    res = {'atk_tracker': args.atk_tracker, 'def_tracker': args.def_tracker,
-           'atk_run': str(args.atk_run), 'def_run': str(args.def_run),
-           'nenv': n, 'macros': args.macros, 'seeds': seeds, 'seats': seats_out}
+    import os
+    from skill_spec import load_skill_spec
+    from tracker_meta import tracker_meta
+    if len(seats_out) != 1:
+        raise RuntimeError(f'V3 eval 应只有单技能 seat,实际 seats={sorted(seats_out)}')
+    seat_key, m = next(iter(seats_out.items()))
+    spec = load_skill_spec(os.environ['V3_SKILL_SPEC']) if (h.libdir / 'v3_library.json').exists() else None
+    v3info = json.load(open(h.libdir / 'v3_library.json')) if (h.libdir / 'v3_library.json').exists() else {}
+    atk_meta = tracker_meta(args.atk_tracker, args.atk_checkpoint)
+    def_meta = tracker_meta(args.def_tracker, args.def_checkpoint)
+    cfg = getattr(args, 'league_config', None) or {}
+    cfg_training = cfg.get('training', {})
+    metrics = {kk: m.get(kk) for kk in (
+        'zero_sum_income_per_min','hit_points_per_min','knockdowns_per_min','exec_per_min',
+        'hit_rate','miss_rate','graze_rate','attacker_falls_per_min','knockdown_income_share')}
+    raw = {
+        'hit_points': m['hit_points'], 'knockdowns': m['ko'],
+        'exec_starts': m['exec_starts'], 'exec_ends': m['exec_ends'],
+        'misses': m['misses'], 'graze_ends': m['graze_ends'],
+        'attacker_falls': m['fell_a'], 'alive_macros': m['alive_macros'],
+        'sim_minutes': m['sim_minutes'], 'core_hits': m['core_hits'], 'limb_hits': m['limb_hits'],
+    }
+    diagnostics = {
+        'tier_hits': m['tier_hits'], 'head_hit_share': m['head_hit_share'],
+        'hit_steps_by_part': m['hit_steps_by_part'], 'touch_steps_by_part': m['touch_steps_by_part'],
+        'pass_rate_by_part': m['pass_rate_by_part'], 'd_mean': m['d_mean'],
+        'core_share': m['core_share'], 'defender_action_share': m['defender_action_share'],
+        'post_entry_count': m['post_entry_count'], 'entry_count': m['entry_count'],
+    }
+    res = {
+      'schema': 'combatbench.v3_eval/v1', 'harness_version': 'v3.0', 'rules_version': 'v2.2.2',
+      'skill': ({'id': spec.skill_id, 'hash': spec.skill_hash, 'cat': spec.cat} if spec else {}),
+      'base_library': {'movement_defense_hash': v3info.get('movement_defense_hash'),
+                       'category_vocab_hash': v3info.get('category_vocab_hash'),
+                       'dynlib_hash': v3info.get('dynlib_hash') or h.libdir.name, 'path': str(h.libdir)},
+      'attacker_tracker': atk_meta,
+      'defender_tracker': def_meta,
+      'training': {'seed': cfg_training.get('base_seed'), 'gen_count': cfg_training.get('gen_count'),
+                   'updates_per_gen': cfg_training.get('updates_per_gen'), 'num_envs': cfg_training.get('num_envs'),
+                   'run_root': getattr(args, 'run_root', None),
+                   'attacker_run': str(args.atk_run), 'defender_run': str(args.def_run)},
+      'evaluation': {'nenv': n, 'macros': args.macros, 'seeds': seeds, 'policy_mode': 'stochastic',
+                     'protocol': 'continuous_30s_standard_opening'},
+      'metrics': metrics, 'raw': raw, 'diagnostics': diagnostics,
+    }
+    from eval_schema import validate_eval_result
+    validate_eval_result(res)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     json.dump(res, open(args.out, 'w'), indent=1)
     print(f'[stats] saved {args.out}', flush=True)
@@ -285,11 +340,19 @@ def run_stats(args):
 def run_video(args):
     import imageio.v2 as imageio
     from PIL import Image, ImageDraw
-    from strike_parts import load_strike_table
     dev = args.device
-    masks, _ = build_masks()
-    rows = load_strike_table()
     h = build_harness(args, 1, render=True)
+    if (h.libdir / 'v3_library.json').exists():
+        from v3_roles import build_role_masks
+        masks = build_role_masks(h.libdir)
+    else:
+        masks, _ = build_masks()
+    if (h.libdir / 'v3_library.json').exists():
+        import os
+        from skill_spec import load_skill_spec
+        skill_label = load_skill_spec(os.environ['V3_SKILL_SPEC']).skill_id
+    else:
+        skill_label = 'attack'
     num_obs = h._last_obs['actor_a'].shape[-1] + h.n_cats + 3
     def_actor, _ = load_version_actor(policy_path(args.def_run, DEF_SEAT), num_obs, h.n_anchors, dev)
     def_free = seat_free_bias(h, masks, DEF_SEAT, dev)
@@ -316,8 +379,8 @@ def run_video(args):
         tag = 'CORE HIT' if (in_win and core) else 'limb hit' if (in_win and limb) else 'window' if in_win else ''
         if state.get('ko'):
             tag = 'KO!'
-        dr.rectangle([0, 0, 520, 16], fill=(0, 0, 0))
-        dr.text((2, 2), f"ATK {args.atk_tracker} seat{seat} {rows[seat]['clip_name'][-24:]} vs DEF {args.def_tracker}  {tag}",
+        dr.rectangle([0, 0, 860, 16], fill=(0, 0, 0))
+        dr.text((2, 2), f"ATK {args.atk_tracker} {skill_label} vs DEF {args.def_tracker}  {tag}",
                 fill=(255, 80, 80) if ('CORE' in tag or 'KO' in tag) else (255, 255, 255))
         state['vid'].append_data(np.asarray(pim))
 
@@ -325,7 +388,7 @@ def run_video(args):
     for seat in seat_list(args):
         atk_actor, _ = load_version_actor(policy_path(args.atk_run, seat), num_obs, h.n_anchors, dev)
         atk_free = seat_free_bias(h, masks, seat, dev)
-        own = int(attack_clip_ids()[seat])
+        own = int(_attack_clip_ids_for_lib(h.libdir)[seat])
         state.update(seat=seat, own=own, s=int(h.atom_tab.c_atom_s[own]), e=int(h.atom_tab.c_atom_e[own]))
         seeded_reset(h, [SEED_BASE], dev)
         torch.manual_seed(2000 + seat)
@@ -348,19 +411,58 @@ def run_video(args):
         print(f'[video] {args.atk_tracker}->{args.def_tracker} seat{seat} -> {path}', flush=True)
 
 
+def prepare_eval_args(args):
+    """按 assay run-root 派生 eval 输入并强制 embodiment 与训练 config 一致。"""
+    from tracker_meta import resolve_tracker_checkpoint
+    root = Path(args.run_root).resolve()
+    cfg_path = root / 'league_config.json'
+    if not cfg_path.exists():
+        raise FileNotFoundError(f'V3 eval 需要训练写出的 league_config.json: {cfg_path}')
+    cfg = json.load(open(cfg_path))
+    args.run_root = str(root)
+    args.league_config = cfg
+    # eval 的真源是 assay run root:自动恢复训练时使用的动态库与 skill package。
+    import os
+    dynlib = cfg.get('base_library', {}).get('dynlib_path')
+    spec_copy = root / 'skill_spec.yaml'
+    if not dynlib or not Path(dynlib).exists():
+        raise FileNotFoundError(f'league_config 缺有效 base_library.dynlib_path: {dynlib}')
+    if not spec_copy.exists():
+        raise FileNotFoundError(f'run root 缺 skill_spec.yaml: {spec_copy}')
+    os.environ['SKILL_LIB'] = dynlib
+    os.environ['V3_SKILL_SPEC'] = str(spec_copy)
+    args.skill_lib = dynlib
+    args.atk_run = root / 'attacker'
+    args.def_run = root / 'defender'
+    for role, prefix in (('attacker','atk'),('defender','def')):
+        want = cfg.get('trackers', {}).get(role)
+        if not want or not want.get('name') or not want.get('checkpoint'):
+            raise ValueError(f'{cfg_path} 缺 trackers.{role}.name/checkpoint,不能验证 embodiment')
+        cli_name = getattr(args, f'{prefix}_tracker')
+        if cli_name and cli_name != want['name']:
+            raise ValueError(f'{role} tracker 与训练 config 不一致: cli={cli_name} config={want["name"]}')
+        setattr(args, f'{prefix}_tracker', want['name'])
+        resolved = resolve_tracker_checkpoint(want['name'], getattr(args, f'{prefix}_checkpoint'))
+        if str(Path(resolved).resolve()) != str(Path(want['checkpoint']).resolve()):
+            raise ValueError(f'{role} checkpoint 与训练 config 不一致: eval={resolved} train={want["checkpoint"]}')
+        setattr(args, f'{prefix}_checkpoint', str(Path(resolved).resolve()))
+    return args
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--mode', choices=('stats', 'video'), required=True)
-    ap.add_argument('--atk-tracker', required=True)
-    ap.add_argument('--def-tracker', required=True)
-    ap.add_argument('--atk-run', required=True, help='攻击者所属 league run 根目录')
-    ap.add_argument('--def-run', required=True, help='防守者所属 league run 根目录')
+    ap.add_argument('--run-root', required=True, help='assay run root(含 league_config/attacker/defender)')
+    ap.add_argument('--atk-tracker', default=None, help='调试校验用;必须与 league_config 一致')
+    ap.add_argument('--def-tracker', default=None, help='调试校验用;必须与 league_config 一致')
+    ap.add_argument('--atk-checkpoint', default=None)
+    ap.add_argument('--def-checkpoint', default=None)
     ap.add_argument('--nenv', type=int, default=16)
     ap.add_argument('--macros', type=int, default=300)
-    ap.add_argument('--seats', default=None, help='逗号分隔席位子集(调试用),默认全部 13 个')
+    ap.add_argument('--seats', default=None, help='逗号分隔席位子集(调试用),默认全部 1 个')
     ap.add_argument('--device', default='cuda:0')
     ap.add_argument('--out', required=True, help='stats: 输出 json 路径;video: 输出目录')
-    args = ap.parse_args()
+    args = prepare_eval_args(ap.parse_args())
     (run_stats if args.mode == 'stats' else run_video)(args)
 
 

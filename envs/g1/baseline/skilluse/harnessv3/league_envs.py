@@ -77,6 +77,14 @@ def load_version_actor(path: str | Path, num_obs: int, n_choices: int, device):
     return actor, blob
 
 
+
+def _attack_clip_ids_for_lib(libdir):
+    if (libdir / 'v3_library.json').exists():
+        import json
+        return [int(json.load(open(libdir / 'v3_library.json'))['attack_clip_id'])]
+    from specialist_common import attack_clip_ids
+    return attack_clip_ids()
+
 def miss_penalty_for_gen(gen: int) -> float:
     """V2.2.1 挥空罚课表(ramp-in):冷启动期放手试错,后期逐步加压(V2.2 为 0/0.2/0.5)。
 
@@ -178,13 +186,11 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         self.free_bias_learner = self.seat_free_bias[self.agent_id].clone()
         # 攻击专员自己的 clip id(奖励门控用);防守/meta 为 -1
         if self.my_role == 'attacker':
-            from specialist_common import attack_clip_ids
-            self.own_attack_clip = int(attack_clip_ids()[self.agent_id])
+            self.own_attack_clip = int(_attack_clip_ids_for_lib(self.h.libdir)[self.agent_id])
         else:
             self.own_attack_clip = -1
         self._pool_seats_cache = None
         # ---- V2.1: 打击计分器(SPEC_V2_1 §4) ----
-        from specialist_common import attack_clip_ids
         from strike_parts import seat_group_matrix
         from strike_scoring import StrikeScorer
         if (self.h.libdir / 'v3_library.json').exists():
@@ -197,7 +203,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             groups = seat_group_matrix_from_skill(load_skill_spec(spec_path))
         else:
             groups, _windows = seat_group_matrix()
-        self.scorer = StrikeScorer(self.num_envs, self.h.atom_tab, attack_clip_ids(),
+        self.scorer = StrikeScorer(self.num_envs, self.h.atom_tab, _attack_clip_ids_for_lib(self.h.libdir),
                                    torch.as_tensor(groups), self.device)
         # 攻击者配置:攻击席位 = 学习者自己(robot_a,固定席位);
         # 防守席位 = 对手(robot_b),席位随分派变化,由 _sync_scorer_attackers 维护。
@@ -561,7 +567,7 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
             'miss_penalty': float(self.scorer.miss_pen_mag),
             'mean_k_per_macro': st['k_sum'] / mcnt,
             'exec_per_macro': st['v21_exec_starts'] / mcnt,
-            'hit_rate': hits / execs,                       # 命中执行/完结执行
+            'exec_hit_rate': hits / execs,                  # 命中执行/完结执行(训练口径,区别于 eval 非挥空 hit_rate)
             'core_share': st['v21_core_hits'] / max(hits, 1e-9),
             'miss_rate': st['v21_misses'] / execs,
             'mean_dealt_per_macro': st['dealt_sum'] / mcnt,

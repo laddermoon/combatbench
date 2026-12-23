@@ -23,3 +23,12 @@ def role_of(agent_id:int,n_attack:int=1):
     if agent_id==ATTACKER_SEAT: return 'attacker'
     if agent_id==DEFENDER_SEAT: return 'defender'
     raise ValueError(f'V3 只有 seat 0/1,得到 {agent_id}')
+
+
+def tracker_pair_for_learner(agent_id: int, n_attack: int, attacker: tuple, defender: tuple) -> tuple:
+    """训练进程 rb0/rb1 tracker 排列:robot_a 是本进程学习角色,robot_b 是对手。
+
+    attacker learner -> rb0 attacker/rb1 defender;
+    defender learner -> rb0 defender/rb1 attacker。
+    """
+    return (defender, attacker) if int(agent_id)==int(n_attack) else (attacker, defender)
