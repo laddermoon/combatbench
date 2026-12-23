@@ -97,8 +97,17 @@ CUDA_VISIBLE_DEVICES=<空闲卡> PYTHONPATH=envs/g1/baseline/skilluse/harnessv3 
 | 基线 v3_2gpu | 22.3 | 20.2 | 0.954 | 0.109 | 0.674 | ✅ |
 | roundhouse_heftatk_v1 | | | | | | 训练中 |
 | roundhouse_pinatk_v1 | | | | | | 训练中 |
-| roundhouse_heftdef_v1 | | | | | | 训练完成,待 eval |
+| roundhouse_heftdef_v1 | **13.8** | 15.6 | 0.810 | 0.145 | 0.674 | ✅ eval 完成 |
 | roundhouse_pindef_v1 | | | | | | 训练中 |
+
+## 首批数据判读(2024-12-23)
+
+**heftdef(防守侧首个证据,自配对读数,交叉验证待补)**:
+income 13.8 vs 基线 22.3(−38%,远超噪声带),且 **d_mean 与基线完全相同
+(0.674)**——heft defender 不靠贴得更近,而是在同等距离上防得更好,
+是运动先验质量(反应速度/封堵姿态精度)的直接体现。若交叉矩阵确认,
+assay 对 defender 能力的判别效度即成立。hit 0.81(vs 0.954)与
+core_share 0.145(vs 0.109)同向支持"防守质量提升"解读。
 
 ## 边界
 
