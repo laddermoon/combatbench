@@ -10,6 +10,20 @@ from pathlib import Path
 
 import imageio.v2 as imageio
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 from PIL import Image, ImageDraw
 
 REQUIRED_ARRAYS = {
@@ -69,7 +83,7 @@ def main() -> None:
   clip_checks = []
   for clip in sorted(clips):
     try:
-      data = np.load(clip)
+      data = _load_npz_validated(clip)
       for key, ndim in REQUIRED_ARRAYS.items():
         if key not in data or data[key].ndim != ndim:
           raise ValueError(f"bad/missing array {key}")

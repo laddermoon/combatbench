@@ -23,6 +23,20 @@ from pathlib import Path
 
 import imageio.v2 as imageio
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 # load the frozen codec by path (combatbench package chain pulls heavy deps)
@@ -94,7 +108,7 @@ def cpose_at(ref: dict, body_names, frame: int, total: int) -> torch.Tensor:
 
 
 def run_clip(clip_name: str, student, x_mean, x_std, out_dir: Path, device: str, fps_skip: int = 2):
-  npz = np.load(resolve_clip(clip_name))
+  npz = _load_npz_validated(resolve_clip(clip_name))
   body_names = tuple(str(n) for n in npz["body_names"])
   ref = {
     "pos": torch.tensor(npz["body_pos_w"], dtype=torch.float32),

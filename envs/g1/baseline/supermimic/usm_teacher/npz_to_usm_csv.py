@@ -10,6 +10,20 @@ from pathlib import Path
 
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 G1_JOINT_NAMES = [
     "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint", "left_knee_joint",
     "left_ankle_pitch_joint", "left_ankle_roll_joint",
@@ -24,7 +38,7 @@ G1_JOINT_NAMES = [
 
 
 def convert(npz_path: Path, out_path: Path) -> dict:
-    d = np.load(npz_path)
+    d = _load_npz_validated(npz_path)
     joint_names = [str(n) for n in d["joint_names"]]
     body_names = [str(n) for n in d["body_names"]]
     assert int(d["fps"][0]) == 50, f"expected 50fps, got {d['fps']}"

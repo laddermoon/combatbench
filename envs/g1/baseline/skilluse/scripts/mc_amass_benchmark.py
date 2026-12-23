@@ -24,6 +24,20 @@ import sys
 import numpy as np
 
 
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with Path(path).open("rb") as f:
@@ -56,7 +70,7 @@ def build_dataset(args: argparse.Namespace) -> Path:
     fps_values: set[int] = set()
     cursor = 0
     for path in files:
-        z = np.load(path)
+        z = _load_npz_validated(path)
         if joint_names is None:
             joint_names = [str(x) for x in z["joint_names"].tolist()]
         elif joint_names != [str(x) for x in z["joint_names"].tolist()]:

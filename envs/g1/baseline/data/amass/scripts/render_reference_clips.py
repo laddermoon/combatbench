@@ -19,6 +19,20 @@ import imageio.v2 as imageio
 import mujoco
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 MODEL: mujoco.MjModel | None = None
 DATA: mujoco.MjData | None = None
 RENDERER: mujoco.Renderer | None = None
@@ -58,7 +72,7 @@ def render_one(task: tuple[str, str, bool, int]) -> dict:
     return {"clip": src.stem, "video": str(dst), "skipped": True}
   assert MODEL is not None and DATA is not None and RENDERER is not None
   assert CAMERA_ID is not None and PELVIS_ID is not None
-  motion = np.load(src)
+  motion = _load_npz_validated(src)
   fps = float(motion["fps"].reshape(-1)[0])
   joint_pos = motion["joint_pos"]
   body_pos = motion["body_pos_w"]

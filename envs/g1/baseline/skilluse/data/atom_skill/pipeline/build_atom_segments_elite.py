@@ -26,6 +26,20 @@ from pathlib import Path
 
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 HERE = Path(__file__).resolve().parent
 ATOM_SKILL = HERE.parent
 DATA_DIR = ATOM_SKILL.parent
@@ -73,7 +87,7 @@ def cut_video(src: Path, start: int, end: int, dst: Path) -> None:
 def write_atom_npz(src: Path, start: int, end: int, dst: Path, extract_info: dict) -> None:
     """从 padded npz 抽取 [start,end] 闭区间;时间序列键切片,静态键原样复制。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    d = np.load(src, allow_pickle=True)
+    d = _load_npz_validated(src, allow_pickle=True)
     missing = [k for k in TS_KEYS if k not in d]
     if missing:
         raise KeyError(f'{src} 缺少时间序列键: {missing}')
@@ -96,7 +110,7 @@ def write_atom_npz(src: Path, start: int, end: int, dst: Path, extract_info: dic
         out['clip_meta_json'] = np.array(json.dumps(meta, ensure_ascii=False))
     np.savez(dst, **out)
 
-    check = np.load(dst, allow_pickle=True)
+    check = _load_npz_validated(dst, allow_pickle=True)
     got = int(check['joint_pos'].shape[0])
     expect = end - start + 1
     if got != expect:
@@ -212,8 +226,8 @@ def build_outputs(entries: list[dict], out_dir: Path) -> None:
         pipe_npz = PIPE_OUT / 'npz' / f'{name}.npz'
         if not pipe_npz.exists():
             raise FileNotFoundError(pipe_npz)
-        dp = np.load(pipe_npz, allow_pickle=True)
-        dr = np.load(runtime_npz, allow_pickle=True)
+        dp = _load_npz_validated(pipe_npz, allow_pickle=True)
+        dr = _load_npz_validated(runtime_npz, allow_pickle=True)
         for key in TS_KEYS:
             if not np.array_equal(dp[key], dr[key]):
                 raise RuntimeError(f'{name}:{key} pipeline npz 与 runtime library npz 不一致')

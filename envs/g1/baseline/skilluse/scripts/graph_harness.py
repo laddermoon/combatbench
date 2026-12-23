@@ -9,6 +9,20 @@ from __future__ import annotations
 import json, sys
 from pathlib import Path
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 from gencoord_tracker import GENCOORD_CKPT, GOAL_FRAME_STRIDE, NUM_GOAL_FRAMES, GenCoordTracker
@@ -96,7 +110,13 @@ class MotionGraphLibrary:
 
     def __init__(self, manifest, num_envs, device):
         from src.tasks.supermimic.data.motion_library import MotionLibrary
-        d0 = np.load(Path(manifest).parent / json.load(open(manifest))['clips'][0]['file'])
+        manifest_json = json.load(open(manifest))
+        from motion_npz_contract import validate_mjlab_motion_npz
+        clip_paths = [Path(manifest).parent / c['file'] for c in manifest_json['clips']]
+        for clip_path in clip_paths:
+            with _load_npz_validated(clip_path) as zcheck:
+                validate_mjlab_motion_npz(zcheck, str(clip_path))
+        d0 = _load_npz_validated(clip_paths[0])
         joint_names = tuple(d0['joint_names'].tolist())
         self.lib = MotionLibrary(Path(manifest), joint_names, TRACKED_BODIES, device)
         self.num_envs = num_envs

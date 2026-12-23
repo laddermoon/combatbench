@@ -20,6 +20,20 @@ import time
 from pathlib import Path
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 from torch import nn
 
@@ -44,7 +58,7 @@ MOTION_ARRAYS = (
 
 
 def load_clip(path: Path) -> tuple[dict[str, torch.Tensor], list[str], list[str]]:
-  with np.load(path, allow_pickle=False) as source:
+  with _load_npz_validated(path, allow_pickle=False) as source:
     arrays = {
       key: torch.from_numpy(source[key]).float() for key in MOTION_ARRAYS
     }

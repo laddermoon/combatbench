@@ -6,11 +6,26 @@ fps 仍为 50 —— 数据仍是 50fps,动作本身快一倍。
 """
 import numpy as np, sys, os
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
+
 SRC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'amass_core_v1')
 VEL_KEYS = {'joint_vel', 'body_lin_vel_w', 'body_ang_vel_w'}
 
 def accelerate(src_npz, f0, f1, out_npz, stride=2):
-    d = np.load(src_npz, allow_pickle=True)
+    d = _load_npz_validated(src_npz, allow_pickle=True)
     out = {}
     for k in d.keys():
         arr = d[k]

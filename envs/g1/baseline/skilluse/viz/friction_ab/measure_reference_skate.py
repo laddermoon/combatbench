@@ -12,6 +12,20 @@ from pathlib import Path
 
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 NPZ_DIR = Path('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/v2_base/npz')
 FEET = ['left_ankle_roll_link', 'right_ankle_roll_link']
 Z_QUANTILE = 0.2      # 每脚取 z 最低 20% 的帧作为支撑候选
@@ -20,7 +34,7 @@ EDGE_SKIP = 3         # 每段连续支撑的首尾跳帧(边缘帧速度不可�
 
 
 def per_clip(path: Path) -> dict:
-    z = np.load(path, allow_pickle=True)
+    z = _load_npz_validated(path, allow_pickle=True)
     fps = float(z['fps'][0])
     names = list(z['body_names'])
     pos = z['body_pos_w']          # (T,30,3)

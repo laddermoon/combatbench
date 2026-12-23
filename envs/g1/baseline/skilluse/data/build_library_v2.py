@@ -14,6 +14,21 @@
 """
 import json, shutil
 from pathlib import Path
+import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 
 PIPE = Path('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/pipeline/out')
 OUT = Path('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v2')
@@ -34,13 +49,12 @@ def main():
 
     man_clips, clips_meta = [], []
     for name in names:
-        import numpy as np
         src = PIPE / 'npz' / f'{name}.npz'
-        nf = int(np.load(src)['joint_pos'].shape[0])
+        nf = int(_load_npz_validated(src)['joint_pos'].shape[0])
         dst = pdir / f'{name}.npz'
         # harness MotionLibrary 必需 quaternion_order 字段(源数据无,补 wxyz)
         import numpy as _np
-        _d = _np.load(src, allow_pickle=True)
+        _d = _load_npz_validated(src, allow_pickle=True)
         _out = {k: _d[k] for k in _d.keys()}
         if 'quaternion_order' not in _out:
             _out['quaternion_order'] = _np.array('wxyz')

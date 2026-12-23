@@ -16,11 +16,26 @@ from pathlib import Path
 
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 # Make the repository-local mjlab_robostriker package importable when this file
 # is executed directly rather than through PYTHONPATH.
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from mjlab_robostriker.motion import MJCF_BODY_NAMES, MJCF_JOINT_NAMES, MJCF_TO_ISAAC_BODY, MJCF_TO_ISAAC_JOINT
+from motion_npz_contract import PROVENANCE_EXTERNAL_VALIDATED_V1, SCHEMA_V2
 
 ARRAY_FIELDS = (
   "joint_pos",
@@ -41,7 +56,7 @@ def sha256_file(path: Path) -> str:
 
 
 def convert_one(src: Path, dst: Path) -> dict:
-  data = np.load(src)
+  data = _load_npz_validated(src)
   missing = [k for k in ("fps", *ARRAY_FIELDS) if k not in data]
   if missing:
     raise ValueError(f"{src} missing required arrays: {missing}")
@@ -60,14 +75,15 @@ def convert_one(src: Path, dst: Path) -> dict:
     "quaternion_convention": np.asarray("wxyz"),
     "linear_velocity_semantics": np.asarray("body_com_lin_vel_w"),
     "angular_velocity_semantics": np.asarray("body_com_ang_vel_w"),
-    "schema_version": np.asarray("mjlab_motion_npz_v1"),
+    "schema_version": np.asarray(SCHEMA_V2),
+    "velocity_provenance": np.asarray(PROVENANCE_EXTERNAL_VALIDATED_V1),
     "source_file": np.asarray(src.name),
   }
   dst.parent.mkdir(parents=True, exist_ok=True)
   np.savez_compressed(dst, **out)
 
   # Read back and validate exact roundtrip equality against the reordered source.
-  check = np.load(dst)
+  check = _load_npz_validated(dst)
   for key in ARRAY_FIELDS:
     expected = np.asarray(data[key], dtype=np.float32)
     if key.startswith("joint"):

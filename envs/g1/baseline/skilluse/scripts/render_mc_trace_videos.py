@@ -15,6 +15,20 @@ from pathlib import Path
 import imageio.v2 as imageio
 import mujoco
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 from PIL import Image, ImageDraw, ImageFont
 
 MODEL = None
@@ -72,7 +86,7 @@ def load_actual_traces(result_dir: Path) -> dict[int, tuple[np.ndarray, np.ndarr
         return TRACE_CACHE[key]
     rows: dict[int, list[tuple[float, np.ndarray]]] = {}
     for path in sorted(result_dir.glob("trace-*.npz")):
-        z = np.load(path)
+        z = _load_npz_validated(path)
         clip_id = z["clip_id"]
         time_s = z["time_s"]
         qpos = z["qpos"]
@@ -95,7 +109,7 @@ def render_one(task: tuple[str, str, str, str, int, int, bool]) -> dict:
     output_dir = Path(output_dir_s)
     assert MODEL is not None
     meta = json.loads((prepared / "dataset.json").read_text())
-    poses = np.load(prepared / "poses.npy", mmap_mode="r")
+    poses = _load_npz_validated(prepared / "poses.npy", mmap_mode="r")
     names = meta["names"]
     starts = meta["starts"]
     lengths = meta["lengths"]

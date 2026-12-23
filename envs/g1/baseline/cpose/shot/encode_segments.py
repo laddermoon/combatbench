@@ -10,6 +10,20 @@ npz files already carry FK body_pos_w/body_quat_w.
 import importlib.util, multiprocessing as mp, sys, time
 from pathlib import Path
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 _spec = importlib.util.spec_from_file_location(
@@ -25,7 +39,7 @@ SEG, STRIDE = 50, 25
 
 def encode_clip(path):
     try:
-        d = np.load(path)
+        d = _load_npz_validated(path)
         body_names = [str(x) for x in d['body_names']]
         pos = torch.from_numpy(d['body_pos_w'].astype(np.float32))   # (T,30,3)
         quat = torch.from_numpy(d['body_quat_w'].astype(np.float32))  # (T,30,4)

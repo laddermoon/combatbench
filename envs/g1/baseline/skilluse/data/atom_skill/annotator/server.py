@@ -5,6 +5,22 @@
 数据: 标注结果写入 ../atom_annotations.json (atom_skill/ 下)
 """
 import json, os, re, sys, argparse, mimetypes
+import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,13 +43,13 @@ def build_clips():
                 'category': m.get('category', '?'), 'subtype': m.get('subtype', ''),
             }
     # 起身 clip(2x 加速版,视频已做帧复制对齐 50fps)
-    import numpy as np, glob
+    import glob
     for npz_path in sorted(glob.glob('/data1/mono/things/combatbench/envs/g1/baseline/data/amass/motions_mjcf/getup_candidates_v1_2x/*.npz')):
         name = os.path.basename(npz_path)[:-4]
         vid = os.path.join(LOCAL_VIDEOS, f'{name}_ref.mp4')
         if not os.path.exists(vid):
             continue
-        nf = int(np.load(npz_path)['joint_pos'].shape[0])
+        nf = int(_load_npz_validated(npz_path)['joint_pos'].shape[0])
         clips[name] = {
             'name': name, 'video': vid, 'nframes': nf,
             'category': 'getup', 'subtype': 'getup',
@@ -44,7 +60,7 @@ def build_clips():
         vid = os.path.join(LOCAL_VIDEOS, f'{name}_ref.mp4')
         if not os.path.exists(vid) or name not in clips:
             continue
-        nf = int(np.load(npz_path)['joint_pos'].shape[0])
+        nf = int(_load_npz_validated(npz_path)['joint_pos'].shape[0])
         clips[name]['video'] = vid
         clips[name]['nframes'] = nf
         clips[name]['subtype'] += '+2x'

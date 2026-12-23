@@ -14,6 +14,20 @@ import sys
 from pathlib import Path
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 HERE = Path(__file__).parent
@@ -35,7 +49,7 @@ def build_manifest():
         return man_path
     clips = []
     for f in sorted((LIBDIR / 'clips').glob('*.npz')):
-        d = np.load(f)
+        d = _load_npz_validated(f)
         # 复制到 padded_clips 目录(manifest 相对路径解析)
         dst = man_dir / f.name
         if not dst.exists():
@@ -64,7 +78,7 @@ def render_ref(clip_name, out_path, device='cuda:0', stride=1, env=None):
     if own:
         env = make_env(device)
         env.reset()
-    d = np.load(LIBDIR / 'clips' / f'{clip_name}.npz')
+    d = _load_npz_validated(LIBDIR / 'clips' / f'{clip_name}.npz')
     ent = env.scene['robot']
     import imageio.v2 as imageio
     writer = imageio.get_writer(out_path, fps=int(50 / stride), codec='libx264', quality=8)

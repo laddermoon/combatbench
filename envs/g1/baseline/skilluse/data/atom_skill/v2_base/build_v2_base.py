@@ -17,6 +17,20 @@
 import json, os, subprocess
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = '/data1/mono/things/combatbench/envs/g1/baseline/data/amass/motions_mjcf/amass_core_v1'
 LIB_VIDEOS = '/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_amass_rf/videos'
@@ -52,7 +66,7 @@ def chain_for(name):
     return (name, lambda f: f0 + f, 1, 1.0, os.path.join(LIB_VIDEOS, f'{name}_ref.mp4'))
 
 def extract(npz_path, frame_indices, vel_scale, out_path):
-    d = np.load(npz_path, allow_pickle=True)
+    d = _load_npz_validated(npz_path, allow_pickle=True)
     out = {}
     idx = np.array(frame_indices)
     for k in d.keys():
@@ -89,7 +103,7 @@ def main():
         # 未标起止 = 全 clip(本版实际全部标了,保留语义兜底)
         if ss is None: ss = 0
         src_npz = os.path.join(SRC, src_name + '.npz')
-        total_src = np.load(src_npz)['joint_pos'].shape[0]
+        total_src = _load_npz_validated(src_npz)['joint_pos'].shape[0]
         if se is None:
             # 找到不越界的最大标注帧
             se = ss

@@ -6,6 +6,20 @@ import pickle
 from pathlib import Path
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 from .kinematics import quat_to_exp_map, wxyz_to_xyzw
@@ -14,7 +28,7 @@ FRAME_DIM = 35  # root_pos(3) + root_expmap(3) + joint_pos(29)
 
 
 def load_robostriker_npz(path: str | Path) -> dict[str, np.ndarray]:
-    data = np.load(Path(path), allow_pickle=False)
+    data = _load_npz_validated(Path(path), allow_pickle=False)
     required = [
         "joint_pos", "joint_vel", "body_pos_w", "body_quat_w",
         "body_lin_vel_w", "body_ang_vel_w", "joint_names", "body_names",

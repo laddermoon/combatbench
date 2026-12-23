@@ -2,7 +2,7 @@
 
 Checks, per robostriker validation semantics:
   - every motions_mjcf/amass_core_v1/*.npz has the required
-    mjlab_motion_npz_v1 arrays with correct ndim/channel counts,
+    mjlab_motion_npz_v2 arrays with correct ndim/channel counts,
     finite values, joint/body names matching the manifest order
   - fps == 50 everywhere
   - mirror pairs exist for every base clip and mirrored joints are the
@@ -20,6 +20,20 @@ from pathlib import Path
 
 import imageio.v2 as imageio
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 from PIL import Image, ImageDraw
 
 REQUIRED_ARRAYS = {
@@ -69,7 +83,7 @@ def main() -> None:
     for clip in clips:
         cid = clip.stem
         try:
-            data = np.load(clip)
+            data = _load_npz_validated(clip)
             for key, ndim in REQUIRED_ARRAYS.items():
                 if key not in data or data[key].ndim != ndim:
                     raise ValueError(f"bad/missing array {key}")
@@ -114,7 +128,7 @@ def main() -> None:
         try:
             reader = imageio.get_reader(str(v))
             n = reader.count_frames()
-            T = int(np.load(npz_path)["joint_pos"].shape[0])
+            T = int(_load_npz_validated(npz_path)["joint_pos"].shape[0])
             ok = n == T
             video_checks.append({"video": cid, "frames_video": n,
                                  "frames_npz": T, "ok": ok})

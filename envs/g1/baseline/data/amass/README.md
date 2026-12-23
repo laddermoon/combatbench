@@ -29,7 +29,7 @@ cd /data1/mono/things/combatbench
 mocap/gmr/.venv/bin/python \
   envs/g1/baseline/data/amass/scripts/retarget_core.py [--only SUBSTR]
 
-# 2. cache -> mjlab_motion_npz_v1 (resample 30->50Hz, mirror variants,
+# 2. cache -> mjlab_motion_npz_v2 (resample 30->50Hz, mirror variants,
 #    FK velocities on mjlab g1.xml)  -> 172 base + 172 mirror = 344 npz
 envs/g1/.venv/bin/python \
   envs/g1/baseline/data/amass/scripts/build_mjlab_npz.py [--only SUBSTR]
@@ -47,8 +47,8 @@ envs/g1/.venv/bin/python \
 
 ## Data semantics
 
-Output schema: `mjlab_motion_npz_v1` — identical to the robostriker
-converted assets. Per-clip npz in `motions_mjcf/amass_core_v1/`:
+Output schema: `mjlab_motion_npz_v2`. See `../MOTION_NPZ_V2.md` for the
+mandatory velocity contract and migration provenance. Per-clip npz in `motions_mjcf/amass_core_v1/`:
 
 | key | shape | meaning |
 |---|---|---|
@@ -76,6 +76,14 @@ Conversion semantics — unlike robostriker (pure reorder), this pipeline
   construction (verified ~1e-5 m consistency)
 - videos are rendered for **base clips only** (172); mirrors exist
   only as npz
+
+## Velocity contract
+
+All schema-bearing motion npz files in this tree are `mjlab_motion_npz_v2`.
+Legacy `mjlab_motion_npz_v1` files are rejected because AMASS-lineage v1 files
+stored raw MuJoCo `cvel` while claiming body-COM semantics. See
+`../MOTION_NPZ_V2.md` for the exact contract, conversion formula, backup path,
+and verification summary.
 
 ## Rendering
 

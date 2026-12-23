@@ -6,6 +6,20 @@ from pathlib import Path
 
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 SRC = Path('/data1/mono/things/combatbench/envs/g1/baseline/data/robostriker/motions_mjcf/boxing_20251226')
 OUT = Path('/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_v4')
 FPS = 50.0
@@ -32,7 +46,7 @@ def main():
             f0 = round(s['start'] * FPS)
             for mirror in (False, True):
                 srcname = base + ('_mirror' if mirror else '')
-                d = np.load(SRC / f'{srcname}.npz')
+                d = _load_npz_validated(SRC / f'{srcname}.npz')
                 total = d['joint_pos'].shape[0]
                 assert f0 + nf <= total, f'{srcname}: f0={f0}+nf={nf} > total={total}'
                 out = {k: d[k][f0:f0 + nf] for k in FRAME_KEYS if k in d}

@@ -11,16 +11,31 @@ import argparse, json, multiprocessing as mp, pathlib, sys, time
 
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 COMBATBENCH = pathlib.Path('/data1/mono/things/combatbench')
 CACHE_DIR = COMBATBENCH / 'envs/g1/baseline/data/amass/cache/ik_full'
 OUT_DIR = COMBATBENCH / 'envs/g1/baseline/data/amass/motions_mjcf/amass_full_v1'
 MJLAB_G1_XML = (COMBATBENCH / 'envs/g1/.venv/lib/python3.11'
                 / 'site-packages/mjlab/asset_zoo/robots/unitree_g1/xmls/g1.xml')
 sys.path.insert(0, str(COMBATBENCH / 'envs/g1'))
+from motion_npz_contract import PROVENANCE_GENERATED_V2, SCHEMA_V2
 
 SRC_FPS = 30
 TGT_FPS = 50
-SCHEMA = 'mjlab_motion_npz_v1'
+SCHEMA = SCHEMA_V2
 
 _G = {}
 
@@ -121,7 +136,9 @@ def assemble(root_pos, root_quat, joint_pos, fps):
         body_pos[t] = dd.xpos[1:nb + 1]
         body_quat[t] = dd.xquat[1:nb + 1]
         body_ang[t] = dd.cvel[1:nb + 1, 0:3]
-        body_lin[t] = dd.cvel[1:nb + 1, 3:6]
+        cvel_lin = dd.cvel[1:nb + 1, 3:6]
+        body_lin[t] = cvel_lin - np.cross(
+            body_ang[t], dd.subtree_com[1][None, :] - dd.xipos[1:nb + 1])
     return (joint_pos.astype(np.float32), qvel[:, 6:].astype(np.float32).copy(),
             body_pos, body_quat, body_lin, body_ang)
 
@@ -143,6 +160,7 @@ def write_npz(out, fps, arrays, meta):
         linear_velocity_semantics=np.asarray('body_com_lin_vel_w'),
         angular_velocity_semantics=np.asarray('body_com_ang_vel_w'),
         schema_version=np.asarray(SCHEMA),
+        velocity_provenance=np.asarray(PROVENANCE_GENERATED_V2),
         source_file=np.asarray(meta.get('src_amass', '')),
         clip_meta_json=np.asarray(json.dumps(meta)))
     tmp.rename(out)
@@ -151,7 +169,7 @@ def write_npz(out, fps, arrays, meta):
 def process(task):
     cache_path = pathlib.Path(task)
     try:
-        z = np.load(cache_path, allow_pickle=True)
+        z = _load_npz_validated(cache_path, allow_pickle=True)
         meta = json.loads(str(z['meta_json']))
         cid = meta['clip_id']
         if (OUT_DIR / f'{cid}.npz').exists() and (OUT_DIR / f'{cid}_mirror.npz').exists():

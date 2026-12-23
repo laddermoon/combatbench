@@ -6,6 +6,20 @@ import argparse
 import json
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import sys
 from pathlib import Path
 
@@ -151,7 +165,7 @@ def main() -> None:
     checks["amp_demo_sample_shape"] = list(demo_sample.shape)
     checks["amp_demo_sample_finite"] = _finite(demo_sample)
     first_motion = sorted(Path(args.amp_motion_dir).glob("*.npz"))[0]
-    motion_joint_names = [str(x) for x in np.load(first_motion)["joint_names"].tolist()]
+    motion_joint_names = [str(x) for x in _load_npz_validated(first_motion)["joint_names"].tolist()]
     env_joint_names = [str(x) for x in env.scene[runner.train_side].joint_names]
     checks["amp_joint_names_match_env_order"] = motion_joint_names == env_joint_names
     ego_entity = env.scene[runner.train_side]

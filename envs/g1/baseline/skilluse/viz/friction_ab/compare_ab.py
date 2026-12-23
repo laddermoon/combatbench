@@ -16,6 +16,20 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 BASE = Path('/data1/mono/things/combatbench/envs/g1')
 REF_DIR = BASE / 'baseline/skilluse/data/atom_skill/v2_base/npz'
 RUNS = {p.name: p for p in sorted(Path(__file__).parent.glob('mu*')) if (p / 'rec_npz').exists()}
@@ -37,7 +51,7 @@ def _xml_model():
 
 def fk_feet(npz_path: Path, model, feet_ids, joint_names_xml):
     """kinematic replay → 每帧脚踝位置 (T,2,3)。"""
-    z = np.load(npz_path, allow_pickle=True)
+    z = _load_npz_validated(npz_path, allow_pickle=True)
     jp = z['joint_pos']                       # xml 序 (T,29)
     pos = z['body_pos_w'][:, 0, :]            # pelvis (T,3)
     quat = z['body_quat_w'][:, 0, :]          # (T,4)
@@ -98,14 +112,14 @@ def main():
     tags = list(RUNS.keys())
     for c in clips:
         row = {'clip': c}
-        ref = np.load(REF_DIR / f'{c}.npz', allow_pickle=True) if (REF_DIR / f'{c}.npz').exists() else None
+        ref = _load_npz_validated(REF_DIR / f'{c}.npz', allow_pickle=True) if (REF_DIR / f'{c}.npz').exists() else None
         for tag in tags:
             p = RUNS[tag] / 'rec_npz' / f'{c}.npz'
             r = reports[tag].get(c, '')
             row[f'{tag}_status'] = r
             if not p.exists() or 'ok' not in str(r) and 'terminated' not in str(r):
                 continue
-            z = np.load(p, allow_pickle=True)
+            z = _load_npz_validated(p, allow_pickle=True)
             n = min(len(z['joint_pos']), len(ref['joint_pos'])) if ref is not None else len(z['joint_pos'])
             if ref is not None:
                 jerr = np.sqrt(((z['joint_pos'][:n] - ref['joint_pos'][:n]) ** 2).mean(axis=1))

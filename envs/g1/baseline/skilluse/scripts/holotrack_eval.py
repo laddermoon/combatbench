@@ -11,6 +11,20 @@ import sys
 from pathlib import Path
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 HERE = Path(__file__).parent
@@ -185,7 +199,7 @@ def track_clip(clip_name, out_path, tracker, device='cuda:0', env=None):
     tracker.reset()
     ent = env.scene['robot']
 
-    d = np.load(LIB / 'clips' / f'{clip_name}.npz')
+    d = _load_npz_validated(LIB / 'clips' / f'{clip_name}.npz')
     body_names = list(d['body_names'])
     kp_idx = [body_names.index(n) for n in KEYPOINT_BODIES]
     pelvis_idx = body_names.index('pelvis')

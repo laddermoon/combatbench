@@ -1,4 +1,4 @@
-"""Assemble intermediate IK qpos -> mjlab_motion_npz_v1 clips.
+"""Assemble intermediate IK qpos -> mjlab_motion_npz_v2 clips.
 
 Stage 2 of the amass-core pipeline. For every cache/ik/*.npz:
 
@@ -9,7 +9,7 @@ Stage 2 of the amass-core pipeline. For every cache/ik/*.npz:
   4. mj_forward per frame on the mjlab g1.xml -> body_pos/quat/vel in
      MJCF body order, correct by construction for both variants
   5. write motions_mjcf/amass_core_v1/<clip_id>.npz in the
-     mjlab_motion_npz_v1 schema (same as robostriker)
+     mjlab_motion_npz_v2 schema (same as robostriker)
 
 Run with the g1 venv:
   envs/g1/.venv/bin/python envs/g1/baseline/data/amass/scripts/build_mjlab_npz.py [--only SUBSTR]
@@ -19,6 +19,20 @@ import argparse, hashlib, json, pathlib, sys
 import mujoco
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 HERE = pathlib.Path(__file__).resolve().parent
 DATA_ROOT = HERE.parents[0]                          # baseline/data/amass
 COMBATBENCH = HERE.parents[5]
@@ -27,11 +41,12 @@ MJLAB_G1_XML = (COMBATBENCH / 'envs' / 'g1' / '.venv' / 'lib' / 'python3.11'
                 / 'unitree_g1' / 'xmls' / 'g1.xml')
 sys.path.insert(0, str(COMBATBENCH / 'envs' / 'g1'))
 from mjlab_robostriker.motion import MJCF_BODY_NAMES, MJCF_JOINT_NAMES  # noqa: E402
+from motion_npz_contract import PROVENANCE_GENERATED_V2, SCHEMA_V2  # noqa: E402
 
 SRC_FPS = 30
 TGT_FPS = 50
 OUT_DIR = DATA_ROOT / 'motions_mjcf' / 'amass_core_v1'
-SCHEMA = 'mjlab_motion_npz_v1'
+SCHEMA = SCHEMA_V2
 
 # ---- mirror map: swap left<->right, flip roll/yaw, keep pitch ----
 # axes: pitch=y keep, roll=x flip, yaw=z flip; waist central: same rule,
@@ -103,7 +118,7 @@ def resample(root_pos, root_quat, joint_pos, src_fps, tgt_fps):
 
 
 def assemble(mm, dd, root_pos, root_quat, joint_pos, fps):
-    """FK per frame on the mjlab model -> all mjlab_motion_npz_v1 arrays.
+    """FK per frame on the mjlab model -> all mjlab_motion_npz_v2 arrays.
 
     Velocities: qvel from centered finite differences consistent with
     freejoint semantics via mj_differentiatePos, then cvel after
@@ -144,7 +159,9 @@ def assemble(mm, dd, root_pos, root_quat, joint_pos, fps):
         body_pos[t] = dd.xpos[1:nb + 1]
         body_quat[t] = dd.xquat[1:nb + 1]
         body_ang[t] = dd.cvel[1:nb + 1, 0:3]
-        body_lin[t] = dd.cvel[1:nb + 1, 3:6]
+        cvel_lin = dd.cvel[1:nb + 1, 3:6]
+        body_lin[t] = cvel_lin - np.cross(
+            body_ang[t], dd.subtree_com[1][None, :] - dd.xipos[1:nb + 1])
     return (joint_pos.astype(np.float32), joint_vel, body_pos, body_quat,
             body_lin, body_ang)
 
@@ -165,13 +182,14 @@ def write_npz(out, fps, arrays, meta):
         linear_velocity_semantics=np.asarray('body_com_lin_vel_w'),
         angular_velocity_semantics=np.asarray('body_com_ang_vel_w'),
         schema_version=np.asarray(SCHEMA),
+        velocity_provenance=np.asarray(PROVENANCE_GENERATED_V2),
         source_file=np.asarray(meta.get('src_amass', '')),
         clip_meta_json=np.asarray(json.dumps(meta)),
     )
 
 
 def process(cache_path, mm, dd, perm, sign):
-    z = np.load(cache_path, allow_pickle=True)
+    z = _load_npz_validated(cache_path, allow_pickle=True)
     meta = json.loads(str(z['meta_json']))
     cid = meta['clip_id']
     rp, rq, jp = resample(z['root_pos'], z['root_quat'], z['joint_pos'],

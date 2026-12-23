@@ -32,7 +32,7 @@ The source npz files are Isaac/PhysX articulation-order arrays, not MJCF-order a
 - no coordinate-frame conversion;
 - no quaternion-order conversion.
 
-Output schema: `mjlab_motion_npz_v1`
+Output schema: `mjlab_motion_npz_v2`
 
 Required arrays:
 
@@ -49,6 +49,13 @@ Required arrays:
 | `body_names` | `(30,)` | self-describing MJCF body order |
 
 Important velocity note: the original Isaac arrays correspond closely to **center-of-mass body velocities**, not link-origin velocities. Downstream tracking rewards should therefore compare against MJLab `body_com_lin_vel_w` / `body_com_ang_vel_w` semantics.
+
+## Velocity contract
+
+RoboStriker/Isaac-lineage files retain their source body-COM velocity arrays
+and are marked `velocity_provenance=external_body_com_semantics_validated_v1`.
+They were not numerically converted during the 2026-12-24 v2 migration. See
+`../MOTION_NPZ_V2.md` for the schema rules and validation evidence.
 
 ## Generated local data assets
 

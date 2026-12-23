@@ -10,6 +10,20 @@ import sys
 from pathlib import Path
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
@@ -39,7 +53,7 @@ def load_real_window(clip_idx: int = 2, start: int = 100, length: int = 6):
   global BODY30
   root = Path(__file__).resolve().parents[1] / "data/robostriker/motions_mjcf/boxing_20251226"
   files = sorted(root.glob("*.npz"))
-  d = np.load(files[clip_idx % len(files)])
+  d = _load_npz_validated(files[clip_idx % len(files)])
   BODY30 = tuple(str(n) for n in d["body_names"])
   pos = torch.tensor(d["body_pos_w"][start:start + length], dtype=torch.float32)[None]
   quat = torch.tensor(d["body_quat_w"][start:start + length], dtype=torch.float32)[None]

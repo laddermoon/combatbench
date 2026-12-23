@@ -8,6 +8,20 @@ import math
 from pathlib import Path
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import yaml
 import json
 
@@ -29,7 +43,7 @@ def main():
     for cat, c in doc['categories'].items():
         for e in c['entries']:
             name = e['id']
-            d = np.load(SRC / f'{name}.npz')
+            d = _load_npz_validated(SRC / f'{name}.npz')
             total = d['joint_pos'].shape[0]
             fps = int(d['fps'][0])
             assert abs(fps - FPS) < 1, f'{name}: fps={fps}'

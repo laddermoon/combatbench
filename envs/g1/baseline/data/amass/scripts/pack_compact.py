@@ -19,6 +19,20 @@ import argparse, json, math, multiprocessing as mp, pathlib, time
 
 import numpy as np
 
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
+
 REF_DIM = 71
 CONTROL_DT = 0.02
 
@@ -81,7 +95,7 @@ def fd_central(v, dt):
 
 def clip_ref(path):
     """-> (T,71) float64 or raises. Mirrors MotionLib non-compact semantics."""
-    with np.load(path) as d:
+    with _load_npz_validated(path) as d:
         fps = float(d['fps'][0])
         if not math.isclose(fps, 50.0):
             raise ValueError(f'fps {fps}')

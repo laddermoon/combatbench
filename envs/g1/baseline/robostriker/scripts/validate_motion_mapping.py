@@ -12,6 +12,20 @@ import json
 from pathlib import Path
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 from mjlab_skill.env import make_g1_skill_env
@@ -65,7 +79,7 @@ def main() -> None:
   mjcf_joint_names = list(mapping["mjcf_joint_names"])
   mjcf_body_names = list(mapping["mjcf_body_names"])
 
-  npz = np.load(args.motion_file)
+  npz = _load_npz_validated(args.motion_file)
   required = {
     "joint_pos",
     "joint_vel",

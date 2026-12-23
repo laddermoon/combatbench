@@ -6,6 +6,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 
 GROUP_NAMES = ('L_HAND','R_HAND','L_FOOT','R_FOOT','L_SHIN','R_SHIN')
 CAT_RE = re.compile(r'^[a-z0-9_]+$')
@@ -131,12 +146,11 @@ def validate_against_runtime_artifacts(raw: dict) -> None:
     if not any(int(a['t'])<=s for a in anchors):
         raise ValueError('atom entry 锚点不存在(需要 t<=s)')
     if raw['source']['kind']=='external_elite_format':
-        import numpy as np
-        z=np.load(npz)
+        z=_load_npz_validated(npz)
         if 'fps' in z and int(np.asarray(z['fps']).reshape(-1)[0])!=50:
             raise ValueError('external npz 实际 fps 不是 50')
         base=root/'data/frame_library_elite'
-        ref=np.load(base/'padded_clips'/'accad_m2ma_kicks_g11_roundhouse_leading_right.npz')
+        ref=_load_npz_validated(base/'padded_clips'/'accad_m2ma_kicks_g11_roundhouse_leading_right.npz')
         if 'joint_names' in z and tuple(z['joint_names'].tolist())!=tuple(ref['joint_names'].tolist()):
             raise ValueError('external npz joint_names 与 g1_elite_v1 不一致')
         if int(z['joint_pos'].shape[0]) != int(meta.get('nframes',z['joint_pos'].shape[0])):

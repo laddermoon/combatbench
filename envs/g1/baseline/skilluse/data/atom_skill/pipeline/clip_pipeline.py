@@ -13,6 +13,20 @@ Padding 规则(用户定义):
 """
 import json, math, os
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import cv2
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,7 +64,7 @@ def build_clip(name, annot, out_dir):
     src_name, to_src, vscale = chain_for(name)
     src_npz_path = os.path.join(SRC_NPZ, src_name + '.npz')
     src_vid_path = os.path.join(SRC_VID, src_name + '.mp4')
-    src_len = int(np.load(src_npz_path)['joint_pos'].shape[0])
+    src_len = int(_load_npz_validated(src_npz_path)['joint_pos'].shape[0])
 
     clamped = False
     if name in N_REAL and se is not None and se > N_REAL[name] - 1 and name not in TURNS and name not in GETUPS:
@@ -79,7 +93,7 @@ def build_clip(name, annot, out_dir):
     real_fill = (T - L) - repeated
 
     # ---- npz ----
-    d = np.load(src_npz_path, allow_pickle=True)
+    d = _load_npz_validated(src_npz_path, allow_pickle=True)
     idx = np.array(out_src_idx)
     out = {}
     for k in d.keys():

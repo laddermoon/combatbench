@@ -114,6 +114,15 @@ body_lin_vel_w / body_ang_vel_w / joint_pos / joint_vel (n,W,29,**LIBRARY 顺序
 或 harness 全局帧号。该时间用 float64 由整数 sample index 构造,保证相邻控制步的
 future/current key 可以精确对齐。
 
+#### 1.5.2 reference velocity schema contract
+
+`RawRefWindow.frames['body_lin_vel_w']` 必须是 `mjlab_motion_npz_v2` 的
+单 body COM 世界系线速度;adapter 不得假设它是 raw MuJoCo `cvel`、link-origin
+velocity 或 whole-body COM velocity。baseline loader 会拒绝 legacy
+`mjlab_motion_npz_v1`;如果 adapter 需要 link-origin velocity,必须像
+`mc_tensor_adapter` 一样显式执行 body-COM → link-origin 刚体变换,并证明该变换
+与 MuJoCo Jacobian 一致。
+
 ### 1.6 历史管理:lazy bootstrap(v0.2 新增,基类已实现)
 
 ```python

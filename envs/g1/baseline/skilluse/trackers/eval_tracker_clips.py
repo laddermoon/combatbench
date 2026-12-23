@@ -1,7 +1,7 @@
-"""批量评测 tracker 对 mjlab_motion_npz_v1 clips 的物理跟踪质量。
+"""批量评测 tracker 对 mjlab_motion_npz_v2 clips 的物理跟踪质量。
 
 输入是一个包含 ``*.npz`` 的 clip 目录。每个 npz 应符合
-``mjlab_motion_npz_v1``(50Hz、wxyz、MJCF 关节/刚体命名;线速度为 COM 语义),
+``mjlab_motion_npz_v2``(50Hz、wxyz、MJCF 关节/刚体命名;线速度为 COM 语义),
 例如 ``data/atom_skill/pipeline/out_elite/npz``。
 
 流程:
@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import subprocess
@@ -38,6 +39,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+
+def _load_npz_validated(*args, **kwargs):
+    import sys as _sys
+    from pathlib import Path as _Path
+    for _parent in _Path(__file__).resolve().parents:
+        if (_parent / 'motion_npz_contract.py').is_file():
+            if str(_parent) not in _sys.path:
+                _sys.path.insert(0, str(_parent))
+            break
+    from motion_npz_contract import validate_mjlab_motion_npz
+    _z = np.load(*args, **kwargs)
+    validate_mjlab_motion_npz(_z, str(args[0]) if args else '<np.load>')
+    return _z
 import torch
 
 HERE = Path(__file__).resolve().parent
@@ -47,6 +62,11 @@ if str(HERE) not in sys.path:
 if str(G1_ROOT) not in sys.path:
     sys.path.insert(0, str(G1_ROOT))
 
+from motion_npz_contract import (  # noqa: E402
+    PROVENANCE_GENERATED_V2,
+    SCHEMA_V2,
+    validate_mjlab_motion_npz,
+)
 from tracker_base import (  # noqa: E402
     TRACKERS,
     HarnessActionSpec,
@@ -74,6 +94,8 @@ REQUIRED_KEYS = (
 class ReferenceClip:
     path: Path
     name: str
+    sha256: str
+    velocity_provenance: str
     fps: float
     joint_pos: np.ndarray       # (T,29), canonical/entity joint order
     joint_vel: np.ndarray       # (T,29), canonical/entity joint order
@@ -111,21 +133,21 @@ def _as_names(arr) -> tuple[str, ...]:
 
 
 def load_reference_clip(path: Path, entity_joint_names: tuple[str, ...]) -> ReferenceClip:
-    """Load and canonicalize one mjlab_motion_npz_v1 clip.
+    """Load and canonicalize one mjlab_motion_npz_v2 clip.
 
     Canonicalization is deliberately explicit:
       * joints are reordered by name into entity/action order;
       * bodies are reordered so pelvis is index 0 (renderer contract);
       * velocities must use the schema's COM semantics because they initialize physics.
     """
-    z = np.load(path, allow_pickle=False)
+    z = _load_npz_validated(path, allow_pickle=False)
+    validate_mjlab_motion_npz(z, str(path))
+    clip_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    velocity_provenance = _np_scalar_str(z['velocity_provenance'])
     missing = [k for k in REQUIRED_KEYS if k not in z]
     if missing:
         raise ValueError(f'{path.name}: missing keys {missing}')
 
-    schema = _np_scalar_str(z['schema_version']) if 'schema_version' in z else ''
-    if schema and schema != 'mjlab_motion_npz_v1':
-        raise ValueError(f'{path.name}: unsupported schema_version {schema!r}')
     quat_conv = _np_scalar_str(z['quaternion_convention']) if 'quaternion_convention' in z else 'wxyz'
     if quat_conv != 'wxyz':
         raise ValueError(f'{path.name}: unsupported quaternion_convention {quat_conv!r}')
@@ -182,6 +204,8 @@ def load_reference_clip(path: Path, entity_joint_names: tuple[str, ...]) -> Refe
     return ReferenceClip(
         path=path,
         name=path.stem,
+        sha256=clip_sha256,
+        velocity_provenance=velocity_provenance,
         fps=fps,
         joint_pos=joint_pos0[:, jperm].copy(),
         joint_vel=joint_vel0[:, jperm].copy(),
@@ -213,7 +237,8 @@ def write_reference_npz(clip: ReferenceClip, dst: Path) -> None:
         quaternion_convention=np.asarray('wxyz'),
         linear_velocity_semantics=np.asarray('body_com_lin_vel_w'),
         angular_velocity_semantics=np.asarray('body_com_ang_vel_w'),
-        schema_version=np.asarray('mjlab_motion_npz_v1'),
+        schema_version=np.asarray(SCHEMA_V2),
+        velocity_provenance=np.asarray(clip.velocity_provenance),
         source_file=np.asarray(str(clip.path)),
     )
 
@@ -320,7 +345,8 @@ def write_tracked_npz(records: list[dict[str, np.ndarray]], dst: Path,
         quaternion_convention=np.asarray('wxyz'),
         linear_velocity_semantics=np.asarray('body_com_lin_vel_w'),
         angular_velocity_semantics=np.asarray('body_com_ang_vel_w'),
-        schema_version=np.asarray('mjlab_motion_npz_v1'),
+        schema_version=np.asarray(SCHEMA_V2),
+        velocity_provenance=np.asarray(PROVENANCE_GENERATED_V2),
     )
 
 
@@ -703,7 +729,7 @@ def fmt(x) -> str:
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--clip-dir', type=Path, required=True, help='directory containing mjlab_motion_npz_v1 *.npz clips')
+    p.add_argument('--clip-dir', type=Path, required=True, help='directory containing mjlab_motion_npz_v2 *.npz clips')
     p.add_argument('--out-dir', type=Path, required=True, help='output directory')
     p.add_argument('--tracker', default='supermimic', help='registered tracker adapter name')
     p.add_argument('--checkpoint', default=None, help='optional tracker checkpoint override')
@@ -762,7 +788,8 @@ def main() -> int:
                             auto_reset=False, render_mode=None)
     rows: list[dict] = []
     try:
-        first_probe = np.load(clip_files[0], allow_pickle=False)
+        first_probe = _load_npz_validated(clip_files[0], allow_pickle=False)
+        validate_mjlab_motion_npz(first_probe, str(clip_files[0]))
         probe_joint_names = _as_names(first_probe['joint_names'])
         # The temporary spec uses probe names only for validation; canonical order comes from env.
         ent = env.scene['robot']
@@ -787,7 +814,14 @@ def main() -> int:
             metrics_npz = dirs['metrics_npz'] / f'{clip.name}.npz'
             ref_npz = dirs['ref_npz'] / f'{clip.name}.npz'
 
-            if not ref_npz.exists() or args.overwrite:
+            ref_current = ref_npz.exists()
+            if ref_current:
+                try:
+                    with np.load(ref_npz, allow_pickle=False) as existing_ref:
+                        validate_mjlab_motion_npz(existing_ref, str(ref_npz))
+                except Exception:
+                    ref_current = False
+            if not ref_current or args.overwrite:
                 write_reference_npz(clip, ref_npz)
 
             if metrics_json.exists() and track_npz.exists() and metrics_npz.exists() and not args.overwrite:
@@ -799,6 +833,7 @@ def main() -> int:
                     row.get('clip') == clip.name
                     and row.get('status') == 'ok'
                     and row.get('metrics_schema_version') == METRICS_SCHEMA_VERSION
+                    and row.get('clip_sha256') == clip.sha256
                 )
                 if cache_ok:
                     rows.append(row)
@@ -812,6 +847,7 @@ def main() -> int:
                     track_npz, metrics_json, metrics_npz,
                     args.fall_height, args.stop_on_fall,
                 )
+                row['clip_sha256'] = clip.sha256
                 row['wall_time_s'] = float(time.time() - t0)
                 write_json(metrics_json, row)
                 rows.append(row)
