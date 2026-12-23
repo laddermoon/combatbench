@@ -187,7 +187,16 @@ class LeagueCombatVecEnv(MacroCombatVecEnv):
         from specialist_common import attack_clip_ids
         from strike_parts import seat_group_matrix
         from strike_scoring import StrikeScorer
-        groups, _windows = seat_group_matrix()
+        if (self.h.libdir / 'v3_library.json').exists():
+            import os
+            from skill_spec import load_skill_spec
+            from v3_strike import seat_group_matrix_from_skill
+            spec_path = os.environ.get('V3_SKILL_SPEC')
+            if not spec_path:
+                raise RuntimeError('V3 dynamic library 需要环境变量 V3_SKILL_SPEC 指向 Skill Package')
+            groups = seat_group_matrix_from_skill(load_skill_spec(spec_path))
+        else:
+            groups, _windows = seat_group_matrix()
         self.scorer = StrikeScorer(self.num_envs, self.h.atom_tab, attack_clip_ids(),
                                    torch.as_tensor(groups), self.device)
         # 攻击者配置:攻击席位 = 学习者自己(robot_a,固定席位);

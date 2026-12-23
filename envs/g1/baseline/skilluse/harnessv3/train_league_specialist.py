@@ -75,6 +75,10 @@ def update_defender_escape(is_defender: bool, gen: int, d_mean: float,
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument('--agent-id', type=int, required=True)
+    p.add_argument('--attacker-tracker', default='supermimic')
+    p.add_argument('--defender-tracker', default='supermimic')
+    p.add_argument('--attacker-checkpoint', default=None)
+    p.add_argument('--defender-checkpoint', default=None)
     p.add_argument('--sync-dir', required=True)
     p.add_argument('--run-dir', required=True)
     p.add_argument('--num-envs', type=int, default=1024)
@@ -196,7 +200,10 @@ def main():
         seed_offset=917,
         w_dist=0.02, d_free=0.7,
         r_down=args.r_down, c_idle=args.c_idle, d_atk=args.d_atk, w_fs=args.w_fs,
-        trunc_min=args.trunc_min, trunc_max=args.trunc_max)
+        trunc_min=args.trunc_min, trunc_max=args.trunc_max,
+        tracker_pair=(((args.attacker_tracker,args.attacker_checkpoint),(args.defender_tracker,args.defender_checkpoint))
+                      if args.agent_id != n_attack else
+                      ((args.defender_tracker,args.defender_checkpoint),(args.attacker_tracker,args.attacker_checkpoint))))
     print(f'[league-spec{args.agent_id}|{role}] env ready: legal={len(legal)} '
           f'nenv={args.num_envs} seed={seed} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)
 
