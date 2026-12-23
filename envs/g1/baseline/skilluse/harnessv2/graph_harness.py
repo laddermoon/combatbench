@@ -352,7 +352,6 @@ class GraphHarness:
             if cat not in POOL_CATS:
                 continue
             d = _load_npz_validated(self.libdir / 'padded_clips' / f"{m['name']}.npz", allow_pickle=True)
-            validate_mjlab_motion_npz(d, str(self.libdir / 'padded_clips' / f"{m['name']}.npz"))
             L = m.get('L_annotated', m['nframes'])
             jp = torch.as_tensor(np.array(d['joint_pos'][:L]), dtype=torch.float32)
             jv = torch.as_tensor(np.array(d['joint_vel'][:L]), dtype=torch.float32)
