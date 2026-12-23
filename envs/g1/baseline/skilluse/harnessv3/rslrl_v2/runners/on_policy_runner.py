@@ -78,6 +78,7 @@ class OnPolicyRunner:
         total_it = start_it + num_learning_iterations
         for it in range(start_it, total_it):
             start = time.time()
+            nan_accum = None
             # Rollout
             with torch.inference_mode():
                 for _ in range(self.cfg["num_steps_per_env"]):
@@ -88,9 +89,14 @@ class OnPolicyRunner:
                     actions = self.alg.act(obs, mask_bias=mask_bias, free=free)
                     # Step the environment
                     obs, rewards, dones, extras = self.env.step(actions.to(self.env.device))
-                    # Check for NaN values from the environment
+                    # Check for NaN values from the environment——逐 step 异步累积为设备端
+                    # 标志,迭代末单次 host sync(原实现每 step 多次布尔取值,同步点数以千计)。
                     if self.cfg.get("check_for_nan", True):
-                        check_nan(obs, rewards, dones)
+                        if nan_accum is None:
+                            nan_accum = torch.zeros((), dtype=torch.bool, device=self.device)
+                        for _t in obs.values():
+                            nan_accum |= torch.isnan(_t).any()
+                        nan_accum |= torch.isnan(rewards).any()
                     # Move to device
                     obs, rewards, dones = (obs.to(self.device), rewards.to(self.device), dones.to(self.device))
                     # Process the step
@@ -100,6 +106,11 @@ class OnPolicyRunner:
                     # Book keeping
                     self.logger.process_env_step(rewards, dones, extras, intrinsic_rewards)
 
+                if nan_accum is not None and bool(nan_accum):
+                    raise ValueError(
+                        "The environment returned NaN values during rollout (obs/rewards/dones). "
+                        "This usually indicates a bug in step() or reset()."
+                    )
                 stop = time.time()
                 collect_time = stop - start
                 start = stop

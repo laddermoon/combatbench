@@ -139,10 +139,25 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
             self._contact_forces_wp = wp.zeros(self._ncon_alloc, dtype=wp.spatial_vector, device=device_wp)
 
         nworld = int(self._data.nworld)
-        self.step_hits = torch.zeros(nworld, 2, NGRP, 4, dtype=torch.bool, device=device)
+        # 零同步 scatter 布局:尾部追加一行哑行,未匹配接触的写入重定向至此永不读取;
+        # step_hits 是前 nworld 行的视图,scattering 原位生效,无需拷贝。
+        self._hits_buf = torch.zeros(nworld + 1, 2, NGRP, 4, dtype=torch.bool, device=device)
+        self._fhits_buf = torch.zeros(nworld + 1, 2, NGRP, 4, dtype=torch.bool, device=device)
+        self.step_hits = self._hits_buf[:nworld]
         self.step_hits_prereset = torch.zeros(nworld, 2, NGRP, 4, dtype=torch.bool, device=device)
-        self.step_force_hits = torch.zeros(nworld, 2, NGRP, 4, dtype=torch.bool, device=device)
+        self.step_force_hits = self._fhits_buf[:nworld]
         self.step_force_hits_prereset = torch.zeros(nworld, 2, NGRP, 4, dtype=torch.bool, device=device)
+        # 通道 c = d*NGRP+g 的 striker/target 位表(dim1 方向 × dim2 击打组的展平顺序,
+        # 与 step_hits 内存布局 [nworld,2,NGRP,4] 一致:lin = row*2*NGRP*4 + c*4 + cls)。
+        sbits, tbits = [], []
+        for d in (0, 1):
+            for g in range(NGRP):
+                sbits.append(1 << ((0 if d == 0 else NGRP) + g))
+                tbits.append(1 << (2 * NGRP + (1 if d == 0 else 0)))
+        self._sbits = torch.tensor(sbits, dtype=torch.int32, device=device).unsqueeze(1)
+        self._tbits = torch.tensor(tbits, dtype=torch.int32, device=device).unsqueeze(1)
+        self._chan_base = (torch.arange(2 * NGRP, device=device, dtype=torch.long) * 4).unsqueeze(1)
+        self._nworld = nworld
         self._substep_in_control = 0
 
     def reset(self, env_ids=None) -> None:
@@ -172,37 +187,43 @@ class StrikeContactSensor(Sensor[dict[str, torch.Tensor]]):
         worldid = wp.to_torch(self._data.contact.worldid).long()
         nacon = wp.to_torch(self._data.nacon).reshape(-1)[0]
         # step_hits 不滤力(碰到即记);step_force_hits 另按 HIT_FORCE_N 过滤(V2.2.1 起)。
+        # 零同步实现:全通道(2 方向 × 6 组 = 12)向量化一次折叠,无任何 .any()/布尔索引
+        # host sync——未匹配接触重定向到哑行,写值恒为 True 故并发同址无竞态。
         valid = self._contact_ids_torch < nacon
-        if not bool(valid.any()):
-            self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
-            return
-        safe0 = torch.where(valid, geom[:, 0], torch.zeros_like(geom[:, 0]))
-        safe1 = torch.where(valid, geom[:, 1], torch.zeros_like(geom[:, 1]))
-        role0 = self._roles[safe0]
-        role1 = self._roles[safe1]
-
-        # 方向 d=0: robot_a 攻击 robot_b——striker bit0-5,目标有效 bit13;
-        # 方向 d=1: robot_b 攻击 robot_a——striker bit6-11,目标有效 bit12。
-        # 目标层由 _tiers 查表(1-4)→ dim3 索引 tier-1。
-        for d in (0, 1):
-            s_base = 0 if d == 0 else NGRP
-            tbit = 1 << (2 * NGRP + (1 if d == 0 else 0))
-            for g in range(NGRP):
-                sbit = 1 << (s_base + g)
-                m01 = valid & ((role0 & sbit) != 0) & ((role1 & tbit) != 0)
-                m10 = valid & ((role1 & sbit) != 0) & ((role0 & tbit) != 0)
-                m = m01 | m10
-                if not bool(m.any()):
-                    continue
-                tgt_geom = torch.where(m01, geom[:, 1], geom[:, 0])
-                cls = self._tiers[torch.where(valid, tgt_geom, torch.zeros_like(tgt_geom))][m] - 1   # [k] ∈ 0..3
-                rows = worldid[m]
-                self.step_hits[rows, d, g, cls] = True
-                mf = m & (force_mag > self.cfg.force_thresh)
-                if bool(mf.any()):
-                    cls_f = self._tiers[torch.where(valid & mf, tgt_geom, torch.zeros_like(tgt_geom))][mf] - 1
-                    self.step_force_hits[worldid[mf], d, g, cls_f] = True
+        self._fold_zero_sync(geom, worldid, valid, force_mag)
         self._substep_in_control = (self._substep_in_control + 1) % self.cfg.decimation
+
+    def _fold_zero_sync(self, geom, worldid, valid, force_mag) -> None:
+        """12 通道向量化接触折叠——零 host sync,语义与原逐通道循环逐比特一致。
+
+        geom/worldid/force_mag 可以含无效槽(nacon 之外)的任意垃圾值:所有查表前先
+        clamp/重定向,垃圾只进哑行。matched 写入恒为 True,index_put 非累积亦安全。
+        """
+        ngeom = self._roles.shape[0]
+        rows = torch.where(valid, worldid, torch.zeros_like(worldid))          # [K] 无效→0(写 0 值无妨,反正重定向)
+        g0 = geom[:, 0].clamp(0, ngeom - 1)
+        g1 = geom[:, 1].clamp(0, ngeom - 1)
+        role0 = self._roles[g0].unsqueeze(0)                                   # [1,K] int32
+        role1 = self._roles[g1].unsqueeze(0)
+        s0 = (role0 & self._sbits) != 0                                        # [12,K] geom0 作 striker
+        s1 = (role1 & self._sbits) != 0
+        t0 = (role0 & self._tbits) != 0                                        # geom0 作有效目标
+        t1 = (role1 & self._tbits) != 0
+        v = valid.unsqueeze(0)
+        m01 = v & s0 & t1                                                      # geom0 打 geom1
+        m10 = v & s1 & t0                                                      # geom1 打 geom0
+        m = m01 | m10                                                          # [12,K]
+        tgt = torch.where(m01, g1.unsqueeze(0), g0.unsqueeze(0))               # 被打的一方 geom
+        cls = self._tiers[tgt] - 1                                             # [12,K] ∈ {-1..3};tbit 保证 matched 时 ∈ 0..3
+        lin = rows.unsqueeze(0) * (2 * NGRP * 4) + self._chan_base + cls       # [12,K] 展平索引
+        dummy = torch.full((), self._nworld * 2 * NGRP * 4, dtype=torch.long, device=lin.device)
+        lin_safe = torch.where(m, lin, dummy)
+        flat = lin_safe.reshape(-1)
+        ones = torch.ones(flat.numel(), dtype=torch.bool, device=lin.device)
+        self._hits_buf.view(-1).index_put_((flat,), ones)
+        mf = m & (force_mag.unsqueeze(0) > self.cfg.force_thresh)
+        lin_f = torch.where(mf, lin, dummy).reshape(-1)
+        self._fhits_buf.view(-1).index_put_((lin_f,), ones)
 
     def _compute_data(self) -> dict[str, torch.Tensor]:
         return {'step_hits': self.step_hits.clone(), 'step_force_hits': self.step_force_hits.clone()}

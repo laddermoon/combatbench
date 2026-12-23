@@ -219,19 +219,23 @@ class CombatDamageSensor(Sensor[dict[str, torch.Tensor]]):
     dmg_b = torch.where(hit_b, base_damage * weight_b, torch.zeros_like(base_damage))
     dmg_a = torch.where(hit_a, base_damage * weight_a, torch.zeros_like(base_damage))
 
-    idx_b = worldid[hit_b]
-    idx_a = worldid[hit_a]
-    self.damage_taken_b_total.index_add_(0, idx_b, dmg_b[hit_b])
-    self.damage_taken_b_step.index_add_(0, idx_b, dmg_b[hit_b])
-    self.hp_b.index_add_(0, idx_b, -dmg_b[hit_b])
-    self.hit_count_taken_b_total.index_add_(0, idx_b, torch.ones_like(dmg_b[hit_b]))
-    self.hit_count_taken_b_step.index_add_(0, idx_b, torch.ones_like(dmg_b[hit_b]))
+    # 零同步 scatter:全量 index_add,非命中项贡献精确 0.0/0(x+0.0 逐比特恒等,
+    # 命中子集与原布尔索引版本同序,故结果逐比特一致);行索引先按 valid 重定向到 0,
+    # 该行的零增量不改变任何语义。布尔掩码索引的 host sync 已消除。
+    rows = torch.where(valid, worldid, torch.zeros_like(worldid))
+    cnt_b = hit_b.to(dmg_b.dtype)
+    cnt_a = hit_a.to(dmg_a.dtype)
+    self.damage_taken_b_total.index_add_(0, rows, dmg_b)
+    self.damage_taken_b_step.index_add_(0, rows, dmg_b)
+    self.hp_b.index_add_(0, rows, -dmg_b)
+    self.hit_count_taken_b_total.index_add_(0, rows, cnt_b)
+    self.hit_count_taken_b_step.index_add_(0, rows, cnt_b)
 
-    self.damage_taken_a_total.index_add_(0, idx_a, dmg_a[hit_a])
-    self.damage_taken_a_step.index_add_(0, idx_a, dmg_a[hit_a])
-    self.hp_a.index_add_(0, idx_a, -dmg_a[hit_a])
-    self.hit_count_taken_a_total.index_add_(0, idx_a, torch.ones_like(dmg_a[hit_a]))
-    self.hit_count_taken_a_step.index_add_(0, idx_a, torch.ones_like(dmg_a[hit_a]))
+    self.damage_taken_a_total.index_add_(0, rows, dmg_a)
+    self.damage_taken_a_step.index_add_(0, rows, dmg_a)
+    self.hp_a.index_add_(0, rows, -dmg_a)
+    self.hit_count_taken_a_total.index_add_(0, rows, cnt_a)
+    self.hit_count_taken_a_step.index_add_(0, rows, cnt_a)
 
     self.hp_a.clamp_(min=0.0)
     self.hp_b.clamp_(min=0.0)
