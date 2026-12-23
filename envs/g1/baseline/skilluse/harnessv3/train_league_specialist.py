@@ -83,6 +83,7 @@ def parse_args():
     p.add_argument('--sync-dir', required=True)
     p.add_argument('--run-dir', required=True)
     p.add_argument('--num-envs', type=int, default=1024)
+    p.add_argument('--num-steps', type=int, default=16, help='每 env 每 update 的 macro 步数(PPO rollout 长度)')
     p.add_argument('--device', default='cuda:0')
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--seat-list', type=str, default='',
@@ -259,7 +260,7 @@ def main():
           f'nenv={args.num_envs} seed={seed} trunc=[{args.trunc_min},{args.trunc_max}]', flush=True)
 
     from rslrl_v2.runners.on_policy_runner import OnPolicyRunner
-    cfg = make_cfg(n_choices=env.n_choices)
+    cfg = make_cfg(n_choices=env.n_choices, num_steps=args.num_steps)
     runner = OnPolicyRunner(env, cfg, log_dir=str(run_dir), device=args.device)
     print(f'[league-spec{args.agent_id}|{role}] runner ready', flush=True)
 

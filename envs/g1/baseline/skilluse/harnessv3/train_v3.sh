@@ -3,7 +3,7 @@ set -euo pipefail
 
 SKILL=""; ATK=supermimic; DEF=supermimic; ATK_CKPT=""; DEF_CKPT=""
 RUN_ROOT=""; GPUS="0,1"; SEED=0; NENVS=""; SMOKE=0
-GEN_COUNT=16; UPDATES_PER_GEN=50
+GEN_COUNT=16; UPDATES_PER_GEN=50; NSTEPS=16
 while [[ $# -gt 0 ]]; do case "$1" in
   --skill) SKILL="$2"; shift 2;;
   --atk-tracker) ATK="$2"; shift 2;;
@@ -14,6 +14,7 @@ while [[ $# -gt 0 ]]; do case "$1" in
   --gpus) GPUS="$2"; shift 2;;
   --seed) SEED="$2"; shift 2;;
   --num-envs) NENVS="$2"; shift 2;;
+  --num-steps) NSTEPS="$2"; shift 2;;
   --gen-count) GEN_COUNT="$2"; shift 2;;
   --updates-per-gen) UPDATES_PER_GEN="$2"; shift 2;;
   --smoke) SMOKE=1; shift;;
@@ -48,13 +49,13 @@ SYNC="$RUN_ROOT/sync"
 mkdir -p "$SYNC" "$RUN_ROOT/attacker" "$RUN_ROOT/defender"
 cp "$SKILL" "$RUN_ROOT/skill_spec.yaml"
 
-PYTHONPATH="$H3" "$PY" - "$RUN_ROOT" "$SKILL" "$DYNLIB" "$ATK" "$ATK_CKPT" "$DEF" "$DEF_CKPT" "$SEED" "$NENVS" "$SMOKE" "$GEN_COUNT" "$UPDATES_PER_GEN" <<'PYCFG'
+PYTHONPATH="$H3" "$PY" - "$RUN_ROOT" "$SKILL" "$DYNLIB" "$ATK" "$ATK_CKPT" "$DEF" "$DEF_CKPT" "$SEED" "$NENVS" "$SMOKE" "$GEN_COUNT" "$UPDATES_PER_GEN" "$NSTEPS" <<'PYCFG'
 import sys,json,subprocess
 from pathlib import Path
 from skill_spec import load_skill_spec
 from tracker_meta import tracker_meta
 
-run,skillp,dynlib,atk,atk_ck,dfc,def_ck,seed,nenvs,smoke,gens,updates=sys.argv[1:]
+run,skillp,dynlib,atk,atk_ck,dfc,def_ck,seed,nenvs,smoke,gens,updates,nsteps=sys.argv[1:]
 repo=Path('/data1/mono/things/combatbench')
 spec=load_skill_spec(skillp)
 v3=json.load(open(Path(dynlib)/'v3_library.json'))
@@ -82,7 +83,7 @@ cfg={
    'base_seed':int(seed),'num_envs':int(nenvs),'smoke':smoke=='1',
    'gen_count':int(gens),'updates_per_gen':int(updates),
    'trunc_min':150,'trunc_max':300,
-   'ppo':{'gamma':0.995,'lambda':0.97,'num_steps':16},
+   'ppo':{'gamma':0.995,'lambda':0.97,'num_steps':int(nsteps)},
    'pfsp':{'p':2.0,'eta':0.1,'attack_defender_prob':1.0,'ledger_decay':0.7,'ledger_n0':4.0},
  },
  'seat_role_map':{'0':'attacker','1':'defender'},
@@ -93,7 +94,7 @@ PYCFG
 
 IFS=',' read -r G0 G1 <<< "$GPUS"; G1=${G1:-$G0}
 COMMON=(--sync-dir "$SYNC" --num-envs "$NENVS" --seed "$SEED"
-        --gen-count "$GEN_COUNT" --updates-per-gen "$UPDATES_PER_GEN"
+        --gen-count "$GEN_COUNT" --updates-per-gen "$UPDATES_PER_GEN" --num-steps "$NSTEPS"
         --attacker-tracker "$ATK" --defender-tracker "$DEF")
 [[ -n "$ATK_CKPT" ]] && COMMON+=(--attacker-checkpoint "$ATK_CKPT")
 [[ -n "$DEF_CKPT" ]] && COMMON+=(--defender-checkpoint "$DEF_CKPT")
