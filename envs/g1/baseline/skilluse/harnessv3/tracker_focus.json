@@ -1,126 +1,32 @@
 {
- "schema": "combatbench.tracker-focus/v1",
- "updated": "2026-12-23",
- "notes": "EXP003/EXP005 关注 tracker 清单。supermimic 为 baseline 参照与 defender 固定件。checkpoint_sha256 为静态解析权重(与 adapter 实际加载一致);tracking_eval 指向 elite clips 跟踪质量评测目录; sweep_run 为 EXP005 攻击侧扫描 run 根。",
+ "schema": "combatbench.tracker-focus/v2",
+ "updated": "2026-12-24",
+ "notes": "全量可用 tracker 清单(v2, 时钟/速度修复后)。supermimic 为 baseline 与 defender 固定件。tracking_eval_v2 指向 v2 npz 跟踪评测;EXP005-fix 扫描 run 前缀 atkscanfx_。gencoord 为研发 toy 不参与。",
  "baseline_defender": "supermimic",
  "skill_baseline": "elite_m2ma_kicks_g11_roundhouse_leading_right",
  "trackers": {
-  "teleopit": {
-   "family": "teleopit",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/teleopit",
-   "mc_repo": "MotionChallenge-teleopit",
-   "checkpoint": "/data1/dev/tracker_scout/materials/teleopit/checkpoints/policy.onnx",
-   "checkpoint_sha256": "1ebd341d9193e1c49a986450f6043ba1a9473ad46636ce0bcb1c7755c856e0de",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/teleopit",
-   "sweep_run": null
+  "any2track-v2": {
+   "family": "any2track-v2",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/any2track_v2",
+   "mc_repo": "MotionChallenge-any2track-v2",
+   "checkpoint": "/data1/dev/tracker_scout/materials/any2track-v2/checkpoints/policy.onnx",
+   "checkpoint_sha256": "1320bddd4b981876e84243c0d336c8eaef57e202499b694cfbdc626fab3972c1",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/any2track-v2"
   },
-  "sonic-original": {
-   "family": "sonic",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/sonic_original",
-   "mc_repo": "MotionChallenge-sonic-original",
-   "checkpoint": "/data1/dev/tracker_scout/materials/sonic-original/checkpoints/policy.onnx",
-   "checkpoint_sha256": "c7241a123eaa36b5d64bad19540efde93cac1ad443bd4572fd12ca99898118ed",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/sonic-original",
-   "sweep_run": null
+  "bfm-zero": {
+   "family": "bfm-zero",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/bfm_zero",
+   "mc_repo": "MotionChallenge-bfm-zero",
+   "checkpoint": "/data1/dev/tracker_scout/mc_cache/original/966458bbac32f409b6d82b3cbc4659d688ac5bd2a59d39f272d22a214df89150/policy.onnx",
+   "checkpoint_sha256": "966458bbac32f409b6d82b3cbc4659d688ac5bd2a59d39f272d22a214df89150",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/bfm-zero"
   },
-  "sonic-low-latency": {
-   "family": "sonic",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/sonic_low_latency",
-   "mc_repo": "MotionChallenge-sonic-low-latency",
-   "checkpoint": "/data1/dev/tracker_scout/materials/sonic-low-latency/checkpoints/policy.onnx",
-   "checkpoint_sha256": "c4ac2e74045e7cbfb568f15e6bf47ea7ce023df7a94322af50be223e0a628bab",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/sonic-low-latency",
-   "sweep_run": null
-  },
-  "sonic-v1-1": {
-   "family": "sonic",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/sonic_v1_1",
-   "mc_repo": "MotionChallenge-sonic-v1-1",
-   "checkpoint": "/data1/dev/tracker_scout/materials/sonic-v1-1/checkpoints/policy.onnx",
-   "checkpoint_sha256": "34bae8570d4a4421a5391a5c2befd745d4a02d182ec539e5f9da44c091c67509",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/sonic-v1-1",
-   "sweep_run": null
-  },
-  "protomotions": {
-   "family": "protomotions",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/protomotions",
-   "mc_repo": "MotionChallenge-protomotions",
-   "checkpoint": "/data1/dev/tracker_scout/materials/protomotions/checkpoints/policy.onnx",
-   "checkpoint_sha256": "a59baa3e04a951e5cf0b4cc68f24ebaafa9272714226618b99a5017dfc805b4c",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/protomotions",
-   "sweep_run": null
-  },
-  "mosaic": {
-   "family": "mosaic",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/mosaic",
-   "mc_repo": "MotionChallenge-mosaic",
-   "checkpoint": "/data1/dev/tracker_scout/materials/mosaic/checkpoints/gmt.onnx",
-   "checkpoint_sha256": "d6e124126a1b3e4fd3cc75e820fc0a4e170aa66ab297290fa1a3f1495fa07f3d",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/mosaic",
-   "sweep_run": null
-  },
-  "mimic-lite": {
-   "family": "mimic-lite",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/mimic_lite",
-   "mc_repo": "MotionChallenge-mimic-lite",
-   "checkpoint": "/data1/dev/tracker_scout/materials/mimic-lite/ppo/policy.onnx",
-   "checkpoint_sha256": "031b8d67557795d86e4ed3f30e7a707414534feba65f330c64f1b07a1f5c7a0b",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/mimic-lite",
-   "sweep_run": null
-  },
-  "holomotion": {
-   "family": "holomotion",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion",
-   "mc_repo": "MotionChallenge-holomotion",
-   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion/checkpoints/policy.onnx",
-   "checkpoint_sha256": "859174937272747e762075db482e2b8d05d40dacb3a09884fc9d7d42086bbffe",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/holomotion",
-   "sweep_run": "/data1/dev/combatbench_v3/runs/atkscan_holomotion"
-  },
-  "holomotion-v1-3-1": {
-   "family": "holomotion",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_3_1",
-   "mc_repo": "MotionChallenge-holomotion-v1-3-1",
-   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-3-1/checkpoints/policy.onnx",
-   "checkpoint_sha256": "ae28e8e9bf39bc752e82ade5e0ea0436689dafa07af41fa39af696f6f6a2bbfe",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/holomotion-v1-3-1",
-   "sweep_run": "/data1/dev/combatbench_v3/runs/atkscan_holomotion_v1_3_1"
-  },
-  "holomotion-v1-3-2": {
-   "family": "holomotion",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_3_2",
-   "mc_repo": "MotionChallenge-holomotion-v1-3-2",
-   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-3-2/checkpoints/policy.onnx",
-   "checkpoint_sha256": "f3fa8cecf98080fe255348fd94627038f90db64246ca7309de15e80ad6bc6f22",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/holomotion-v1-3-2",
-   "sweep_run": "/data1/dev/combatbench_v3/runs/atkscan_holomotion_v1_3_2"
-  },
-  "holomotion-v1-4-1": {
-   "family": "holomotion",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_4_1",
-   "mc_repo": "MotionChallenge-holomotion-v1-4-1",
-   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-4-1/checkpoints/policy.onnx",
-   "checkpoint_sha256": "2aabb53bd86b1860dd07b24d02710f4b988f9c201655becb45a2378604599ad7",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/holomotion-v1-4-1",
-   "sweep_run": null
-  },
-  "holomotion-v1-5-0": {
-   "family": "holomotion",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_5_0",
-   "mc_repo": "MotionChallenge-holomotion-v1-5-0",
-   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-5-0/checkpoint_final.policy.pt",
-   "checkpoint_sha256": "52fdfe5676e06565ea6da842191ea43cdaabe5fb29fafa0dff2cb722e5c88b15",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/holomotion-v1-5-0",
-   "sweep_run": null
-  },
-  "holomotion-v2-0-0": {
-   "family": "holomotion",
-   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v2_0_0",
-   "mc_repo": "MotionChallenge-holomotion-v2-0-0",
-   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v2-0-0/checkpoints/policy.onnx",
-   "checkpoint_sha256": "b0681976135eed572d1d20aefc52ec65c149bdc636f2594a6436fa7136a3fc86",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/holomotion-v2-0-0",
-   "sweep_run": null
+  "cordev": {
+   "family": "cordev",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/cordev",
+   "checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/supermimic/runs/amass344/policy_best.pt",
+   "checkpoint_sha256": "800d41d3cb6fb954b2c9b67a4a505e17e0c1acbbf82df4b3b39d18f249e491bf",
+   "tracking_eval_v2": null
   },
   "grit": {
    "family": "grit",
@@ -128,8 +34,7 @@
    "mc_repo": "MotionChallenge-grit",
    "checkpoint": "/data1/dev/tracker_scout/materials/grit/support/checkpoints/policy.onnx",
    "checkpoint_sha256": "39d573e970b7088275ed68ec8a9597fa9c402d98d5ad211991db7d8d0f5a82b9",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/grit",
-   "sweep_run": "/data1/dev/combatbench_v3/runs/atkscan_grit"
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/grit"
   },
   "heft": {
    "family": "heft",
@@ -137,32 +42,188 @@
    "mc_repo": "MotionChallenge-heft",
    "checkpoint": "/data1/dev/tracker_scout/mc_cache/original/192aaacc49ce066b85bdc9822bc35eca9ae21b8efc8371c089f7bc0077a86791/policy.onnx",
    "checkpoint_sha256": "192aaacc49ce066b85bdc9822bc35eca9ae21b8efc8371c089f7bc0077a86791",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/heft",
-   "sweep_run": null
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/heft"
+  },
+  "holomotion": {
+   "family": "holomotion",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion",
+   "mc_repo": "MotionChallenge-holomotion",
+   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion/checkpoints/policy.onnx",
+   "checkpoint_sha256": "859174937272747e762075db482e2b8d05d40dacb3a09884fc9d7d42086bbffe",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/holomotion"
+  },
+  "holomotion-v1-3-1": {
+   "family": "holomotion",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_3_1",
+   "mc_repo": "MotionChallenge-holomotion-v1-3-1",
+   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-3-1/checkpoints/policy.onnx",
+   "checkpoint_sha256": "ae28e8e9bf39bc752e82ade5e0ea0436689dafa07af41fa39af696f6f6a2bbfe",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/holomotion-v1-3-1"
+  },
+  "holomotion-v1-3-2": {
+   "family": "holomotion",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_3_2",
+   "mc_repo": "MotionChallenge-holomotion-v1-3-2",
+   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-3-2/checkpoints/policy.onnx",
+   "checkpoint_sha256": "f3fa8cecf98080fe255348fd94627038f90db64246ca7309de15e80ad6bc6f22",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/holomotion-v1-3-2"
+  },
+  "holomotion-v1-4-1": {
+   "family": "holomotion",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_4_1",
+   "mc_repo": "MotionChallenge-holomotion-v1-4-1",
+   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-4-1/checkpoints/policy.onnx",
+   "checkpoint_sha256": "2aabb53bd86b1860dd07b24d02710f4b988f9c201655becb45a2378604599ad7",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/holomotion-v1-4-1"
+  },
+  "holomotion-v1-5-0": {
+   "family": "holomotion",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_5_0",
+   "mc_repo": "MotionChallenge-holomotion-v1-5-0",
+   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-5-0/checkpoint_final.policy.pt",
+   "checkpoint_sha256": "52fdfe5676e06565ea6da842191ea43cdaabe5fb29fafa0dff2cb722e5c88b15",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/holomotion-v1-5-0"
+  },
+  "holomotion-v2-0-0": {
+   "family": "holomotion",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v2_0_0",
+   "mc_repo": "MotionChallenge-holomotion-v2-0-0",
+   "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v2-0-0/checkpoints/policy.onnx",
+   "checkpoint_sha256": "b0681976135eed572d1d20aefc52ec65c149bdc636f2594a6436fa7136a3fc86",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/holomotion-v2-0-0"
+  },
+  "humanoid-gpt": {
+   "family": "humanoid-gpt",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/humanoid_gpt",
+   "mc_repo": "MotionChallenge-humanoid-gpt",
+   "checkpoint": "/data1/dev/tracker_scout/materials/humanoid-gpt/checkpoints/policy.onnx",
+   "checkpoint_sha256": "bbaac94ba08d30bd96879e0c5878d60a38180f1cb819a9336cc6b56d49f333f9",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/humanoid-gpt"
+  },
+  "humanoid-gpt-transformer-216": {
+   "family": "humanoid-gpt-transformer-216",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/humanoid_gpt_transformer_216",
+   "mc_repo": "MotionChallenge-humanoid-gpt-transformer-216",
+   "checkpoint": "/data1/dev/tracker_scout/materials/humanoid-gpt-transformer-216/checkpoints/policy.onnx",
+   "checkpoint_sha256": "82313c76869ca796395abf80ee4288cced424d25087e74e32f9ec739ff59c853",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/humanoid-gpt-transformer-216"
+  },
+  "mimic-lite": {
+   "family": "mimic-lite",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/mimic_lite",
+   "mc_repo": "MotionChallenge-mimic-lite",
+   "checkpoint": "/data1/dev/tracker_scout/materials/mimic-lite/ppo/policy.onnx",
+   "checkpoint_sha256": "031b8d67557795d86e4ed3f30e7a707414534feba65f330c64f1b07a1f5c7a0b",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/mimic-lite"
+  },
+  "mosaic": {
+   "family": "mosaic",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/mosaic",
+   "mc_repo": "MotionChallenge-mosaic",
+   "checkpoint": "/data1/dev/tracker_scout/materials/mosaic/checkpoints/gmt.onnx",
+   "checkpoint_sha256": "d6e124126a1b3e4fd3cc75e820fc0a4e170aa66ab297290fa1a3f1495fa07f3d",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/mosaic"
+  },
+  "omnixtreme": {
+   "family": "omnixtreme",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/omnixtreme",
+   "mc_repo": "MotionChallenge-omnixtreme",
+   "checkpoint": "/data1/dev/tracker_scout/materials/omnixtreme/checkpoints/base_policy_trt.onnx",
+   "checkpoint_sha256": "b050772c0b49c813f457cdf21bb3e4f23a027e2e22c5279ab23423ea264007e2",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/omnixtreme"
   },
   "pintracker-s": {
    "family": "pintracker",
    "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/pintracker",
    "checkpoint": "/data1/dev/tracker_scout/materials/pintracker/pintracker_g1_small_full.pt",
    "checkpoint_sha256": "034f723de19dc5108f7d5b40090d6ce3bad6b138e686a0222567d21940c88189",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/pintracker-s",
-   "sweep_run": null
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/pintracker-s"
   },
   "pintracker-l": {
    "family": "pintracker",
    "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/pintracker",
    "checkpoint": "/data1/dev/tracker_scout/materials/pintracker/pintracker_g1_big_full.pt",
    "checkpoint_sha256": "811ea2f3dd5c7f3f66d2e2d7a08ddbd4510ee8e4d11fbd68aea1d5d12b6cf55c",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/pintracker-l",
-   "sweep_run": null
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/pintracker-l"
+  },
+  "pmt-rgmt": {
+   "family": "pmt-rgmt",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/pmt_rgmt",
+   "mc_repo": "MotionChallenge-pmt-rgmt",
+   "checkpoint": "/data1/dev/tracker_scout/materials/pmt-rgmt/checkpoints/rgmt_flat.pt",
+   "checkpoint_sha256": "38e8070882d9e397a4850a7b76337fb9260155f6dcc1887759db070f2c014f12",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/pmt-rgmt"
+  },
+  "protomotions": {
+   "family": "protomotions",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/protomotions",
+   "mc_repo": "MotionChallenge-protomotions",
+   "checkpoint": "/data1/dev/tracker_scout/materials/protomotions/checkpoints/policy.onnx",
+   "checkpoint_sha256": "a59baa3e04a951e5cf0b4cc68f24ebaafa9272714226618b99a5017dfc805b4c",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/protomotions"
+  },
+  "scalebfm-m": {
+   "family": "scalebfm-m",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/scalebfm_m",
+   "mc_repo": "MotionChallenge-scalebfm-m",
+   "checkpoint": "/data1/dev/tracker_scout/materials/scalebfm-m/checkpoints/model_22200.pt",
+   "checkpoint_sha256": "88d5a79946c03ed25503f48b2af71d16290844ef066ca9b6c8fa8dc3837422e3",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/scalebfm-m"
+  },
+  "sonic-low-latency": {
+   "family": "sonic",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/sonic_low_latency",
+   "mc_repo": "MotionChallenge-sonic-low-latency",
+   "checkpoint": "/data1/dev/tracker_scout/materials/sonic-low-latency/checkpoints/policy.onnx",
+   "checkpoint_sha256": "c4ac2e74045e7cbfb568f15e6bf47ea7ce023df7a94322af50be223e0a628bab",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/sonic-low-latency"
+  },
+  "sonic-original": {
+   "family": "sonic",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/sonic_original",
+   "mc_repo": "MotionChallenge-sonic-original",
+   "checkpoint": "/data1/dev/tracker_scout/materials/sonic-original/checkpoints/policy.onnx",
+   "checkpoint_sha256": "c7241a123eaa36b5d64bad19540efde93cac1ad443bd4572fd12ca99898118ed",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/sonic-original"
+  },
+  "sonic-v1-1": {
+   "family": "sonic",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/sonic_v1_1",
+   "mc_repo": "MotionChallenge-sonic-v1-1",
+   "checkpoint": "/data1/dev/tracker_scout/materials/sonic-v1-1/checkpoints/policy.onnx",
+   "checkpoint_sha256": "34bae8570d4a4421a5391a5c2befd745d4a02d182ec539e5f9da44c091c67509",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/sonic-v1-1"
   },
   "supermimic": {
    "family": "supermimic",
    "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/supermimic",
    "checkpoint": "/data1/mono/things/combatbench-research/learn/supermimic/logs/SuperMimic-GenCoord-G1/2026-12-11_20-19-29/actor.pt",
    "checkpoint_sha256": "bdcc4329eb8b9db8be995a5496c1f5d82e386807ed16fb4a52e6fbe066137358",
-   "tracking_eval": "/data1/dev/tracker_eval/all_trackers_out_elite/supermimic",
-   "sweep_run": null
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/supermimic"
+  },
+  "teleopit": {
+   "family": "teleopit",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/teleopit",
+   "mc_repo": "MotionChallenge-teleopit",
+   "checkpoint": "/data1/dev/tracker_scout/materials/teleopit/checkpoints/policy.onnx",
+   "checkpoint_sha256": "1ebd341d9193e1c49a986450f6043ba1a9473ad46636ce0bcb1c7755c856e0de",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/teleopit"
+  },
+  "twist2": {
+   "family": "twist2",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/twist2",
+   "mc_repo": "MotionChallenge-twist2",
+   "checkpoint": "/data1/dev/tracker_scout/materials/twist2/checkpoints/policy.onnx",
+   "checkpoint_sha256": "2d1fb3a31e4e967f70ecfefc3ad1e7b2ac491677068b89f60b565a94e7735061",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/twist2"
+  },
+  "ufo": {
+   "family": "ufo",
+   "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/ufo",
+   "mc_repo": "MotionChallenge-ufo",
+   "checkpoint": "/data1/dev/tracker_scout/materials/ufo/checkpoints/FBcprAuxModel.onnx",
+   "checkpoint_sha256": "fe58bf17427679a0f0a22ad5f05d7579373a365936154770f31e815e8f0e4ad7",
+   "tracking_eval_v2": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2/ufo"
   }
  }
 }
