@@ -152,6 +152,36 @@ def reference_offsets(runtime: dict) -> tuple[int, ...]:
     return tuple(out)
 
 
+class _VirtualStreamClock:
+    """Tracker-local virtual reference-stream clock.
+
+    The stream has no clip endpoint semantics: every successful act() advances the
+    virtual sample index by one control frame, even if consecutive reference frames
+    are identical.  Times are constructed from integer sample indices rather than
+    by adding a floating-point base plus offsets, so overlapping future/current
+    samples have bitwise-identical float64 keys.
+    """
+
+    def __init__(self, num_envs: int, offsets_frames: tuple[int, ...], control_dt_s: float, device: str):
+        self.control_dt_s = float(control_dt_s)
+        self.offsets = torch.as_tensor(tuple(offsets_frames), dtype=torch.long, device=device)
+        self.steps = torch.zeros(num_envs, dtype=torch.long, device=device)
+
+    def reset(self, env_ids: torch.Tensor):
+        env_ids = torch.as_tensor(env_ids, dtype=torch.long, device=self.steps.device)
+        self.steps[env_ids] = 0
+
+    def state_time(self) -> torch.Tensor:
+        return self.steps.to(torch.float64) * self.control_dt_s
+
+    def reference_times(self) -> torch.Tensor:
+        sample_index = self.steps[:, None] + self.offsets[None, :]
+        return sample_index.to(torch.float64) * self.control_dt_s
+
+    def advance(self):
+        self.steps += 1
+
+
 class MotionChallengeTensorAdapter(MotionTrackerAdapter):
     """Base class for trackers already parity-packaged as MotionChallenge tensor adapters.
 
@@ -174,6 +204,13 @@ class MotionChallengeTensorAdapter(MotionTrackerAdapter):
         self.mc_root = root
         self.runtime = json.loads((root / 'runtime.mjwarp.json').read_text())
         self.ref_spec = ReferenceSpec(offsets=reference_offsets(self.runtime))
+        self.control_dt_s = float(self.runtime['control_period_s'])
+        if abs(self.control_dt_s - 0.02) > 1e-9:
+            raise ValueError(f'{self.name}: virtual stream requires 50Hz control, got {self.control_dt_s}')
+        self._stream_clocks = [
+            _VirtualStreamClock(num_envs, self.ref_spec.offsets, self.control_dt_s, device)
+            for _ in range(2)
+        ]
         self.weights_dir = prepare_mc_weights(root, self.runtime, device, checkpoint)
 
         module_name, cls_name = self.runtime['tensor_entrypoint'].split(':')
@@ -191,6 +228,11 @@ class MotionChallengeTensorAdapter(MotionTrackerAdapter):
     def reset(self, env_ids, rb=None):
         super().reset(env_ids, rb)
         env_ids = torch.as_tensor(env_ids, device=self.device)
+        if rb is None:
+            for clock in self._stream_clocks:
+                clock.reset(env_ids)
+        else:
+            self._stream_clocks[rb].reset(env_ids)
         with torch.inference_mode():
             if rb is None:
                 for impl in self.impls:
@@ -198,12 +240,12 @@ class MotionChallengeTensorAdapter(MotionTrackerAdapter):
             else:
                 self.impls[rb].reset(env_ids)
 
-    def _state_packet(self, entity):
+    def _state_packet(self, entity, rb):
         data = entity.data
         quat_xyzw = data.root_link_quat_w[:, [1, 2, 3, 0]]
         return SimpleNamespace(
             joint_names=tuple(self.action_spec.joint_names_entity),
-            time_s=torch.zeros(data.joint_pos.shape[0], device=self.device),
+            time_s=self._stream_clocks[rb].state_time(),
             joint_position_rad=data.joint_pos,
             joint_velocity_rad_s=data.joint_vel,
             root_orientation_xyzw=quat_xyzw,
@@ -230,7 +272,7 @@ class MotionChallengeTensorAdapter(MotionTrackerAdapter):
         self._com_local = torch.stack(offsets).to(self.device)
         return self._com_local
 
-    def _reference_packet(self, window, entity):
+    def _reference_packet(self, window, entity, rb):
         ref = self.anchored_frames(window)
         root = list(window.body_names).index('pelvis')
         pos = ref['body_pos_w'][:, :, root]
@@ -244,11 +286,12 @@ class MotionChallengeTensorAdapter(MotionTrackerAdapter):
         lin = com_lin - torch.cross(ang, com_offset_w, dim=-1)
         jp = ref['joint_pos'][:, :, self._ref_perm]
         jv = ref['joint_vel'][:, :, self._ref_perm]
-        requested = torch.as_tensor(self.ref_spec.offsets, device=self.device, dtype=torch.float32) / 50.0
-        requested = requested[None, :].expand(pos.shape[0], -1)
+        times = self._stream_clocks[rb].reference_times()
+        if times.shape[0] != pos.shape[0]:
+            raise RuntimeError(f'{self.name}: virtual stream batch {times.shape[0]} != reference batch {pos.shape[0]}')
         return SimpleNamespace(
-            requested_time_s=requested,
-            source_time_s=requested,
+            requested_time_s=times,
+            source_time_s=times.clone(),
             joint_position_rad=jp,
             root_position_world_m=pos,
             root_orientation_xyzw=quat_xyzw,
@@ -259,6 +302,8 @@ class MotionChallengeTensorAdapter(MotionTrackerAdapter):
 
     def act(self, entity, window, rb):
         impl = self.impls[rb]
-        commands = impl.act(self._state_packet(entity), self._reference_packet(window, entity))
+        commands = impl.act(self._state_packet(entity, rb), self._reference_packet(window, entity, rb))
         q_des = commands[:, 0].to(dtype=torch.float32)
-        return self.to_canonical(q_des)
+        action = self.to_canonical(q_des)
+        self._stream_clocks[rb].advance()
+        return action
