@@ -104,6 +104,16 @@ body_lin_vel_w / body_ang_vel_w / joint_pos / joint_vel (n,W,29,**LIBRARY 顺序
 ⚠️ 帧数/间隔**以各仓库 MotionChallenge adapter parity 证据为准**,不以论文叙述为准。
 ⚠️ tracker 若原生非 50Hz 训练,先按它的原生语义理解偏移,再换算到 50fps 库帧,写注释。
 
+#### 1.5.1 MotionChallenge tensor adapter 的 virtual-stream 时间契约
+
+对 `MotionChallengeTensorAdapter` 一族,reference/state 时间**不是原始 clip 的绝对时间**,
+而是 adapter 自己维护的 tracker-local virtual stream time:每次成功 `act()` 后前进一个
+50Hz 控制步;physical/tracker reset 时归零,graph jump 不归零。重复参考帧表示虚拟流中的
+有效静止参考,**不表达 native MotionChallenge 的 endpoint-invalid 语义**。因此
+`requested_time_s == source_time_s` 是有意设计;adapter 不得依赖 clip endpoint、motion id
+或 harness 全局帧号。该时间用 float64 由整数 sample index 构造,保证相邻控制步的
+future/current key 可以精确对齐。
+
 ### 1.6 历史管理:lazy bootstrap(v0.2 新增,基类已实现)
 
 ```python
