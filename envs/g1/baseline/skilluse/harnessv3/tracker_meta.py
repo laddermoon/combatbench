@@ -50,6 +50,28 @@ def resolve_tracker_checkpoint(name: str, explicit: str|None=None) -> str:
     for ln in default_lines: line_paths.extend(_abs_pt_paths(ln))
     for cand in line_paths+paths:
         if Path(cand).exists(): return str(Path(cand).resolve())
+    # MotionChallenge 桥接 tracker 回退:adapter 运行时经 prepare_mc_weights 从
+    # runtime.mjwarp.json 的 weights_sha256 定位 mc_cache/original/<hash>/ 物料,
+    # 这里复刻同一解析路径,保证 metadata 记录的就是实际加载的权重文件。
+    mc=re.search(r"mc_repo\s*=\s*'([^']+)'",text)
+    if mc:
+        import json as _json,sys as _sys
+        scout=Path('/data1/dev/tracker_scout')
+        rt=scout/'repos'/mc.group(1)/'runtime.mjwarp.json'
+        if rt.exists():
+            rj=_json.loads(rt.read_text())
+            wh=rj.get('weights_sha256'); wn=Path(rj.get('weights','x')).name
+            cache_cand=scout/'mc_cache/original'/str(wh)/wn
+            if wh and cache_cand.exists(): return str(cache_cand.resolve())
+            # 物料 hash 索引(adapter 运行时同一路径):hash→本地物料文件
+            _sys.path.insert(0,str(TRACKERS_ROOT))
+            try:
+                from mc_tensor_adapter import load_hash_index
+                hit=load_hash_index().get(wh)
+                if hit and Path(hit).exists(): return str(Path(hit).resolve())
+            finally:
+                try: _sys.path.remove(str(TRACKERS_ROOT))
+                except ValueError: pass
     raise RuntimeError(f'无法静态解析 tracker {name} 的默认 checkpoint;请显式传 checkpoint')
 
 def tracker_meta(name: str, checkpoint: str|None=None) -> dict:
