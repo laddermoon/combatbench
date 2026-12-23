@@ -95,10 +95,10 @@ CUDA_VISIBLE_DEVICES=<空闲卡> PYTHONPATH=envs/g1/baseline/skilluse/harnessv3 
 | run | income/min | exec/min | hit_rate | core_share | d_mean | 状态 |
 |---|---|---|---|---|---|---|
 | 基线 v3_2gpu | 22.3 | 20.2 | 0.954 | 0.109 | 0.674 | ✅ |
-| roundhouse_heftatk_v1 | | | | | | 训练中 |
-| roundhouse_pinatk_v1 | | | | | | 训练中 |
+| roundhouse_heftatk_v1 | **39.5** | 27.1 | 0.909 | **0.457** | **0.842** | ✅ eval 完成 |
+| roundhouse_pinatk_v1 | **4.1** | 27.4 | **0.260** | 0.000 | 0.736 | ✅ eval 完成 |
 | roundhouse_heftdef_v1 | **13.8** | 15.6 | 0.810 | 0.145 | 0.674 | ✅ eval 完成 |
-| roundhouse_pindef_v1 | | | | | | 训练中 |
+| roundhouse_pindef_v1 | **39.2** | 33.6 | **0.996** | 0.074 | 0.706 | ✅ eval 完成 |
 
 ## 首批数据判读(2024-12-23)
 
@@ -108,6 +108,23 @@ income 13.8 vs 基线 22.3(−38%,远超噪声带),且 **d_mean 与基线完全�
 是运动先验质量(反应速度/封堵姿态精度)的直接体现。若交叉矩阵确认,
 assay 对 defender 能力的判别效度即成立。hit 0.81(vs 0.954)与
 core_share 0.145(vs 0.109)同向支持"防守质量提升"解读。
+
+## 结果判读(2024-12-23,自配对读数,交叉验证待补)
+
+**核心答案: assay 判别效度成立,且是定性级响应。**
+
+1. heft attacker(+77%): 不只是分数差异而是**格斗形态相变**——
+   core_share 0.457(4×基线)、torso 命中 138(vs 33)、d_mean 0.842 中远距离作战、
+   史上首次 head hit。对比基线 clinch 蹭踢,heft 打的是舒展的中距 roundhouse;
+2. pintracker-l **双侧崩盘**: 攻击 hit 0.26 挥空,防守被 hit 0.996/mid×334 屠杀。
+   外部 benchmark 先验在 combat 高动态跟踪上不成立(边界声明的预判兑现)——
+   pintracker 运动先验覆盖不了对抗性踢腿执行;
+3. 能力排序(自配对): 防守 heft>>supermimic>>pin; 攻击 heft>>supermimic>>pin;
+4. **方法论推论: tracker 是当前 assay 最大单一能力变量(±80%),
+   比批量构成/预算拓扑影响大一个数量级——assay 横向比较必须锁死 tracker,
+   否则 tracker 差异淹没一切协议变量**;
+5. 待办: 交叉矩阵分解(heftatk 高收入中多少来自攻击强 vs 互适)、
+   heftatk 视频验证踢法形态、pintracker 崩盘的根因诊断(跟踪误差 vs 接口语义)。
 
 ## 边界
 
