@@ -93,7 +93,7 @@ defender 8×2048(逐步反应决策,视野短+env 多样性高,EXP002 实测该�
 **episode 结构**:trunc 150-300 macro 随机截断(防无限拖);auto-reset;
 部分 reset 语义(死 env 单独重置,tracker 时钟独立)。
 
-**代际续训口径**:warm = actor/critic 权重继承;optimizer/RNG/迭代计数重置
+**代际续训口径**:warm = **仅 actor 权重**继承(critic/optimizer/RNG/迭代计数全部重置,无 normalizer 状态)
 (probe 训练传统,非完整 RL state continuation)——已登记为协议语义。
 
 **状态机与可审计**:`state.json` 记录阶段+配置指纹,改参拒绝静默续跑;
