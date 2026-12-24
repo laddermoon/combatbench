@@ -1,0 +1,806 @@
+{
+  "document": "CombatBench elite tracker family representatives ranked by ecosystem importance",
+  "generated_at": "2026-12-25",
+  "benchmark_output_dir": "/data1/dev/tracker_eval/all_trackers_out_elite_motion_v2",
+  "benchmark_dataset": "29 elite clips per tracker, mjlab_motion_npz_v2 corrected velocity semantics, CombatBench fixed-PD standalone execution",
+  "selection_rule": {
+    "grouping": "27 registered tracker entries grouped into 18 method/project families; exactly one representative per family",
+    "representative_selection": "maximize tracking_success_count, then minimize joint_rmse_rad_mean, then minimize tracked_body_pos_err_mm_mean",
+    "ordering": "descending heuristic importance_score; score is not a measured quantity and is derived from TRACKER_SOURCE_LANDSCAPE.md judgments",
+    "tie_break": "none needed; scores are unique"
+  },
+  "evaluation_caveats": [
+    "tracking_success_count measures completing rollouts while reference remains upright; it does not mean low tracking error.",
+    "sonic-original ranks first in this benchmark mainly because it completed all 29 clips, while its joint/body errors are not the lowest.",
+    "Scores measure standalone dense motion tracking on combat elite clips under fixed PD control, not full system capability for teleoperation, terrain, payload, hands, or manipulation."
+  ],
+  "importance_score_interpretation": "0-100 heuristic composite of academic authority, industry/ecosystem importance, technical representativeness, openness/reproducibility, and artifact fidelity; use tiers primarily, scores secondarily.",
+  "families": [
+    {
+      "rank": 1,
+      "family_id": "sonic",
+      "family_name": "SONIC / GEAR-SONIC",
+      "representative_tracker": "sonic-original",
+      "importance_score": 96,
+      "importance_tier": "field_defining",
+      "importance_rationale": "Industry-defining foundation-controller work with Science Robotics publication, massive-scale training, open weights, and direct relevance to NVIDIA humanoid stack.",
+      "source_team": "NVIDIA GEAR / NVlabs",
+      "representative_capability": "Scalable humanoid motion tracking foundation model; GR00T/VLA/teleoperation low-level control interface",
+      "artifact_caveat": "Author-released NVIDIA GEAR-SONIC ONNX checkpoints via MotionChallenge adapters; variants differ in lookahead/horizon/heading normalization.",
+      "sources": [
+        "https://arxiv.org/abs/2511.07820",
+        "https://nvlabs.github.io/GEAR-SONIC/",
+        "https://github.com/NVlabs/GR00T-WholeBodyControl"
+      ],
+      "family_variants": [
+        {
+          "tracker": "sonic-original",
+          "tracking_success_count": 29,
+          "tracking_success_rate": 1.0,
+          "joint_rmse_rad_mean": 0.1845713337431905,
+          "tracked_body_pos_err_mm_mean": 189.7893016760197,
+          "tracked_body_rootrel_pos_err_mm_mean": 41.924096873595985,
+          "root_pos_err_m_mean": 0.18461362390010053,
+          "rank_success_then_joint": 1
+        },
+        {
+          "tracker": "sonic-low-latency",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.20210648687749683,
+          "tracked_body_pos_err_mm_mean": 210.31140278600162,
+          "tracked_body_rootrel_pos_err_mm_mean": 51.49105619860951,
+          "root_pos_err_m_mean": 0.21346540907371295,
+          "rank_success_then_joint": 17
+        },
+        {
+          "tracker": "sonic-v1-1",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.17383738360026085,
+          "tracked_body_pos_err_mm_mean": 185.03233730704142,
+          "tracked_body_rootrel_pos_err_mm_mean": 46.04421655974892,
+          "root_pos_err_m_mean": 0.181358413009048,
+          "rank_success_then_joint": 16
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "sonic-original",
+        "tracking_success_count": 29,
+        "tracking_success_rate": 1.0,
+        "joint_rmse_rad_mean": 0.1845713337431905,
+        "tracked_body_pos_err_mm_mean": 189.7893016760197,
+        "tracked_body_rootrel_pos_err_mm_mean": 41.924096873595985,
+        "root_pos_err_m_mean": 0.18461362390010053,
+        "rank_success_then_joint": 1
+      }
+    },
+    {
+      "rank": 2,
+      "family_id": "protomotions",
+      "family_name": "ProtoMotions",
+      "representative_tracker": "protomotions",
+      "importance_score": 94,
+      "importance_tier": "field_defining",
+      "importance_rationale": "More infrastructure than a single algorithm, but unusually important for reproducibility and community adoption of humanoid whole-body control.",
+      "source_team": "NVIDIA / NVlabs",
+      "representative_capability": "Open GPU-accelerated humanoid learning framework; released G1 BONES deploy tracker",
+      "artifact_caveat": "Current entry is the released g1-bones-deploy unified_pipeline.onnx tracker, not every ProtoMotions algorithm or framework capability.",
+      "sources": [
+        "https://github.com/NVlabs/ProtoMotions",
+        "https://nvlabs.github.io/ProtoMotions/"
+      ],
+      "family_variants": [
+        {
+          "tracker": "protomotions",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.24849546459638355,
+          "tracked_body_pos_err_mm_mean": 240.2478356373423,
+          "tracked_body_rootrel_pos_err_mm_mean": 67.60017521263165,
+          "root_pos_err_m_mean": 0.2310948506552157,
+          "rank_success_then_joint": 19
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "protomotions",
+        "tracking_success_count": 27,
+        "tracking_success_rate": 0.9310344827586207,
+        "joint_rmse_rad_mean": 0.24849546459638355,
+        "tracked_body_pos_err_mm_mean": 240.2478356373423,
+        "tracked_body_rootrel_pos_err_mm_mean": 67.60017521263165,
+        "root_pos_err_m_mean": 0.2310948506552157,
+        "rank_success_then_joint": 19
+      }
+    },
+    {
+      "rank": 3,
+      "family_id": "supermimic",
+      "family_name": "SuperMimic",
+      "representative_tracker": "supermimic",
+      "importance_score": 91,
+      "importance_tier": "field_defining",
+      "importance_rationale": "Algorithmically one of the most consequential directions because it attacks the sample/compute bottleneck of model-free tracking RL; artifact provenance lowers confidence slightly.",
+      "source_team": "UC Berkeley / Hybrid Robotics (method source); CombatBench in-house reproduction checkpoint",
+      "representative_capability": "Differentiable world model amortizes motion-tracking learning through analytic gradients",
+      "artifact_caveat": "IMPORTANT: current actor.pt is a CombatBench reproduction trained on reconstructed public data, not an official UC Berkeley checkpoint.",
+      "sources": [
+        "https://arxiv.org/abs/2610.28480",
+        "https://supermimic.github.io/",
+        "https://github.com/HybridRobotics/supermimic"
+      ],
+      "family_variants": [
+        {
+          "tracker": "supermimic",
+          "tracking_success_count": 28,
+          "tracking_success_rate": 0.9655172413793104,
+          "joint_rmse_rad_mean": 0.1213253220690117,
+          "tracked_body_pos_err_mm_mean": 132.252303414588,
+          "tracked_body_rootrel_pos_err_mm_mean": 36.26444097438017,
+          "root_pos_err_m_mean": 0.12549913291358306,
+          "rank_success_then_joint": 4
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "supermimic",
+        "tracking_success_count": 28,
+        "tracking_success_rate": 0.9655172413793104,
+        "joint_rmse_rad_mean": 0.1213253220690117,
+        "tracked_body_pos_err_mm_mean": 132.252303414588,
+        "tracked_body_rootrel_pos_err_mm_mean": 36.26444097438017,
+        "root_pos_err_m_mean": 0.12549913291358306,
+        "rank_success_then_joint": 4
+      }
+    },
+    {
+      "rank": 4,
+      "family_id": "holomotion",
+      "family_name": "HoloMotion",
+      "representative_tracker": "holomotion-v1-5-0",
+      "importance_score": 90,
+      "importance_tier": "field_defining",
+      "importance_rationale": "Leading Chinese industrial open humanoid-control effort with continuous versions, public artifacts, and strong engineering/deployment orientation.",
+      "source_team": "Horizon Robotics",
+      "representative_capability": "Industrial humanoid motion foundation model with video-derived hybrid corpus, sparse MoE Transformer, and real-time deployment focus",
+      "artifact_caveat": "Six entries are a version lineage, not six independent methods; selected member is the best benchmark entry in this family under the stated rule.",
+      "sources": [
+        "https://github.com/HorizonRobotics/HoloMotion",
+        "https://arxiv.org/abs/2605.15336",
+        "https://arxiv.org/abs/2611.41643"
+      ],
+      "family_variants": [
+        {
+          "tracker": "holomotion",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.13053398952578663,
+          "tracked_body_pos_err_mm_mean": 103.27408370817035,
+          "tracked_body_rootrel_pos_err_mm_mean": 42.26424003684392,
+          "root_pos_err_m_mean": 0.09662583219555403,
+          "rank_success_then_joint": 9
+        },
+        {
+          "tracker": "holomotion-v1-3-1",
+          "tracking_success_count": 24,
+          "tracking_success_rate": 0.8275862068965517,
+          "joint_rmse_rad_mean": 0.19529420843982456,
+          "tracked_body_pos_err_mm_mean": 144.54657610262444,
+          "tracked_body_rootrel_pos_err_mm_mean": 68.93069288583101,
+          "root_pos_err_m_mean": 0.12438084115987813,
+          "rank_success_then_joint": 24
+        },
+        {
+          "tracker": "holomotion-v1-3-2",
+          "tracking_success_count": 28,
+          "tracking_success_rate": 0.9655172413793104,
+          "joint_rmse_rad_mean": 0.17348296187132706,
+          "tracked_body_pos_err_mm_mean": 78.87529856505479,
+          "tracked_body_rootrel_pos_err_mm_mean": 47.80277575949445,
+          "root_pos_err_m_mean": 0.05735349372461478,
+          "rank_success_then_joint": 8
+        },
+        {
+          "tracker": "holomotion-v1-4-1",
+          "tracking_success_count": 28,
+          "tracking_success_rate": 0.9655172413793104,
+          "joint_rmse_rad_mean": 0.14165747780108429,
+          "tracked_body_pos_err_mm_mean": 120.07708393721576,
+          "tracked_body_rootrel_pos_err_mm_mean": 48.70988087584445,
+          "root_pos_err_m_mean": 0.10872593232183368,
+          "rank_success_then_joint": 6
+        },
+        {
+          "tracker": "holomotion-v1-5-0",
+          "tracking_success_count": 28,
+          "tracking_success_rate": 0.9655172413793104,
+          "joint_rmse_rad_mean": 0.10651278921217629,
+          "tracked_body_pos_err_mm_mean": 98.62162110814305,
+          "tracked_body_rootrel_pos_err_mm_mean": 23.051312613785004,
+          "root_pos_err_m_mean": 0.09480620202311638,
+          "rank_success_then_joint": 3
+        },
+        {
+          "tracker": "holomotion-v2-0-0",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.16014751898759466,
+          "tracked_body_pos_err_mm_mean": 161.07840662308357,
+          "tracked_body_rootrel_pos_err_mm_mean": 44.62783501082227,
+          "root_pos_err_m_mean": 0.1553934837892965,
+          "rank_success_then_joint": 14
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "holomotion-v1-5-0",
+        "tracking_success_count": 28,
+        "tracking_success_rate": 0.9655172413793104,
+        "joint_rmse_rad_mean": 0.10651278921217629,
+        "tracked_body_pos_err_mm_mean": 98.62162110814305,
+        "tracked_body_rootrel_pos_err_mm_mean": 23.051312613785004,
+        "root_pos_err_m_mean": 0.09480620202311638,
+        "rank_success_then_joint": 3
+      }
+    },
+    {
+      "rank": 5,
+      "family_id": "humanoid_gpt",
+      "family_name": "Humanoid-GPT",
+      "representative_tracker": "humanoid-gpt",
+      "importance_score": 89,
+      "importance_tier": "field_defining",
+      "importance_rationale": "Strong academic-industrial combination with CVPR publication and one of the clearest demonstrations of data/architecture scaling for G1 tracking.",
+      "source_team": "Galbot / Tsinghua / PKU / SJTU and collaborators",
+      "representative_capability": "GPT-style causal Transformer for billion-frame-scale zero-shot whole-body motion tracking",
+      "artifact_caveat": "Selected humanoid-gpt is the 264 MLP-family checkpoint; Transformer216 is a structural variant.",
+      "sources": [
+        "https://arxiv.org/abs/2606.03985",
+        "https://github.com/GalaxyGeneralRobotics/Humanoid-GPT",
+        "https://qizekun.github.io/Humanoid-GPT/"
+      ],
+      "family_variants": [
+        {
+          "tracker": "humanoid-gpt",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.14506364032266317,
+          "tracked_body_pos_err_mm_mean": 158.80902547820043,
+          "tracked_body_rootrel_pos_err_mm_mean": 61.6075666656001,
+          "root_pos_err_m_mean": 0.1387512102509376,
+          "rank_success_then_joint": 10
+        },
+        {
+          "tracker": "humanoid-gpt-transformer-216",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.15456372087043513,
+          "tracked_body_pos_err_mm_mean": 210.67972615259035,
+          "tracked_body_rootrel_pos_err_mm_mean": 71.41364821223513,
+          "root_pos_err_m_mean": 0.19152537194911193,
+          "rank_success_then_joint": 11
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "humanoid-gpt",
+        "tracking_success_count": 27,
+        "tracking_success_rate": 0.9310344827586207,
+        "joint_rmse_rad_mean": 0.14506364032266317,
+        "tracked_body_pos_err_mm_mean": 158.80902547820043,
+        "tracked_body_rootrel_pos_err_mm_mean": 61.6075666656001,
+        "root_pos_err_m_mean": 0.1387512102509376,
+        "rank_success_then_joint": 10
+      }
+    },
+    {
+      "rank": 6,
+      "family_id": "bfm_zero",
+      "family_name": "BFM-Zero",
+      "representative_tracker": "bfm-zero",
+      "importance_score": 88,
+      "importance_tier": "field_defining",
+      "importance_rationale": "ICLR 2026 work representing a major alternative paradigm beyond conventional tracking policies.",
+      "source_team": "CMU / Meta / Tsinghua",
+      "representative_capability": "Promptable behavioral foundation model using unsupervised RL and forward-backward latent control",
+      "artifact_caveat": "Current benchmark evaluates only zero-shot motion tracking mode, not reward inference, goal reaching, or adaptation capabilities.",
+      "sources": [
+        "https://arxiv.org/abs/2511.04131",
+        "https://lecar-lab.github.io/BFM-Zero/",
+        "https://github.com/LeCAR-Lab/BFM-Zero"
+      ],
+      "family_variants": [
+        {
+          "tracker": "bfm-zero",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.25630757035915985,
+          "tracked_body_pos_err_mm_mean": 263.8820331028432,
+          "tracked_body_rootrel_pos_err_mm_mean": 91.04155262283952,
+          "root_pos_err_m_mean": 0.24853216837934158,
+          "rank_success_then_joint": 20
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "bfm-zero",
+        "tracking_success_count": 27,
+        "tracking_success_rate": 0.9310344827586207,
+        "joint_rmse_rad_mean": 0.25630757035915985,
+        "tracked_body_pos_err_mm_mean": 263.8820331028432,
+        "tracked_body_rootrel_pos_err_mm_mean": 91.04155262283952,
+        "root_pos_err_m_mean": 0.24853216837934158,
+        "rank_success_then_joint": 20
+      }
+    },
+    {
+      "rank": 7,
+      "family_id": "any2track",
+      "family_name": "Any2Track / OpenTrack",
+      "representative_tracker": "any2track-v2",
+      "importance_score": 82,
+      "importance_tier": "important_representative",
+      "importance_rationale": "Important because it combines open code, distillation, and a path toward robust real-world tracking; current benchmark underestimates its full system.",
+      "source_team": "Galbot / Tsinghua / PKU and collaborators",
+      "representative_capability": "Specialist-to-generalist tracking with open training/deployment code and disturbance-adaptation research direction",
+      "artifact_caveat": "Current artifact is the LAFAN1 generalist v2 student checkpoint; it does not fully exercise AnyAdapter disturbance-adaptation capabilities.",
+      "sources": [
+        "https://arxiv.org/abs/2509.13833",
+        "https://github.com/GalaxyGeneralRobotics/OpenTrack",
+        "https://zzk273.github.io/Any2Track/"
+      ],
+      "family_variants": [
+        {
+          "tracker": "any2track-v2",
+          "tracking_success_count": 4,
+          "tracking_success_rate": 0.13793103448275862,
+          "joint_rmse_rad_mean": 0.24132314750257758,
+          "tracked_body_pos_err_mm_mean": 519.329573001991,
+          "tracked_body_rootrel_pos_err_mm_mean": 210.63822030387087,
+          "root_pos_err_m_mean": 0.5171465566576422,
+          "rank_success_then_joint": 27
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "any2track-v2",
+        "tracking_success_count": 4,
+        "tracking_success_rate": 0.13793103448275862,
+        "joint_rmse_rad_mean": 0.24132314750257758,
+        "tracked_body_pos_err_mm_mean": 519.329573001991,
+        "tracked_body_rootrel_pos_err_mm_mean": 210.63822030387087,
+        "root_pos_err_m_mean": 0.5171465566576422,
+        "rank_success_then_joint": 27
+      }
+    },
+    {
+      "rank": 8,
+      "family_id": "twist2",
+      "family_name": "TWIST2",
+      "representative_tracker": "twist2",
+      "importance_score": 81,
+      "importance_tier": "important_representative",
+      "importance_rationale": "ICRA oral work with elite multi-institution authorship; system-level importance is high even though the pure tracking artifact is modest here.",
+      "source_team": "Amazon FAR / Stanford / UC Berkeley / CMU / USC",
+      "representative_capability": "Portable mocap-free whole-body teleoperation and humanoid data-collection system",
+      "artifact_caveat": "Current entry is the controller checkpoint only; it does not measure data-collection efficiency, active vision, hands, or visuomotor policies.",
+      "sources": [
+        "https://arxiv.org/abs/2511.02832",
+        "https://github.com/amazon-far/TWIST2",
+        "https://yanjieze.com/TWIST2"
+      ],
+      "family_variants": [
+        {
+          "tracker": "twist2",
+          "tracking_success_count": 17,
+          "tracking_success_rate": 0.5862068965517241,
+          "joint_rmse_rad_mean": 0.24837031541656784,
+          "tracked_body_pos_err_mm_mean": 382.03569319867796,
+          "tracked_body_rootrel_pos_err_mm_mean": 145.8243697560403,
+          "root_pos_err_m_mean": 0.3648081877345933,
+          "rank_success_then_joint": 26
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "twist2",
+        "tracking_success_count": 17,
+        "tracking_success_rate": 0.5862068965517241,
+        "joint_rmse_rad_mean": 0.24837031541656784,
+        "tracked_body_pos_err_mm_mean": 382.03569319867796,
+        "tracked_body_rootrel_pos_err_mm_mean": 145.8243697560403,
+        "root_pos_err_m_mean": 0.3648081877345933,
+        "rank_success_then_joint": 26
+      }
+    },
+    {
+      "rank": 9,
+      "family_id": "scalebfm",
+      "family_name": "ScaleBFM",
+      "representative_tracker": "scalebfm-m",
+      "importance_score": 80,
+      "importance_tier": "important_representative",
+      "importance_rationale": "Very strong institutional coalition and an important scaling-law direction, but current public evidence is mostly a technical report/preprint.",
+      "source_team": "Shanghai AI Lab / Galbot / CUHK / SJTU / ZJU / PKU / Tsinghua",
+      "representative_capability": "Scaled behavioral foundation model across locomotion, manipulation, and loco-manipulation",
+      "artifact_caveat": "Current artifact is the M-size transformer checkpoint; XL and broader behavior capabilities are not represented.",
+      "sources": [
+        "https://arxiv.org/abs/2607.15163",
+        "https://scalebfm.github.io/",
+        "https://github.com/zengweishuai/ScaleBFM"
+      ],
+      "family_variants": [
+        {
+          "tracker": "scalebfm-m",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.2264913107267881,
+          "tracked_body_pos_err_mm_mean": 150.18914898078896,
+          "tracked_body_rootrel_pos_err_mm_mean": 73.78652264849173,
+          "root_pos_err_m_mean": 0.15410893731462338,
+          "rank_success_then_joint": 18
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "scalebfm-m",
+        "tracking_success_count": 27,
+        "tracking_success_rate": 0.9310344827586207,
+        "joint_rmse_rad_mean": 0.2264913107267881,
+        "tracked_body_pos_err_mm_mean": 150.18914898078896,
+        "tracked_body_rootrel_pos_err_mm_mean": 73.78652264849173,
+        "root_pos_err_m_mean": 0.15410893731462338,
+        "rank_success_then_joint": 18
+      }
+    },
+    {
+      "rank": 10,
+      "family_id": "mosaic",
+      "family_name": "MOSAIC",
+      "representative_tracker": "mosaic",
+      "importance_score": 79,
+      "importance_tier": "important_representative",
+      "importance_rationale": "Important for sim-to-real interface adaptation and long-horizon teleoperation, but current artifact tests only the general tracker.",
+      "source_team": "BAAI / TUM / Tsinghua / Nanjing University / IO-AI.TECH",
+      "representative_capability": "Generalist tracker plus rapid residual adaptation for multi-interface whole-body teleoperation",
+      "artifact_caveat": "gmt.onnx is MOSAIC internal general motion tracker; interface residual adaptors are not included in this benchmark entry.",
+      "sources": [
+        "https://arxiv.org/abs/2602.08594",
+        "https://baai-humanoid.github.io/MOSAIC/",
+        "https://github.com/BAAI-Humanoid/MOSAIC"
+      ],
+      "family_variants": [
+        {
+          "tracker": "mosaic",
+          "tracking_success_count": 26,
+          "tracking_success_rate": 0.896551724137931,
+          "joint_rmse_rad_mean": 0.20929198265694862,
+          "tracked_body_pos_err_mm_mean": 139.2545712836479,
+          "tracked_body_rootrel_pos_err_mm_mean": 57.665033307258064,
+          "root_pos_err_m_mean": 0.126977171768917,
+          "rank_success_then_joint": 23
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "mosaic",
+        "tracking_success_count": 26,
+        "tracking_success_rate": 0.896551724137931,
+        "joint_rmse_rad_mean": 0.20929198265694862,
+        "tracked_body_pos_err_mm_mean": 139.2545712836479,
+        "tracked_body_rootrel_pos_err_mm_mean": 57.665033307258064,
+        "root_pos_err_m_mean": 0.126977171768917,
+        "rank_success_then_joint": 23
+      }
+    },
+    {
+      "rank": 11,
+      "family_id": "heft",
+      "family_name": "HEFT",
+      "representative_tracker": "heft",
+      "importance_score": 78,
+      "importance_tier": "important_representative",
+      "importance_rationale": "Addresses a critical real-world bottleneck—noisy references and payload interaction—but benchmark only evaluates the G1 PMG tracker artifact.",
+      "source_team": "Tsinghua / RobotEra / Shanghai Qizhi Institute",
+      "representative_capability": "Privileged motion guidance and payload curriculum for noisy-reference heavy-payload humanoid teleoperation",
+      "artifact_caveat": "Current artifact is G1_PMG, not the full L7 heavy-payload headline system.",
+      "sources": [
+        "https://arxiv.org/abs/2607.02332",
+        "https://heft.axell.top/",
+        "https://github.com/Axellwppr/motion_tracking"
+      ],
+      "family_variants": [
+        {
+          "tracker": "heft",
+          "tracking_success_count": 28,
+          "tracking_success_rate": 0.9655172413793104,
+          "joint_rmse_rad_mean": 0.1060694087576802,
+          "tracked_body_pos_err_mm_mean": 128.02686533128298,
+          "tracked_body_rootrel_pos_err_mm_mean": 38.134613761098564,
+          "root_pos_err_m_mean": 0.11808064914406687,
+          "rank_success_then_joint": 2
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "heft",
+        "tracking_success_count": 28,
+        "tracking_success_rate": 0.9655172413793104,
+        "joint_rmse_rad_mean": 0.1060694087576802,
+        "tracked_body_pos_err_mm_mean": 128.02686533128298,
+        "tracked_body_rootrel_pos_err_mm_mean": 38.134613761098564,
+        "root_pos_err_m_mean": 0.11808064914406687,
+        "rank_success_then_joint": 2
+      }
+    },
+    {
+      "rank": 12,
+      "family_id": "omnixtreme",
+      "family_name": "OmniXtreme",
+      "representative_tracker": "omnixtreme",
+      "importance_score": 77,
+      "importance_tier": "important_representative",
+      "importance_rationale": "Strong industry-academic linkage through BIGAI and Unitree, with RSS-level academic validation and high-dynamic relevance.",
+      "source_team": "BIGAI / Unitree / SJTU / USTC / HUST / BIT and collaborators",
+      "representative_capability": "High-dynamic unified humanoid motion-tracking policy framework",
+      "artifact_caveat": "Current benchmark uses base_policy_trt.onnx; high-dynamic parkour/agility coverage is only partially represented by combat elite clips.",
+      "sources": [
+        "https://arxiv.org/abs/2602.23843",
+        "https://extreme-humanoid.github.io/",
+        "https://github.com/Perkins729/OmniXtreme"
+      ],
+      "family_variants": [
+        {
+          "tracker": "omnixtreme",
+          "tracking_success_count": 21,
+          "tracking_success_rate": 0.7241379310344828,
+          "joint_rmse_rad_mean": 0.2552142772808456,
+          "tracked_body_pos_err_mm_mean": 324.5891981030249,
+          "tracked_body_rootrel_pos_err_mm_mean": 121.99864189086291,
+          "root_pos_err_m_mean": 0.30627933248363665,
+          "rank_success_then_joint": 25
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "omnixtreme",
+        "tracking_success_count": 21,
+        "tracking_success_rate": 0.7241379310344828,
+        "joint_rmse_rad_mean": 0.2552142772808456,
+        "tracked_body_pos_err_mm_mean": 324.5891981030249,
+        "tracked_body_rootrel_pos_err_mm_mean": 121.99864189086291,
+        "root_pos_err_m_mean": 0.30627933248363665,
+        "rank_success_then_joint": 25
+      }
+    },
+    {
+      "rank": 13,
+      "family_id": "pmt_rgmt",
+      "family_name": "PMT / RGMT",
+      "representative_tracker": "pmt-rgmt",
+      "importance_score": 76,
+      "importance_tier": "important_representative",
+      "importance_rationale": "Valuable terrain/perception-aware tracking direction and broad research integration, but the selected artifact is a flat tracker without the full PMT terrain stack.",
+      "source_team": "Mondo Robotics / HKUST(GZ) / HKUST / USTC / NJU; original RGMT paper: BIT / Humanoid Robotics Shanghai",
+      "representative_capability": "Configurable tracking/perceptive-control codebase; current artifact is paper-faithful flat RGMT transformer tracker",
+      "artifact_caveat": "Do not attribute this checkpoint directly to RGMT paper authors; it is distributed through the Mondo PMT ecosystem.",
+      "sources": [
+        "https://github.com/Mondo-Robotics/PMT",
+        "https://arxiv.org/abs/2606.08059",
+        "https://arxiv.org/abs/2601.23080"
+      ],
+      "family_variants": [
+        {
+          "tracker": "pmt-rgmt",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.1558686947521811,
+          "tracked_body_pos_err_mm_mean": 232.47451599806755,
+          "tracked_body_rootrel_pos_err_mm_mean": 74.23145748794191,
+          "root_pos_err_m_mean": 0.2162339563258939,
+          "rank_success_then_joint": 12
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "pmt-rgmt",
+        "tracking_success_count": 27,
+        "tracking_success_rate": 0.9310344827586207,
+        "joint_rmse_rad_mean": 0.1558686947521811,
+        "tracked_body_pos_err_mm_mean": 232.47451599806755,
+        "tracked_body_rootrel_pos_err_mm_mean": 74.23145748794191,
+        "root_pos_err_m_mean": 0.2162339563258939,
+        "rank_success_then_joint": 12
+      }
+    },
+    {
+      "rank": 14,
+      "family_id": "teleopit",
+      "family_name": "TeleopIT",
+      "representative_tracker": "teleopit",
+      "importance_score": 75,
+      "importance_tier": "important_representative",
+      "importance_rationale": "Useful full-system teleoperation work, but the tracker checkpoint is only one component and its broader system value is not captured here.",
+      "source_team": "Westlake University / Shanghai Innovation Institute",
+      "representative_capability": "Full-embodiment VR teleoperation and real-robot demonstration/data collection system",
+      "artifact_caveat": "Only the base G1 whole-body tracker is benchmarked; hands, head/active vision, and full teleoperation stack are not measured.",
+      "sources": [
+        "https://arxiv.org/abs/2608.01834",
+        "https://github.com/BotRunner64/Teleopit",
+        "https://botrunner64.github.io/teleopit-page/"
+      ],
+      "family_variants": [
+        {
+          "tracker": "teleopit",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.15610925396866365,
+          "tracked_body_pos_err_mm_mean": 134.3528578801627,
+          "tracked_body_rootrel_pos_err_mm_mean": 52.67929430482488,
+          "root_pos_err_m_mean": 0.11669691815913125,
+          "rank_success_then_joint": 13
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "teleopit",
+        "tracking_success_count": 27,
+        "tracking_success_rate": 0.9310344827586207,
+        "joint_rmse_rad_mean": 0.15610925396866365,
+        "tracked_body_pos_err_mm_mean": 134.3528578801627,
+        "tracked_body_rootrel_pos_err_mm_mean": 52.67929430482488,
+        "root_pos_err_m_mean": 0.11669691815913125,
+        "rank_success_then_joint": 13
+      }
+    },
+    {
+      "rank": 15,
+      "family_id": "pintracker",
+      "family_name": "PinTracker",
+      "representative_tracker": "pintracker-l",
+      "importance_score": 69,
+      "importance_tier": "emerging_community",
+      "importance_rationale": "Noteworthy independent research challenge to the assumption that large industrial teams are required, but evidence maturity is lower.",
+      "source_team": "Zihan Ding / PinTracker independent open-source project",
+      "representative_capability": "SuperMimic-style model-based tracking trained on ~1600h internet-video-derived G1 motion",
+      "artifact_caveat": "Independent personal/opensource artifact without peer-reviewed publication; selected L checkpoint is the better benchmark member.",
+      "sources": [
+        "https://github.com/quantumiracle/PinTracker",
+        "https://quantumiracle.github.io/PinTracker/"
+      ],
+      "family_variants": [
+        {
+          "tracker": "pintracker-s",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.16350887586587054,
+          "tracked_body_pos_err_mm_mean": 123.30746281687753,
+          "tracked_body_rootrel_pos_err_mm_mean": 59.312446376666706,
+          "root_pos_err_m_mean": 0.0942140186212279,
+          "rank_success_then_joint": 15
+        },
+        {
+          "tracker": "pintracker-l",
+          "tracking_success_count": 28,
+          "tracking_success_rate": 0.9655172413793104,
+          "joint_rmse_rad_mean": 0.1312830031618712,
+          "tracked_body_pos_err_mm_mean": 122.43862484626972,
+          "tracked_body_rootrel_pos_err_mm_mean": 51.4577160690337,
+          "root_pos_err_m_mean": 0.09736710603114015,
+          "rank_success_then_joint": 5
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "pintracker-l",
+        "tracking_success_count": 28,
+        "tracking_success_rate": 0.9655172413793104,
+        "joint_rmse_rad_mean": 0.1312830031618712,
+        "tracked_body_pos_err_mm_mean": 122.43862484626972,
+        "tracked_body_rootrel_pos_err_mm_mean": 51.4577160690337,
+        "root_pos_err_m_mean": 0.09736710603114015,
+        "rank_success_then_joint": 5
+      }
+    },
+    {
+      "rank": 16,
+      "family_id": "ufo",
+      "family_name": "UFO",
+      "representative_tracker": "ufo",
+      "importance_score": 66,
+      "importance_tier": "emerging_community",
+      "importance_rationale": "Meaningful open-ecosystem contribution from a humanoid startup lab, but lower academic authority than top-tier venue work.",
+      "source_team": "RoboParty Lab / Shanghai Luobot Party Technology",
+      "representative_capability": "Low-cost unsupervised-RL humanoid control framework supporting FB/TeCH and multi-embodiment training",
+      "artifact_caveat": "Open project/technical-report level; broader reward/goal inference and adaptation modes are not exercised by this tracker benchmark.",
+      "sources": [
+        "https://github.com/Roboparty/UFO",
+        "https://roboparty.github.io/UFO/"
+      ],
+      "family_variants": [
+        {
+          "tracker": "ufo",
+          "tracking_success_count": 27,
+          "tracking_success_rate": 0.9310344827586207,
+          "joint_rmse_rad_mean": 0.30193417244100335,
+          "tracked_body_pos_err_mm_mean": 252.81643985371076,
+          "tracked_body_rootrel_pos_err_mm_mean": 130.78232723855783,
+          "root_pos_err_m_mean": 0.203595658463143,
+          "rank_success_then_joint": 21
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "ufo",
+        "tracking_success_count": 27,
+        "tracking_success_rate": 0.9310344827586207,
+        "joint_rmse_rad_mean": 0.30193417244100335,
+        "tracked_body_pos_err_mm_mean": 252.81643985371076,
+        "tracked_body_rootrel_pos_err_mm_mean": 130.78232723855783,
+        "root_pos_err_m_mean": 0.203595658463143,
+        "rank_success_then_joint": 21
+      }
+    },
+    {
+      "rank": 17,
+      "family_id": "mimic_lite",
+      "family_name": "MimicLite",
+      "representative_tracker": "mimic-lite",
+      "importance_score": 63,
+      "importance_tier": "emerging_community",
+      "importance_rationale": "Useful as a low-compute engineering baseline and efficiency comparison, but not a major academic authority.",
+      "source_team": "RoboParty Lab / EGalahad",
+      "representative_capability": "Efficient general humanoid motion tracking with very low training cost",
+      "artifact_caveat": "Selected artifact is the main PPO checkpoint, not all ROA/v1.1 variants; technical-report/open-project level.",
+      "sources": [
+        "https://github.com/Roboparty/MimicLite",
+        "https://github.com/EGalahad/mimic-lite"
+      ],
+      "family_variants": [
+        {
+          "tracker": "mimic-lite",
+          "tracking_success_count": 26,
+          "tracking_success_rate": 0.896551724137931,
+          "joint_rmse_rad_mean": 0.15368662863180577,
+          "tracked_body_pos_err_mm_mean": 158.20308382488952,
+          "tracked_body_rootrel_pos_err_mm_mean": 48.427640435075176,
+          "root_pos_err_m_mean": 0.14620172785157057,
+          "rank_success_then_joint": 22
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "mimic-lite",
+        "tracking_success_count": 26,
+        "tracking_success_rate": 0.896551724137931,
+        "joint_rmse_rad_mean": 0.15368662863180577,
+        "tracked_body_pos_err_mm_mean": 158.20308382488952,
+        "tracked_body_rootrel_pos_err_mm_mean": 48.427640435075176,
+        "root_pos_err_m_mean": 0.14620172785157057,
+        "rank_success_then_joint": 22
+      }
+    },
+    {
+      "rank": 18,
+      "family_id": "grit",
+      "family_name": "GRIT",
+      "representative_tracker": "grit",
+      "importance_score": 61,
+      "importance_tier": "emerging_community",
+      "importance_rationale": "Practical deployment artifact with some downstream reuse, but weak institutional and academic provenance.",
+      "source_team": "GRIT open-source deployment project / community contributors",
+      "representative_capability": "Deployment-oriented G1 tracking stack with ONNX runtime, sim2sim, PICO retargeting, and SDK bridge",
+      "artifact_caveat": "Beta checkpoint trained on only 10+ hours of open-source data; training/data-generation code is not public.",
+      "sources": [
+        "https://github.com/mrzuang/GRIT_teleop_deploy"
+      ],
+      "family_variants": [
+        {
+          "tracker": "grit",
+          "tracking_success_count": 28,
+          "tracking_success_rate": 0.9655172413793104,
+          "joint_rmse_rad_mean": 0.15339471306589894,
+          "tracked_body_pos_err_mm_mean": 132.23273363396453,
+          "tracked_body_rootrel_pos_err_mm_mean": 38.88646520796987,
+          "root_pos_err_m_mean": 0.12375056934580315,
+          "rank_success_then_joint": 7
+        }
+      ],
+      "selected_metrics": {
+        "tracker": "grit",
+        "tracking_success_count": 28,
+        "tracking_success_rate": 0.9655172413793104,
+        "joint_rmse_rad_mean": 0.15339471306589894,
+        "tracked_body_pos_err_mm_mean": 132.23273363396453,
+        "tracked_body_rootrel_pos_err_mm_mean": 38.88646520796987,
+        "root_pos_err_m_mean": 0.12375056934580315,
+        "rank_success_then_joint": 7
+      }
+    }
+  ]
+}
