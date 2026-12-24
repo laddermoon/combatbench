@@ -164,6 +164,7 @@ def main():
             Path(root) / 'attacker' / 'final_policy.pt', '--out', rand_pol, '--seed', args.seed], log)
     if not done('D0'):
         sh([VENV_PY, H3 / 'train_probe.py', '--run-root', root, '--probe-role', 'defender',
+            '--init', 'cold',
             '--frozen-policy', rand_pol, '--num-updates', args.budget_boot,
             '--num-envs', args.def_num_envs or args.num_envs, '--num-steps', args.def_num_steps,
             '--seed', args.seed, '--device', args.device,
@@ -175,7 +176,7 @@ def main():
         a, d = f'A{r}', f'D{r}'
         if not done(a):
             pool = [out / f'D{i}' / 'final_policy.pt' for i in range(0, r)]
-            init = ['--init-from', str(out / f'A{r-1}' / 'final_policy.pt')] if r > 1 else []
+            init = ['--init-from', str(out / f'A{r-1}' / 'final_policy.pt')] if r > 1 else ['--init', 'cold']
             sh([VENV_PY, HERE / 'train_probe_pool.py', '--run-root', root, '--probe-role', 'attacker',
                 '--pool'] + pool + ['--weight-mode', args.weight_mode,
                 '--num-updates', args.budget_atk, '--num-envs', args.atk_num_envs or args.num_envs, '--num-steps', args.atk_num_steps,

@@ -15,8 +15,8 @@ opponent_sampling:
   inv_eps: 0.5
   uniform_floor: 0.1
 init:
-  attacker: tracker_prior
-  defender: supermimic
+  attacker: cold_random    # 用户裁决:不用 warm-start
+  defender: cold_random
 eval:
   nenv: 16
   macros: 300

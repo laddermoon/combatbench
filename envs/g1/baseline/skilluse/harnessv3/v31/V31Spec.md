@@ -23,8 +23,7 @@
 ```
 初始化:
   A_noise = 随机化 Attacker(结构拷贝+权重重随机,高熵无战术语义)
-  Defender 初始化 = supermimic 先验;Attacker 初始化 = skill 基线 attacker(warm)
-    [注:初始化语义为开放问题,当前实现 = warm-start 口径,见 §5.4]
+  Defender 初始化 = 随机(cold);Attacker 初始化 = 随机(cold)  [用户裁决 2026-12-24:不用 warm-start]
 
 阶段0  D0: 训 Defender 针对 A_noise,100 update × (8 steps × 2048 envs);冻结
 轮次 r = 1..8:
@@ -114,6 +113,7 @@ defender 8×2048(逐步反应决策,视野短+env 多样性高,EXP002 实测该�
 1. inv_income 的 eps/floor 是启发式,未做敏感性扫描;
 2. KO 项在 k_att 中但历史上 knockdowns_per_min 全为 0,实际权重行为≈纯 hit 驱动;
 3. 指标语义 = 对"有限预算适应型防守谱系"的最坏穿透力,非对任意防守的 maximin;
-4. **初始化语义开放**:当前为 warm-start(skill 基线 attacker/defender),
-   测的是"tracker 替换后的固定预算适应能力",非"从零建设能力"——待用户裁决后修订;
+4. **初始化语义已裁决(2026-12-24):cold/随机初始化**。指标语义 = 该 tracker 在固定
+   预算内从零建设的攻击能力。注意:冷启动下 100upd/代 的绝对收入水平会系统性偏低,
+   跨 tracker 相对比较仍是同制公平;A1 早期近似随机策略,D1 封堵压力相应较弱。
 5. 拳踢跨族比较受分值表结构污染(拳仅 torso/head 计分),族内有效。
