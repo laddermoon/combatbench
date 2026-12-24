@@ -1,121 +1,162 @@
-# CombatBench Assay V3.1 设计协议
+# CombatBench Assay V3.1 方案文档(Review 稿 v2.0)
 
-> 状态：草案待拍板。V3.0(联赛协同进化)方法论退役为研发工具,V3.1 转为**测量仪器**定位。
+> 定位:V3.0 联赛(协同进化)退役为**研发/资产生产工具**;V3.1 是**测量仪器**。
+> 本文档是完整实施方案,Review 通过后按 §9 里程碑执行。
+> 术语:`细胞` = 一个 (tracker, skill) 组合的 assay;`标尺` = 参考 defender。
 
-## 1. 目标与可解释性契约
+## 1. 目标与指标语义
 
-对 (tracker, skill) 对产出单一指标 `I(tracker, skill)`，语义为：
+对 (tracker, skill) 产出主指标 `I(tracker, skill)`:
 
-> 该 tracker 执行该 skill 的攻击者，在固定预算内，对**标准防守标尺**能榨取的得分效率(income/min)。
+> 该 tracker 执行该 skill 的攻击者,在固定训练预算内,对该 skill 的**标准防守标尺**,
+> 所能榨取的得分效率(income/min,canonical eval 口径)。
 
-可比性契约：
-1. **同 skill 跨 tracker 可比** → tracker 在该技能上的强弱；对代表性技能组取综合 → tracker 总评；
-2. **同 tracker 跨 skill 可比** → 该 tracker 的技能擅长谱。
+**可比性契约**:
+1. 同 skill 跨 tracker 可比 → tracker 在该技能上的强弱;对代表性技能组综合 → tracker 总评;
+2. 同 tracker 跨 skill 可比 → 该 tracker 的技能擅长谱。
 
-## 2. 标尺：参考防守者 DEF-v1(核心资产)
+**指标不承诺的语义**(防误读声明):
+- 不是"对任意防守的最坏情况穿透力"(风格相克被固定标尺消除,这是设计意图);
+- 不是纯跟踪质量——是"跟踪先验 + 固定预算 RL 挖掘"后的实战产出,恰好是 combat 场景
+  验收 tracker 的正确口径;
+- 拳踢跨族数字严格可比性依赖计分表重设计(见 §8 风险 R3),族内完全有效。
 
-### 2.1 为什么是固定预算 defender
-实证基础(EXP001/002/003):defender 天然强势——probeD 800 轮把 income 压到 9.4,hit 0.446。
-外推趋势：充分训练的 defender 对单技能 attacker 趋近完全封堵(待严格实验证明,见 §6)。
-**推论**:defender 强度是自由度,不锁死则指标无意义。锁预算 = 造标尺。
+## 2. 总体架构(三段式)
 
-### 2.2 标尺结构:每 skill 一只 defender,按协议标准化(用户拍板)
+```
+[阶段一] 标尺制造(每 skill 一次,可并行)
+   DEF-v1-<skill> = 自含 IBR 课程训出的冻结 defender
+   附:合格证书(残余可剥削性上界) + roundhouse 复制品公差检验
 
-**不是**一只 universal defender,而是每 skill 各造一只 `DEF-v1-<skill>`。跨 skill 可比性
-不由"同一只标尺"保证,而由**制造协议不变**保证:
-- defender 底层 tracker 固定 = supermimic;
-- 建造预算逐比特固定(更新数/批量拓扑/课程轮数);
-- 建造课程结构固定(见 §2.3,内容随 skill 换,结构不换)。
+[阶段二] 探测 assay(每细胞一次)
+   attacker(tracker 先验初始化) vs 冻结 DEF-v1-<skill>,固定预算 U_probe
+   产出: income/min + 辅助诊断向量 + 学习曲线
 
-类比:标尺不是靠"全世界只有一把原器",而是靠"同一套制造工艺"——
-**制造公差可以定量测量**(见 §2.5 复制品检验),这反而比 universal 方案多一层可证性。
+[阶段三] 聚合
+   tracker 总评(跨 skill 综合) / tracker 技能谱(跨 tracker 归一化对照)
+```
 
-深层依据:defender 天然强势意味着足够预算下各 skill 的 defender 都接近各自封堵上限,
-income 残差主要由 attacker 穿透力贡献,defender 个体差异是二阶项。
-且技能固有的难易差异(某 skill 天然难防)本来就是"skill 擅长谱"想要测量的对象,
-不是污染——per-skill 标尺恰好把它保留在信号里。
+全部环节共享不可变固定件:批量拓扑 16env×1024、计分表、奖励结构、eval 协议
+(16env×300macro)、物理/时钟修复后代码版本。任何固定件变更 → 版本号升级,旧数据不重测。
 
-额外红利:defender 只需防单一 skill,职责更窄、训练更快、建造可跨 skill 完全并行。
+## 3. 标尺制造协议(核心资产)
 
-### 2.5 标尺质检:复制品公差检验(新增,关键可证性资产)
-对 roundhouse 用**同一协议独立造两只** defender(仅种子不同),同一 probe attacker
-对两只分别测 income——差异即标尺制造公差。若公差 << 跨 tracker 信号方差,
-跨 skill 可比性契约实证成立;若公差大,需加预算或加种子平均。**这个检验只做一次
-(roundhouse),结论外推到所有 skill。**
-### 2.3 DEF-v1-<skill> 建造协议(自含 IBR 封堵课程,逐 skill 相同结构)
+### 3.1 设计依据
+- defender 天然强势(EXP001: probeD 800upd → income 9.4, hit 0.446),不锁预算则指标无意义;
+- per-skill 标尺 + 协议标准化(用户拍板):跨 skill 可比性由**制造工艺不变**保证,
+  且技能固有难易保留在信号中(它本来就是"擅长谱"要测的对象);
+- 自含 IBR:封堵压力自产,不依赖外借 attacker 模式,任意 skill 可复制,无鸡生蛋问题。
 
-依赖资产:该 skill 的 EXP006 协同进化 attacker(作 A0,现成或生产中)。
+### 3.2 建造流程(DEF-v1-<skill>,总预算逐比特固定)
 
-| 轮次 | 动作 | 产出 |
-|---|---|---|
-| R1 | 冻结 A0,训 defender(预算 B1) | D1 |
-| R2 | 冻结 D1,训 probe attacker(预算 = 正式 assay 预算 U_probe) | A1(自产剥削者) |
-| R3 | 冻结 mixture(A0,A1),续训 defender(预算 B3) | D2 = DEF-v1-<skill> 候选 |
+| 轮次 | 动作 | 对手 | 产出 |
+|---|---|---|---|
+| R0 | 取 EXP006 该 skill 协同进化 attacker 冻结 | — | A0(现成资产) |
+| R1 | 训 defender vs A0 | A0 | D1(预算 B1) |
+| R2 | 训 probe attacker vs D1 | D1 冻结 | A1(自产剥削者,预算 = U_probe) |
+| R3 | 续训 defender vs mixture(A0,A1) 各 50% | 双冻结 | D2(预算 B3) |
+| 证书 | 训全新 probe attacker vs D2 | D2 冻结 | 残余可剥削性曲线 |
 
-**自产的 probe attacker 就是最强封堵压力**——比外借任意模式更狠更对症,
-且课程对任何 skill 自含可复制,无需为该 skill 预先存在多流派 attacker。
+- **通过判据**:证书 probe 的收入曲线在 U_probe 内进入平台(末端斜率阈值标定时定),
+  D2 即发布为 `DEF-v1-<skill>`;不通过则报告残余上界,标尺仍发布但注明不确定度。
+- 逐比特固定的量:B1、B3、U_probe、混合比、种子数、初始化(全部 supermimic 先验)、
+  超参。这些数值由 §5 标定实验确定后**写入 registry,永不再改**。
 
-**标尺合格证书**:对候选 D2 再训一个全新 probe attacker(预算 U_probe),
-其收入曲线须在预算内入平台——残余可剥削性上界 = 标尺不确定度,随资产归档。
+### 3.3 标尺质检:复制品公差检验(一次性,roundhouse)
+同一协议、仅换种子,独立造第二只 roundhouse 标尺;同一 probe attacker 对两只分测 income。
+- 公差 << 跨 tracker 信号方差 → 可比性契约实证成立;
+- 公差显著 → 处置选项:加预算 / 标尺种子数升到 2-3 取均值 / 修订契约声明。
+结论外推到全部 skill(假设:制造公差是协议性质,非 skill 性质——此假设本身可被抽查)。
 
-总预算 B1+B3(+证书 probe)逐比特固定,跨 skill 不变;数值经标定实验确定(§2.4)。
-### 2.4 预算标定(关键校准实验)
-defender 不能太强(全员趋零无区分度)也不能太弱(指标饱和)。
-标定:试 2-3 档预算,选使 supermimic+roundhouse(基线细胞)income 落在中位区(10-15)、
-且 heft/pintracker 对照展开足够方差的档位。**标尺版本与预算哈希绑定,一旦发布永不更改**;
-改动即发行 DEF-v2,历史数据不重测(报告中注明标尺版本)。
+## 4. Attacker 探测协议(每细胞)
 
-## 3. Attacker 探测协议(每个 assay 细胞)
+固定件:对手 = DEF-v1-<skill> 冻结;16env×1024;预算 U_probe;奖励/计分逐比特继承基线;
+初始化 = 被测 tracker 先验;评估 = canonical eval(16env×300macro)。
 
-固定件(全部逐比特锁死):
-- 对手 = DEF-v1 冻结 policy,不学习;
-- 批量拓扑 16env×1024(EXP002 结论的有效配置区);
-- 预算 = U_probe updates(标定:probeA 数据显示固定收益在前 1/3,待测;候选 200-400);
-- seed 数量 = 1(初版;若种子方差大再升 2-3 取均值);
-- 超参/奖励/计分 = 现基线逐比特相同;
-- attacker 初始化 = 该 tracker 的运动先验(与联赛一致)。
+产出物(每细胞一个 JSON + 归档目录):
+```
+{
+ "schema": "combatbench.assay-v31-result/v1",
+ "tracker": ..., "skill": ..., "yardstick": "DEF-v1-<skill>@<hash>",
+ "budget_updates": U_probe, "seed": 0,
+ "income_per_min": ..., "hit_rate": ..., "core_share": ...,
+ "tier_hits": {...}, "d_mean": ..., "exec_per_min": ...,
+ "learning_curve": [...],          // 收入 vs update,诊断残余可剥削形状
+ "wall_time_s": ..., "git": ..., "run_dir": ...
+}
+```
+主指标只认 income/min;辅助向量仅供诊断与案例研究,不进排名。
 
-产出:
-- 主指标 `I` = canonical eval(16env×300macro)income/min;
-- 辅助向量 = hit_rate / core_share / tier 分布 / d_mean / exec(诊断用,不进主指标);
-- 学习曲线(残余可剥削性形状本身是诊断信息)。
+## 5. 标定实验(先于一切生产,一份算力三份数据)
 
-## 4. 可比性的边界与已知污染
+在 roundhouse × supermimic 单细胞上做,三个目的合并:
 
-1. **拳踢跨族比较受分值表结构污染**(PUNCH_TIER_VALUES 仅 torso/head 计分)。
-   在计分重设计(待拍板)落地前:跨族比较只做定性,族内比较(kick×6 / punch×5)完全有效。
-   backfist 案例(27.9, torso×55/head×14)证明拳族内区分度良好。
-2. **同族跨 skill 有效**:计分表相同,标尺相同,差异即 (tracker,skill) 攻击能力强弱。
-3. **非传递性警告**:单策略 attacker 对固定 defender 的 income 是点值;
-   风格相克(heft 案例 3.8~39.5 十倍摆动)在 V3.1 被固定 defender 消除——这正是设计意图:
-   测的是"对标准防守的穿透力",不是"对任意防守的最坏情况"。
+1. **defender 强势渐近曲线(地基实验)**:R1 续训拉长到 2-3 倍预期预算,
+   记录 income/hit 随预算的渐近形状——验证"趋近完全封堵"假设。若证伪(残差收入高且平),
+   标尺逻辑需修订,这是全文档最大的单点依赖;
+2. **标尺预算标定**:在渐近曲线上取 2-3 个候选档位,各配 heft/pintracker 对照 probe,
+   选**基线 income 落中位区(10-15)且 tracker 对照方差展开最大**的档位为 (B1,B3);
+3. **probe 预算标定**:probe attacker 收入 vs update 曲线的平台位置,
+   取"进入平台所需 × 1.3 安全边际"为 U_probe(候选 200-400upd)。
 
-## 5. 与 V3.0 的关系
+产出:标定报告 + registry 定稿数值。**此后一切生产不再调参。**
 
-- V3.0 联赛(协同进化+PFSP)保留为**资产生产线**:attacker 模式多样性、defender 种子、
-  退化负样本。EXP005/006 数据仍有效,但解读口径是 V3.0 的(自配对/交叉矩阵)。
-- V3.1 是**测量仪器**:所有横向结论以 V3.1 为准。EXP005 的 tracker 排名将在 V3.1 下重测。
+## 6. 生产计划
 
-## 6. 待办验证实验(按依赖序)
+### 6.1 范围
+- tracker:tracker_focus.json 全量 28 条(gencoord 类无 adapter 者剔除后约 26);
+- 技能组(首批代表性):建议 **roundhouse_right + sidekick + backfist + jab**(踢族高中低
+  income 覆盖 + 拳族两型),待 Review 拍板;
+- 细胞数:26 × 4 = 104;每细胞 30-50min(共享单卡)≈ 60-90 GPU·h ≈ 8 卡一昼夜;
+- 标尺先行:4 skill × 2-3.5 GPU·h ≈ 10-14 GPU·h(可并行)。
 
-1. ** defender 强势严格证明**:单技能 attacker vs 充分训练 defender(预算 2-3 倍标尺)的
-   hit/income 渐近曲线——验证"趋近完全封堵"假设。若证伪,标尺逻辑需修订。
-2. 标尺预算标定(§2.4);probe 预算标定(§3)。
-3. DEF-v1 建造 + 合格证书。
-4. 试生产:supermimic/heft/pintracker × roundhouse 三细胞验证重现性与区分度。
-5. 全量生产:26 tracker × 代表性技能组(待定 3-5 个)。
+### 6.2 聚合口径
+- tracker 总评:4 技能 income 的均值 + min 双报(均值=综合,min=短板);
+- 技能谱:同 tracker 跨 skill 原始 income 向量 + 跨 tracker 按 skill 列 z-score 归一化
+  (z-score 是为了剥离技能固有难易,纯看 tracker 相对擅长——两种口径并列,含义注明)。
 
-## 7. 成本估算(修订:per-skill 标尺)
+## 7. 工程实现(目录与组件)
 
-- 单 skill 标尺建造:R1+R2+R3+证书 ≈ 4 段单边训练 × ~30-50min ≈ 2-3.5 GPU·h(可并行跨 skill)。
-- 复制品公差检验:roundhouse 额外 +1 建造 + 2 eval ≈ 3 GPU·h(一次性)。
-- 代表性技能组(4 个)标尺:并行铺开 ≈ 一夜间墙钟,~10-14 GPU·h 总算力。
-- 生产:26 tracker × 4 skills = 104 细胞 × 30-50min ≈ 60-90 GPU·h ≈ 8 卡一昼夜。
-- 全 13 skill 扩展:每加 1 skill = 1 标尺建造 + 26 细胞 ≈ +15-20 GPU·h。
+```
+harnessv3/
+  v31/
+    build_yardstick.py    # 标尺建造驱动(IBR 三轮+证书,调 probe 单边训练设施)
+    probe_assay.py        # 单细胞探测驱动(装配 run-root + 训练 + eval 一条龙)
+    calibrate.py          # §5 标定实验驱动
+    aggregate.py          # 结果收集 → 总评表/技能谱表(markdown + json)
+    registry.yaml         # 定稿固定件:预算/拓扑/标尺 hash/代码版本/技能组名单
+    results/              # 每细胞一个 json(schema 见 §4)
+    yardsticks/           # DEF-v1-<skill> run-root + 证书 + 复制品检验报告
+```
+- 复用资产:probe 单边训练(EXP001 已验证)、符号链接 eval 装配法、sweep_scheduler
+  并行调度模式、tracker_focus.json 的 checkpoint 静态解析;
+- registry.yaml 是可复现性核心:每个结果 json 引用标尺 hash,任何组件版本漂移
+  直接体现为 hash 不符 → fail loud,不出脏数据。
 
-## 8. 修订记录
+## 8. 风险登记簿
 
-- v1.1(用户拍板):universal defender → per-skill defender + 协议标准化;新增 §2.5 复制品
-  公差检验;§2.3 课程改为自含 IBR(自产剥削者替代外借模式)。原 universal 方案否决原因:
-  该方案下 universal defender 需同时防全部技能,训练难度高且单点失效即全表作废;
-  per-skill 方案的公差可测量、失效域局部化。
+| # | 风险 | 等级 | 缓解 |
+|---|---|---|---|
+| R1 | "defender 趋近完全封堵"证伪 → 标尺逻辑动摇 | 高 | §5 标定第一个就测它,证伪则回到设计桌 |
+| R2 | 标尺制造公差大 → 跨 skill 可比性破产 | 高 | §3.3 复制品检验;后备:多种子均值标尺 |
+| R3 | 拳踢跨族计分表结构不对称(PUNCH 仅 torso/head 计分) | 中 | 族内解读纪律 + 计分重设计(独立议题,待拍板有效目标语义) |
+| R4 | tracker 时钟修复若不实,全部细胞建在沙子上 | 中 | EXP005-fix 截取 pintracker/heft 对照做修复实证后再全量生产 |
+| R5 | 种子方差:单种子细胞可能是噪声不是信号 | 中 | 标定阶段顺手测 2-3 种子方差,决定生产种子数 |
+| R6 | 风格相克在固定标尺下的残余:标尺本身有流派,tracker 得分部分反映"克不克这把尺" | 低-中 | 接受为指标语义的一部分(§1 已声明);长期可造第二流派标尺做稳健性抽查 |
+| R7 | roundhouse_left 型 clip 数据异常污染细胞(exec 2.6 崩盘疑似 clip 问题) | 低 | 生产前用 tracker_eval 逐 clip 数据排除数据侧异常 |
+
+## 9. 里程碑
+
+```
+M1 标定完成:渐近曲线 + (B1,B3,U_probe) 定稿 + 种子方差结论     ~8-10 GPU·h
+M2 DEF-v1-roundhouse + 复制品检验通过                          ~6 GPU·h
+M3 三细胞试生产(supermimic/heft/pintracker × roundhouse)
+   验证:重测重现性 + 区分度 + EXP003 结论交叉印证              ~3 GPU·h
+M4 其余 3 skill 标尺建造                                       ~10 GPU·h(并行)
+M5 全量生产 104 细胞 + 聚合报告                                ~60-90 GPU·h
+M6(可选)全 13 skill 扩展:每 skill +15-20 GPU·h
+```
+
+## 10. 修订记录
+- v2.0:完整方案 Review 稿。继承 v1.1 拍板(per-skill 标尺+协议标准化+自含 IBR+公差检验),
+  补齐标定/生产/工程/风险/里程碑全链。
