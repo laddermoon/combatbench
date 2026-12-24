@@ -27,6 +27,9 @@ def assemble(tracker: str, skill_root: Path, out_root: Path):
     tinfo = focus['trackers'][tracker]
     cfg['trackers']['attacker']['name'] = tracker
     cfg['trackers']['attacker']['checkpoint'] = tinfo['checkpoint']
+    # REVIEW-P1 修复:checkpoint_hash 同步为被测 tracker 的 sha256(原为 supermimic 的 hash,审计数据失真)
+    if 'checkpoint_hash' in cfg['trackers']['attacker'] or 'checkpoint_sha256' in tinfo:
+        cfg['trackers']['attacker']['checkpoint_hash'] = tinfo.get('checkpoint_sha256')
     for f in skill_root.iterdir():
         dst = out_root / f.name
         if f.name == 'league_config.json' or dst.exists():

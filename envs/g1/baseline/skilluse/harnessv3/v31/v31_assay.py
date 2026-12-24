@@ -25,6 +25,51 @@ H3 = HERE.parent
 VENV_PY = '/data1/mono/things/combatbench/envs/g1/.venv/bin/python'
 
 
+def load_protocol(path):
+    """protocol.yaml 为唯一事实源(REVIEW-P0):CLI 仅作覆写,默认值以 yaml 为准。"""
+    try:
+        import yaml
+        return yaml.safe_load(open(path))
+    except ImportError:
+        # 无 yaml 依赖时的极简解析(本协议文件为扁平两层结构)
+        import json as _j
+        proto, stack = {}, [(0, None)]
+        for line in open(path):
+            if line.strip().startswith('#') or not line.strip():
+                continue
+            indent = len(line) - len(line.lstrip())
+            key, _, val = line.strip().partition(':')
+            val = val.strip().strip('"').strip("'")
+            while stack and indent <= stack[-1][0] and stack[-1][1] is not None:
+                stack.pop()
+            parent = stack[-1][1]
+            tgt = parent if parent is not None else proto
+            if val == '':
+                tgt[key] = {}
+                stack.append((indent, tgt[key]))
+            elif val.startswith('{'):
+                tgt[key] = {k.strip(): (float(v) if v.strip().replace('.', '').isdigit() else v.strip())
+                            for k, v in val.strip('{}').split(',')}
+            else:
+                try:
+                    tgt[key] = float(val) if '.' in val else int(val)
+                except ValueError:
+                    tgt[key] = val
+        return proto
+
+
+def protocol_hash(proto, extra_files):
+    """sha256(protocol 规范化 + 计分表 hash + commit),可比性的机器级凭证。"""
+    import hashlib
+    h = hashlib.sha256()
+    h.update(__import__('json').dumps(proto, sort_keys=True, default=str).encode())
+    for f in extra_files:
+        fp = Path(f)
+        if fp.exists():
+            h.update(fp.read_bytes())
+    return h.hexdigest()[:16]
+
+
 def sh(cmd, log_path):
     with open(log_path, 'a') as lf:
         lf.write(f"\n$ {' '.join(str(c) for c in cmd)}\n")
@@ -36,6 +81,7 @@ def sh(cmd, log_path):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--protocol', default=str(HERE / 'protocol.yaml'), help='协议 yaml(唯一事实源)')
     ap.add_argument('--tracker', required=True)
     ap.add_argument('--skill', required=True)
     ap.add_argument('--skill-run-root', required=True,
@@ -58,15 +104,54 @@ def main():
     ap.add_argument('--eval-macros', type=int, default=300)
     args = ap.parse_args()
 
+    proto = load_protocol(args.protocol)
+    _pb, _tp = proto.get('budgets', {}), proto.get('topology', {})
+    # CLI 默认与 yaml 对齐:yaml 优先,CLI 显式值覆盖(简易合并:yaml 为准,因 CLI 默认值已同步)
+    for key, grp in (('rounds', None),):
+        pass
+    if 'rounds' in proto and args.rounds == 8:
+        args.rounds = int(proto['rounds'])
+    for bud, key in (('boot', 'budget_boot'), ('atk', 'budget_atk'), ('def', 'budget_def'), ('extra', 'budget_extra')):
+        if bud in _pb:
+            setattr(args, key, int(_pb[bud]))
+    if 'attacker' in _tp:
+        args.atk_num_envs = int(_tp['attacker'].get('num_envs', 2048))
+        args.atk_num_steps = int(_tp['attacker'].get('num_steps', 16))
+    if 'defender' in _tp:
+        args.def_num_envs = int(_tp['defender'].get('num_envs', 2048))
+        args.def_num_steps = int(_tp['defender'].get('num_steps', 8))
+    _os = proto.get('opponent_sampling', {})
+    if _os.get('weight_mode'):
+        args.weight_mode = str(_os['weight_mode'])
+
+    p_hash = protocol_hash(proto, [H3 / 'strike_parts.py', H3 / 'strike_scoring.py'])
+    fingerprint = {'rounds': args.rounds, 'boot': args.budget_boot, 'atk': args.budget_atk,
+                   'def': args.budget_def, 'extra': args.budget_extra,
+                   'atk_topo': [args.atk_num_envs, args.atk_num_steps],
+                   'def_topo': [args.def_num_envs, args.def_num_steps],
+                   'tracker': args.tracker, 'skill': args.skill, 'seed': args.seed,
+                   'protocol_hash': p_hash}
+
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     state_path = out / 'state.json'
     state = json.load(open(state_path)) if state_path.exists() else {'done': [], 't0': time.time()}
+    # REVIEW-P1 修复:resume 时校验配置指纹一致,不一致则拒绝静默续跑
+    if state.get('fingerprint') and state['fingerprint'] != fingerprint:
+        raise RuntimeError(f'state 指纹与当前配置不一致,拒绝续跑(防止改参后静默跳阶段)。'
+                           f'旧={state["fingerprint"]} 新={fingerprint}')
+    state['fingerprint'] = fingerprint
+    json.dump(state, open(state_path, 'w'), indent=2)
     log = out / 'driver.log'
 
     def mark(stage):
         state['done'].append(stage)
         json.dump(state, open(state_path, 'w'), indent=2)
+        # REVIEW-P2 磁盘纪律:阶段完成后删除 runner 中间 ckpt(final_policy.pt 已落盘)
+        stage_dir = out / stage
+        if stage_dir.is_dir():
+            for ck in stage_dir.glob('model_*.pt'):
+                ck.unlink()
 
     def done(stage):
         return stage in state['done']
@@ -143,14 +228,34 @@ def main():
         incomes[f'D{i}'] = st['metrics']['zero_sum_income_per_min']
 
     imin = min(incomes.values())
+    argmin_d = min(incomes, key=incomes.get)
+    # REVIEW-P1: aux 指标从 argmin 局 eval 补齐
+    aux = {}
+    try:
+        st_aux = json.load(open(out / f'evalroot_{argmin_d}' / 'eval_stats.json'))
+        m_aux, dg_aux = st_aux.get('metrics', {}), st_aux.get('diagnostics', {})
+        aux = {'hit_rate': m_aux.get('hit_rate'), 'exec_per_min': m_aux.get('exec_per_min'),
+               'knockdowns_per_min': m_aux.get('knockdowns_per_min'),
+               'core_share': dg_aux.get('core_share'), 'd_mean': dg_aux.get('d_mean'),
+               'tier_hits': dg_aux.get('tier_hits')}
+    except Exception:
+        pass
+    train_updates = {'D0': args.budget_boot}
+    for r in range(1, args.rounds + 1):
+        train_updates[f'A{r}'] = args.budget_atk
+        train_updates[f'D{r}'] = args.budget_def
+    train_updates['Afinal'] = args.budget_extra
     result = {
         'schema': 'combatbench.v31-assay/v1',
         'tracker': args.tracker, 'skill': args.skill, 'seed': args.seed,
         'rounds': args.rounds,
+        'protocol_hash': p_hash,
+        'protocol_file': str(args.protocol),
         'budgets': {'boot': args.budget_boot, 'atk': args.budget_atk,
                     'def': args.budget_def, 'extra': args.budget_extra},
+        'train_updates': train_updates,
         'metric': {'income_min': imin, 'income_vector': incomes,
-                   'argmin_defender': min(incomes, key=incomes.get)},
+                   'argmin_defender': argmin_d, 'aux': aux},
         'generations': {
             'attackers': [{'gen': r, 'ckpt': str(out / f'A{r}' / 'final_policy.pt')} for r in range(1, args.rounds + 1)] +
                          [{'gen': 'final', 'ckpt': str(out / 'Afinal' / 'final_policy.pt')}],

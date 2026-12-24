@@ -39,7 +39,7 @@ def main():
     ap.add_argument('--pool', required=True, nargs='+',
                     help='冻结对手 policy 路径列表(final_policy.pt 格式)')
     ap.add_argument('--weight-mode', choices=('uniform', 'inv_income'), default='uniform')
-    ap.add_argument('--inv-eps', type=float, default=0.5, help='反比加权 eps(防除零/未采样冷启动)')
+    ap.add_argument('--inv-eps', type=float, default=5.0, help='反比加权 eps,per-min 口径(≈信号强度的 1/10 量级)')
     ap.add_argument('--uniform-floor', type=float, default=0.1, help='均匀混合下限 eta')
     ap.add_argument('--init', choices=('warm', 'cold'), default='warm')
     ap.add_argument('--init-from', default=None)
@@ -103,26 +103,44 @@ def main():
         env.version_pool.add_actor(key, actor)
         keys.append(key)
 
-    # ---- 在线收入归因(inv_income 用):monkeypatch step,identity 去重 ----
-    income_sum = {k: 0.0 for k in keys}
-    macro_cnt = {k: 0.0 for k in keys}
-    state = {'last_sc': None}
+    # ---- 在线收入归因(inv_income 用)----
+    # REVIEW-P0 修复:① pre-step 快照 opp_assign(episode 终止 macro 的 reassignment 在同 step
+    # 内发生,post-step 读取会把终止收益错记给下一个对手);② 口径用 extras['k_att']
+    # (命中+KO 零和核心,与正式 metric zero_sum_income 同源)而非裸 hit_points;
+    # ③ 滑窗(最近 WIN 个 macro)替代全程累计均值——attacker 非平稳进化,
+    # 早期样本污染对"当前最难 defender"的响应(设计语义是"当前 income 反比")。
+    from collections import deque
+    WIN = 300   # macro 窗口(≈30s 游戏时间 × num_envs 样本量)
+    window = deque(maxlen=WIN)   # 每条 = dict key->(sum,count)
     orig_step = env.step
 
     def step_with_tracking(actions):
+        pre_assign = env.opp_assign.detach().clone()
         out = orig_step(actions)
-        sc = getattr(env, '_last_scorer_out', None)
-        if sc is not None and sc is not state['last_sc'] and 'hit_points' in sc:
-            state['last_sc'] = sc
-            hp = sc['hit_points'].detach().float().cpu().numpy()
-            assign = env.opp_assign.detach().cpu().numpy()
+        ex = out[3] if isinstance(out, tuple) and len(out) >= 4 else {}
+        k_att = ex.get('k_att') if isinstance(ex, dict) else None
+        if k_att is not None:
+            ka = k_att.detach().float().cpu().numpy()
+            assign = pre_assign.cpu().numpy()
             pool_keys = env.version_pool.keys
-            for env_i in range(len(hp)):
+            rec = {}
+            for env_i in range(len(ka)):
                 k = pool_keys[int(assign[env_i])]
-                if k in income_sum:
-                    income_sum[k] += float(hp[env_i])
-                    macro_cnt[k] += 1.0
+                if k in keys:
+                    s, c = rec.get(k, (0.0, 0.0))
+                    rec[k] = (s + float(ka[env_i]), c + 1.0)
+            if rec:
+                window.append(rec)
         return out
+
+    def current_rates_per_min():
+        """滑窗内 per-key 每分钟零和核心收入(k_att 单位/macro × 600)。"""
+        tot = {}
+        for rec in window:
+            for k, (s, c) in rec.items():
+                ts, tc = tot.get(k, (0.0, 0.0))
+                tot[k] = (ts + s, tc + c)
+        return {k: (tot.get(k, (0.0, 0.0))[0] * 600.0 / max(tot.get(k, (0.0, 1.0))[1], 1.0)) for k in keys}
 
     if args.weight_mode == 'inv_income':
         env.step = step_with_tracking
@@ -133,7 +151,11 @@ def main():
         if args.weight_mode == 'uniform' or len(keys) == 1:
             idxs = rng.integers(0, len(keys), size=int(count))
         else:
-            rates = np.array([income_sum[k] / max(macro_cnt[k], 1.0) for k in keys])
+            # REVIEW-P0 修复:rate 换算 per-minute 后 eps 才有意义——
+            # per-macro 口径下 eps=0.5 等价 300/min 平滑强度,信号仅 20-60/min,
+            # 权重被压平成近似均匀(生产实证 D1 占比 50.9% vs 正确公式 59.4%)。
+            rpm = current_rates_per_min()
+            rates = np.array([rpm[k] for k in keys])
             w = 1.0 / (rates + args.inv_eps)
             w = w / w.sum()
             eta = args.uniform_floor
@@ -164,11 +186,12 @@ def main():
                 'role': args.probe_role, 'agent_id': agent_id,
                 'legal_indices': legal},
                out_dir / 'final_policy.pt')
-    rates = {f'{k[0]}:{k[1]}': income_sum[k] / max(macro_cnt[k], 1.0) for k in keys}
+    _rpm = current_rates_per_min() if args.weight_mode == 'inv_income' else {k: 0.0 for k in keys}
+    rates = {f'{k[0]}:{k[1]}': _rpm[k] for k in keys}
     meta = {'probe_role': args.probe_role, 'init': args.init, 'num_updates': args.num_updates,
             'seed': args.seed, 'pool': [str(p) for p in pool_paths],
             'weight_mode': args.weight_mode, 'final_income_rates': rates,
-            'macro_counts': {f'{k[0]}:{k[1]}': macro_cnt[k] for k in keys},
+            'income_units': 'k_att_per_min_sliding300',
             'source_run': str(run_root)}
     json.dump(meta, open(out_dir / 'probe_meta.json', 'w'), indent=2)
     print(f'[pool-probe-{args.probe_role}] DONE -> {out_dir}/final_policy.pt rates={rates}', flush=True)
