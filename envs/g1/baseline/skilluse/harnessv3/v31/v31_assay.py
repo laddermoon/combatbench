@@ -157,15 +157,16 @@ def main():
         return stage in state['done']
 
     root = args.skill_run_root
-    # ---- D0: defender vs 随机 attacker ----
-    rand_pol = out / 'random_attacker.pt'
-    if not rand_pol.exists():
+    # ---- A0:攻击谱系祖先(随机初始化 artifact,V31Spec §2)----
+    # 同一 artifact 双重角色:D0 的冻结对手 + A1 的训练起点。
+    a0_pol = out / 'A0.pt'
+    if not a0_pol.exists():
         sh([VENV_PY, HERE / 'random_attacker_gen.py', '--template',
-            Path(root) / 'attacker' / 'final_policy.pt', '--out', rand_pol, '--seed', args.seed], log)
+            Path(root) / 'attacker' / 'final_policy.pt', '--out', a0_pol, '--seed', args.seed], log)
     if not done('D0'):
         sh([VENV_PY, H3 / 'train_probe.py', '--run-root', root, '--probe-role', 'defender',
             '--init', 'cold',
-            '--frozen-policy', rand_pol, '--num-updates', args.budget_boot,
+            '--frozen-policy', a0_pol, '--num-updates', args.budget_boot,
             '--num-envs', args.def_num_envs or args.num_envs, '--num-steps', args.def_num_steps,
             '--seed', args.seed, '--device', args.device,
             '--out-dir', out / 'D0'], log)
@@ -176,7 +177,7 @@ def main():
         a, d = f'A{r}', f'D{r}'
         if not done(a):
             pool = [out / f'D{i}' / 'final_policy.pt' for i in range(0, r)]
-            init = ['--init-from', str(out / f'A{r-1}' / 'final_policy.pt')] if r > 1 else ['--init', 'cold']
+            init = ['--init-from', str(out / f'A{r-1}' / 'final_policy.pt')] if r > 1 else ['--init-from', str(a0_pol)]
             sh([VENV_PY, HERE / 'train_probe_pool.py', '--run-root', root, '--probe-role', 'attacker',
                 '--pool'] + pool + ['--weight-mode', args.weight_mode,
                 '--num-updates', args.budget_atk, '--num-envs', args.atk_num_envs or args.num_envs, '--num-steps', args.atk_num_steps,

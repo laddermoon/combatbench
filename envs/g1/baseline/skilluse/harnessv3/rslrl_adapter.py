@@ -269,7 +269,10 @@ class MacroCombatVecEnv:
         terminated_all = env_terminated                    # 真终止(不 bootstrap;实际全 False)
         random_trunc = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         if self.trunc_enabled:
-            random_trunc = (self.episode_length_buf >= self.trunc_T) & ~env_done
+            # V31 协议 §6:截断仅在原子段边界生效——任一方处于技能锁定(执行中)时
+            # 顺延,避免在执行的技能等不到末步结算,credit 残缺构成数据浪费。
+            either_locked = extras['locked_bnd_a'].bool() | extras['locked_bnd_b'].bool()
+            random_trunc = (self.episode_length_buf >= self.trunc_T) & ~env_done & ~either_locked
         final_done = env_done | random_trunc
         time_outs = (timeout_any | random_trunc) & ~terminated_all
 

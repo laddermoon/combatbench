@@ -1,7 +1,8 @@
-"""T-scoring:打击计分状态机 truth table(SPEC_V2_1 §4)——纯 torch,无物理依赖。
+"""T-scoring:打击计分状态机 truth table(SPEC_V2_1 §4 + V31 交割时序)——纯 torch,无物理依赖。
 
 构造合成逐控制步数据精确验证:
-  窗口半开 [s,e)、命中升级 1→3 增量、−1 结算、截断不罚、链式执行、方向/席位选择。
+  窗口半开 [s,e)、命中升级 telescoping 至峰值、V31 原子段末步一次性交割、
+  中断丢弃、截断不罚、链式执行、方向/席位选择。
 """
 from __future__ import annotations
 
@@ -65,7 +66,7 @@ def run():
     ex2['strike_steps'][2, 0, 0, 3, 1] = True   # 四肢
     ex2['strike_steps'][2, 0, 0, 0, 2] = True   # 非本席组(L_HAND)核心——不应计
     out = sc.process_macro(ex2)
-    assert out['hit_points'].item() == 1.0, f'四肢命中应 +1, got {out["hit_points"].item()}'
+    assert out['hit_points'].item() == 0.0, 'V31:命中发生的 macro 不交割(原子段末步才入账)'
     assert out['limb_hits'].item() == 1.0 and out['core_hits'].item() == 0.0
     # macro3: frame 15..19 无接触;frame 19 仍是窗口内(半开 [10,20))
     ex3 = make_extras(5, 1, dev)
@@ -79,8 +80,15 @@ def run():
     ex4['frame_a_steps'][:] = torch.arange(20, 25)[..., None]
     out = sc.process_macro(ex4)
     assert out['exec_ends'].item() == 1.0, 'frame20=e 执行应结束'
+    assert out['hit_points'].item() == 1.0, f'V31:原子段末步一次性交割 +1, got {out["hit_points"].item()}'
     assert out['miss_pen'].item() == 0.0, '已命中执行结束不罚 −1'
-    passed.append('case1 limb hit +1, no miss penalty')
+    # 交割后下一 macro 不再重复入账
+    ex5 = make_extras(5, 1, dev)
+    ex5['motion_a_steps'][:] = 5
+    ex5['frame_a_steps'][:] = torch.arange(25, 30)[..., None]
+    out = sc.process_macro(ex5)
+    assert out['hit_points'].item() == 0.0, '交割后不得重复入账'
+    passed.append('case1 atom-end delivery: hit macro 0, end macro +1, no double-count')
 
     # ---- 用例2:全程无接触 → −1;窗口半开边界 frame==e 不算窗口 ----
     sc = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
@@ -112,8 +120,13 @@ def run():
     ex['strike_steps'][0, 0, 0, 3, 1] = True   # 四肢先
     ex['strike_steps'][2, 0, 0, 3, 2] = True   # 核心后
     out = sc.process_macro(ex)
-    assert out['hit_points'].item() == 3.0, f'四肢+核心应合计 3, got {out["hit_points"].item()}'
-    passed.append('case3 upgrade limb->core total 3')
+    assert out['hit_points'].item() == 0.0, 'V31:执行未结束不交割'
+    ex2 = make_extras(6, 1, dev)   # frame 15..20——frame20=e 锁定释放,执行自然结束
+    ex2['motion_a_steps'][:] = 5
+    ex2['frame_a_steps'][:] = torch.arange(15, 21)[..., None]
+    out = sc.process_macro(ex2)
+    assert out['hit_points'].item() == 3.0, f'四肢+核心峰值 3 在末步交割, got {out["hit_points"].item()}'
+    passed.append('case3 upgrade limb->core peak 3 released at atom end')
 
     # ---- 用例4:回合截断不罚 −1(active=0) ----
     sc = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
@@ -140,7 +153,12 @@ def run():
     ex['frame_b_steps'][:] = torch.arange(0, 5)[..., None]   # clip7 窗口 [0,10)
     ex['strike_steps'][1, 0, 1, 0, 2] = True   # 方向1(b 打 a),L_HAND,核心
     out = sc.process_macro(ex)
-    assert out['hit_points'].item() == 3.0, f'robot_b L_HAND 核心命中应 +3, got {out["hit_points"].item()}'
+    assert out['hit_points'].item() == 0.0, 'V31:执行未结束不交割'
+    ex2 = make_extras(6, 1, dev)   # frame 5..10——frame10=e(clip7 窗口 [0,10))执行结束
+    ex2['motion_b_steps'][:] = 7
+    ex2['frame_b_steps'][:] = torch.arange(5, 11)[..., None]
+    out = sc.process_macro(ex2)
+    assert out['hit_points'].item() == 3.0, f'robot_b L_HAND 核心命中末步交割 +3, got {out["hit_points"].item()}'
     # 方向0(a 打 b)的同类接触不应计
     sc2 = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
     sc2.set_attacker(torch.arange(1), 1, [1])
@@ -258,7 +276,32 @@ def run():
     assert th[0].item() == 1.0 and th[3].item() == 0.0, f'小腿命中应只进 shin 桶: {th}'
     passed.append('case9 shin/head tier exact values + tier_hits bucketing')
 
-    print(f'T-scoring PASS {len(passed)}/9:')
+    # ---- 用例10(V31):执行中断(锚点跳离攻击 clip=倒地重置场景)丢弃挂账,不交割 ----
+    sc = StrikeScorer(1, FakeAtomTab(dev), clips, groups, dev)
+    sc.set_attacker(torch.arange(1), 0, [0])
+    ex = make_extras(5, 1, dev)
+    ex['motion_a_steps'][:] = 5
+    ex['frame_a_steps'][:] = torch.arange(10, 15)[..., None]
+    ex['strike_steps'][2, 0, 0, 3, 2] = True   # 窗口内核心命中——pending=3
+    out = sc.process_macro(ex)
+    assert out['hit_points'].item() == 0.0, '执行中不交割'
+    # 下一 macro:锚点跳离(倒地重置回 idle:motion 不再是攻击 clip)——end 触发但非自然完成
+    ex2 = make_extras(5, 1, dev)
+    ex2['motion_a_steps'][:] = 0   # idle motion,非攻击 clip
+    ex2['frame_a_steps'][:] = torch.arange(0, 5)[..., None]
+    out = sc.process_macro(ex2)
+    assert out['hit_points'].item() == 0.0, 'V31:中断执行的挂账必须丢弃,不得交割'
+    assert out['exec_ends'].item() == 1.0, '中断仍计为执行结束(状态机复位)'
+    # 之后新执行从零开始:若残留 pending 会污染——验证干净起步
+    ex3 = make_extras(11, 1, dev)
+    ex3['motion_a_steps'][:] = 5
+    ex3['frame_a_steps'][:] = torch.arange(10, 21)[..., None]
+    ex3['strike_steps'][2, 0, 0, 3, 1] = True   # 新执行只命中四肢(1 分)
+    out = sc.process_macro(ex3)
+    assert out['hit_points'].item() == 1.0, f'新执行独立评定=1,残留污染会得 3: got {out["hit_points"].item()}'
+    passed.append('case10 interrupted execution discards pending, no contamination')
+
+    print(f'T-scoring PASS {len(passed)}/10:')
     for p in passed:
         print('  ok:', p)
 

@@ -43,6 +43,9 @@ class StrikeScorer:
         # ---- 执行状态机 ----
         self.exec_active = torch.zeros(self.n, dtype=torch.bool, device=device)
         self.p_j = torch.zeros(self.n, dtype=torch.float32, device=device)
+        # V31 协议:打击奖励在原子段末步一次性交割——执行窗口内的分值增量
+        # 累计于 pending,执行自然结束时释放;中断(倒地重置/截断)则丢弃。
+        self.pending = torch.zeros(self.n, dtype=torch.float32, device=device)
         self.touched = torch.zeros(self.n, dtype=torch.bool, device=device)   # 本次执行窗口内碰到过有效目标
         # 挥空罚量级(正数,结算时按 -mag 计)。默认 1.0 = V2.1 原行为;
         # V2.2 起由 league_envs.set_generation 按课表覆写(gen1-4=0 / 5-8=0.05 / 9+=0.1)。
@@ -75,6 +78,8 @@ class StrikeScorer:
         self.p_j = nv
         nv = self.touched.clone(); nv[env_ids] = False
         self.touched = nv
+        nv = self.pending.clone(); nv[env_ids] = 0.0   # 未完结执行的挂账随回合终止丢弃
+        self.pending = nv
 
     def end_episode(self, env_ids) -> None:
         """回合结束清理:未完结执行不罚 −1(SPEC §4),直接丢弃状态。"""
@@ -87,12 +92,14 @@ class StrikeScorer:
         self.p_j = nv
         nv = self.touched.clone(); nv[env_ids] = False
         self.touched = nv
+        nv = self.pending.clone(); nv[env_ids] = 0.0   # 未完结执行的挂账随回合终止丢弃
+        self.pending = nv
 
     def process_macro(self, extras) -> dict:
         """处理一个 macro 的逐控制步数据,返回攻击者视角计分事件(全部 [n] float)。
 
         键:
-          hit_points  命中得分(正,含升级增量)
+          hit_points  命中得分(正;V31:仅原子段末步非零,=当次执行全体碰撞的单一峰值)
           miss_pen    未命中罚(负,-miss_pen_mag per miss)
           exec_starts/exec_ends/core_hits/limb_hits/misses  统计计数
         """
@@ -137,6 +144,7 @@ class StrikeScorer:
             start = locked_own & ~self.exec_active
             self.exec_active = self.exec_active | start
             self.p_j = torch.where(start, torch.zeros_like(self.p_j), self.p_j)
+            self.pending = torch.where(start, torch.zeros_like(self.pending), self.pending)
             self.touched = self.touched & ~start
             c_start += start.float()
 
@@ -156,7 +164,7 @@ class StrikeScorer:
             live = in_win & self.exec_active
             cand = torch.where(live, torch.maximum(limb_val, core_val), torch.zeros_like(self.p_j))
             up = cand > self.p_j
-            hit_points += torch.where(up, cand - self.p_j, torch.zeros_like(self.p_j))
+            self.pending += torch.where(up, cand - self.p_j, torch.zeros_like(self.p_j))
             c_core += (up & (core_val >= limb_val)).float()
             c_limb += (up & (core_val < limb_val)).float()
             # F8: 升级归属层——每层跨组最大,平局偏向更高层;up 行才计数
@@ -170,6 +178,9 @@ class StrikeScorer:
             # 必须限活跃行:非活跃(post-termination)行 locked_own 恒 False,
             # 否则会因「回合结束本身」触发伪结算(T-scoring case4 抓到的 bug)。
             end = self.exec_active & ~locked_own & act
+            nat = end & on_own   # 自然完成:仍在攻击 clip 上(帧指针越过 atom 末端)
+            hit_points = torch.where(nat, self.pending, hit_points)
+            self.pending = torch.where(end, torch.zeros_like(self.pending), self.pending)
             miss = end & (self.p_j == 0.0) & ~self.touched
             miss_pen -= miss.float() * self.miss_pen_mag
             c_miss += miss.float()
