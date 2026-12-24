@@ -12,8 +12,9 @@ topology:
   defender: {num_envs: 2048, num_steps: 8}    # 8×2048/update(视野短)
 opponent_sampling:
   weight_mode: inv_income
-  inv_eps: 0.5
+  inv_eps: 5.0
   uniform_floor: 0.1
+  window_macros: 128
 init:
   attacker: cold_random    # 用户裁决:不用 warm-start
   defender: cold_random
