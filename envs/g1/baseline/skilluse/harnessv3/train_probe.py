@@ -34,6 +34,7 @@ def main():
     ap.add_argument('--device', default='cuda:0')
     ap.add_argument('--out-dir', required=True)
     ap.add_argument('--frozen-policy', default=None, help='覆盖默认 run-root 内 frozen policy 路径')
+    ap.add_argument('--init-from', default=None, help='覆盖 warm init 来源(用于续训 probe 产物)')
     args = ap.parse_args()
 
     run_root = Path(args.run_root)
@@ -55,7 +56,7 @@ def main():
         run_root / ('defender' if is_atk else 'attacker') / 'final_policy.pt'
     if not frozen_path.exists():
         raise FileNotFoundError(f'冻结 policy 不存在: {frozen_path}')
-    init_path = run_root / args.probe_role / 'final_policy.pt'
+    init_path = Path(args.init_from) if args.init_from else run_root / args.probe_role / 'final_policy.pt'
     if args.init == 'warm' and not init_path.exists():
         raise FileNotFoundError(f'warm init 源缺失: {init_path}')
 
