@@ -1,22 +1,22 @@
-# V3.1 assay 协议固定件(标定实验后定稿,当前为占位初值)
+# V3.1 assay 协议固定件(用户拍板定稿)
 # protocol_hash = sha256(本文件规范化内容 + strike_parts.py + strike_scoring.py hash + 代码 commit)
-protocol_version: "v31-draft1"
-rounds: 3
+protocol_version: "v31-final1"
+rounds: 8                # 8 代交替(D1..D8;D0 为 bootstrap)
 budgets:
-  boot: 150      # D0 vs random attacker
-  atk: 250       # 每轮 attacker vs 历史 defender 池
-  def: 125       # 每轮 defender vs 当前 attacker(约为 atk 一半,待标定实测)
-  extra: 250     # Afinal 加训
+  boot: 100              # D0 vs random attacker(与代数预算同制)
+  atk: 100               # 每代 attacker vs 历史 defender 池
+  def: 100               # 每代 defender vs 当前 attacker
+  extra: 300             # Afinal 加训(充分挖掘)
 topology:
-  attacker: {num_envs: 1024, num_steps: 16}
-  defender: {num_envs: 2048, num_steps: 8}   # 非对称:视野短+env 多(EXP002 证据方向)
+  attacker: {num_envs: 2048, num_steps: 16}   # 16×2048/update
+  defender: {num_envs: 2048, num_steps: 8}    # 8×2048/update(视野短)
 opponent_sampling:
   weight_mode: inv_income
   inv_eps: 0.5
   uniform_floor: 0.1
 init:
-  attacker: tracker_prior     # 被测 tracker 先验
-  defender: supermimic        # 标尺底层 tracker 固定
+  attacker: tracker_prior
+  defender: supermimic
 eval:
   nenv: 16
   macros: 300
