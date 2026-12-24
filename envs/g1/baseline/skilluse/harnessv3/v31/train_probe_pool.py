@@ -92,7 +92,7 @@ def main():
         theta=0.0287304, pfsp_p=2.0, pfsp_eta=0.1, ledger_n0=4.0, attack_defender_prob=1.0,
         seed_offset=917, w_dist=0.02, d_free=0.85,
         theta_lo=-1.5708, theta_hi=1.5708,
-        r_down=20.0, c_idle=0.0, d_atk=1.0, w_fs=0.5,
+        r_down=20.0, c_idle=0.02, d_atk=1.0, w_fs=0.5,
         trunc_min=150, trunc_max=300, tracker_pair=pair)
     env.set_generation(16)
     env.scorer.miss_pen_mag = 0.0   # 协议决议(V31Spec §4.2):挥空罚全程置零,课表不再适用

@@ -4,6 +4,7 @@ protocol_version: "v31-final1"
 rounds: 8                # 8 代交替(D1..D8;D0 为 bootstrap)
 budgets:
   boot: 100              # D0 vs random attacker(与代数预算同制)
+  atk_first: 200   # 初代 attacker 预算加倍(冷启动能力建设,协议决议)
   atk: 100               # 每代 attacker vs 历史 defender 池
   def: 100               # 每代 defender vs 当前 attacker
   extra: 300             # Afinal 加训(充分挖掘)

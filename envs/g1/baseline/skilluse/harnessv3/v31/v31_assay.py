@@ -114,6 +114,7 @@ def main():
     for bud, key in (('boot', 'budget_boot'), ('atk', 'budget_atk'), ('def', 'budget_def'), ('extra', 'budget_extra')):
         if bud in _pb:
             setattr(args, key, int(_pb[bud]))
+    args.budget_atk_first = int(_pb.get('atk_first', args.budget_atk))
     if 'attacker' in _tp:
         args.atk_num_envs = int(_tp['attacker'].get('num_envs', 2048))
         args.atk_num_steps = int(_tp['attacker'].get('num_steps', 16))
@@ -126,6 +127,7 @@ def main():
 
     p_hash = protocol_hash(proto, [H3 / 'strike_parts.py', H3 / 'strike_scoring.py'])
     fingerprint = {'rounds': args.rounds, 'boot': args.budget_boot, 'atk': args.budget_atk,
+                   'atk_first': int(_pb.get('atk_first', args.budget_atk)),
                    'def': args.budget_def, 'extra': args.budget_extra,
                    'atk_topo': [args.atk_num_envs, args.atk_num_steps],
                    'def_topo': [args.def_num_envs, args.def_num_steps],
@@ -178,9 +180,10 @@ def main():
         if not done(a):
             pool = [out / f'D{i}' / 'final_policy.pt' for i in range(0, r)]
             init = ['--init-from', str(out / f'A{r-1}' / 'final_policy.pt')] if r > 1 else ['--init-from', str(a0_pol)]
+            a_budget = args.budget_atk_first if r == 1 else args.budget_atk   # 初代 200upd(协议决议)
             sh([VENV_PY, HERE / 'train_probe_pool.py', '--run-root', root, '--probe-role', 'attacker',
                 '--pool'] + pool + ['--weight-mode', args.weight_mode,
-                '--num-updates', args.budget_atk, '--num-envs', args.atk_num_envs or args.num_envs, '--num-steps', args.atk_num_steps,
+                '--num-updates', a_budget, '--num-envs', args.atk_num_envs or args.num_envs, '--num-steps', args.atk_num_steps,
                 '--seed', args.seed, '--device', args.device,
                 '--out-dir', out / a] + init, log)
             mark(a)
