@@ -30,6 +30,7 @@ def main():
     ap.add_argument('--init', choices=('warm', 'cold'), default='warm')
     ap.add_argument('--num-updates', type=int, default=300)
     ap.add_argument('--num-envs', type=int, default=1024)
+    ap.add_argument('--num-steps', type=int, default=16, help='PPO rollout 步数(V3.1 非对称拓扑)')
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--device', default='cuda:0')
     ap.add_argument('--out-dir', required=True)
@@ -93,7 +94,7 @@ def main():
     from rslrl_v2.runners.on_policy_runner import OnPolicyRunner
     sys.path.insert(0, str(HERE))
     from train_league_specialist import make_cfg, cpu_state_dict
-    cfg_ppo = make_cfg(n_choices=env.n_choices)
+    cfg_ppo = make_cfg(n_choices=env.n_choices, num_steps=args.num_steps)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     runner = OnPolicyRunner(env, cfg_ppo, log_dir=str(out_dir), device=args.device)

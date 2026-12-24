@@ -50,6 +50,12 @@ def main():
     ap.add_argument('--device', default='cuda:0')
     ap.add_argument('--out-dir', required=True)
     ap.add_argument('--weight-mode', default='inv_income', choices=('uniform', 'inv_income'))
+    ap.add_argument('--atk-num-envs', type=int, default=None, help='非对称拓扑:attacker envs(缺省=num-envs)')
+    ap.add_argument('--atk-num-steps', type=int, default=16)
+    ap.add_argument('--def-num-envs', type=int, default=None, help='非对称拓扑:defender envs(缺省=num-envs)')
+    ap.add_argument('--def-num-steps', type=int, default=8, help='defender 视野短,默认更小')
+    ap.add_argument('--eval-nenv', type=int, default=16)
+    ap.add_argument('--eval-macros', type=int, default=300)
     args = ap.parse_args()
 
     out = Path(args.out_dir)
@@ -74,7 +80,8 @@ def main():
     if not done('D0'):
         sh([VENV_PY, H3 / 'train_probe.py', '--run-root', root, '--probe-role', 'defender',
             '--frozen-policy', rand_pol, '--num-updates', args.budget_boot,
-            '--num-envs', args.num_envs, '--seed', args.seed, '--device', args.device,
+            '--num-envs', args.def_num_envs or args.num_envs, '--num-steps', args.def_num_steps,
+            '--seed', args.seed, '--device', args.device,
             '--out-dir', out / 'D0'], log)
         mark('D0')
 
@@ -86,7 +93,7 @@ def main():
             init = ['--init-from', str(out / f'A{r-1}' / 'final_policy.pt')] if r > 1 else []
             sh([VENV_PY, HERE / 'train_probe_pool.py', '--run-root', root, '--probe-role', 'attacker',
                 '--pool'] + pool + ['--weight-mode', args.weight_mode,
-                '--num-updates', args.budget_atk, '--num-envs', args.num_envs,
+                '--num-updates', args.budget_atk, '--num-envs', args.atk_num_envs or args.num_envs, '--num-steps', args.atk_num_steps,
                 '--seed', args.seed, '--device', args.device,
                 '--out-dir', out / a] + init, log)
             mark(a)
@@ -94,7 +101,7 @@ def main():
             sh([VENV_PY, H3 / 'train_probe.py', '--run-root', root, '--probe-role', 'defender',
                 '--frozen-policy', out / a / 'final_policy.pt',
                 '--init-from', out / f'D{r-1}' / 'final_policy.pt',
-                '--num-updates', args.budget_def, '--num-envs', args.num_envs,
+                '--num-updates', args.budget_def, '--num-envs', args.def_num_envs or args.num_envs, '--num-steps', args.def_num_steps,
                 '--seed', args.seed, '--device', args.device,
                 '--out-dir', out / d], log)
             mark(d)
@@ -105,7 +112,7 @@ def main():
         sh([VENV_PY, HERE / 'train_probe_pool.py', '--run-root', root, '--probe-role', 'attacker',
             '--pool'] + pool + ['--weight-mode', args.weight_mode,
             '--init-from', out / f'A{args.rounds}' / 'final_policy.pt',
-            '--num-updates', args.budget_extra, '--num-envs', args.num_envs,
+            '--num-updates', args.budget_extra, '--num-envs', args.atk_num_envs or args.num_envs, '--num-steps', args.atk_num_steps,
             '--seed', args.seed, '--device', args.device,
             '--out-dir', out / 'Afinal'], log)
         mark('Afinal')
@@ -129,9 +136,10 @@ def main():
                     dst.unlink()
                 os.symlink(Path(src).resolve(), dst)
             sh([VENV_PY, H3 / 'eval_v3.py', '--mode', 'stats', '--run-root', eroot,
-                '--out-dir', eroot / 'eval', '--device', args.device], log)
+                '--nenv', args.eval_nenv, '--macros', args.eval_macros,
+                '--out', eroot / 'eval_stats.json', '--device', args.device], log)
             mark(stage)
-        st = json.load(open(eroot / 'eval' / 'eval_stats.json'))
+        st = json.load(open(eroot / 'eval_stats.json'))
         incomes[f'D{i}'] = st['metrics']['zero_sum_income_per_min']
 
     imin = min(incomes.values())
