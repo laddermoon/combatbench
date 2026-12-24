@@ -19,22 +19,46 @@
 外推趋势：充分训练的 defender 对单技能 attacker 趋近完全封堵(待严格实验证明,见 §6)。
 **推论**:defender 强度是自由度,不锁死则指标无意义。锁预算 = 造标尺。
 
-### 2.2 为什么必须是 universal defender(跨 skill 共用同一只)
-跨 skill 比较要求标尺不变。若每 skill 各造 defender,skill 间差异混入标尺差异,契约 2 破坏。
-**决策:DEF-v1 是唯一防守者,服务所有 skill、所有 tracker。**
+### 2.2 标尺结构:每 skill 一只 defender,按协议标准化(用户拍板)
 
-### 2.3 DEF-v1 建造协议(IBR 封堵课程,复用 probe 单边训练设施)
+**不是**一只 universal defender,而是每 skill 各造一只 `DEF-v1-<skill>`。跨 skill 可比性
+不由"同一只标尺"保证,而由**制造协议不变**保证:
+- defender 底层 tracker 固定 = supermimic;
+- 建造预算逐比特固定(更新数/批量拓扑/课程轮数);
+- 建造课程结构固定(见 §2.3,内容随 skill 换,结构不换)。
 
-| 轮次 | 对手(冻结) | 预算 | 目的 |
-|---|---|---|---|
-| R0 | random/noise attacker | 100-200 upd | bootstrap:站立/平衡/逼近(保险项,跟踪先验已部分覆盖) |
-| R1 | base clinch attacker(roundhouse_formal_v3_2gpu 攻击侧) + heft 中距 attacker(roundhouse_heftatk_v1 攻击侧)混合 | 200-400 upd | 封堵两大主流模式:贴靠流 & 中距流 |
-| R2 | probeA_ext800(已知最强剥削型 attacker) | 200-400 upd | 抗压测试级封堵:防住天花板攻击 |
-| R3 | backfist 拳系 attacker(可选) | 200 upd | 拳法封堵覆盖(拳踢通用) |
+类比:标尺不是靠"全世界只有一把原器",而是靠"同一套制造工艺"——
+**制造公差可以定量测量**(见 §2.5 复制品检验),这反而比 universal 方案多一层可证性。
 
-**标尺合格证书**:对 DEF-v1 训一个全新 probe attacker(预算同正式 assay),其收入曲线必须
-在预算内进入平台期——残余可剥削性定量上界即标尺不确定度。这是标尺的自检,循环但原则自洽。
+深层依据:defender 天然强势意味着足够预算下各 skill 的 defender 都接近各自封堵上限,
+income 残差主要由 attacker 穿透力贡献,defender 个体差异是二阶项。
+且技能固有的难易差异(某 skill 天然难防)本来就是"skill 擅长谱"想要测量的对象,
+不是污染——per-skill 标尺恰好把它保留在信号里。
 
+额外红利:defender 只需防单一 skill,职责更窄、训练更快、建造可跨 skill 完全并行。
+
+### 2.5 标尺质检:复制品公差检验(新增,关键可证性资产)
+对 roundhouse 用**同一协议独立造两只** defender(仅种子不同),同一 probe attacker
+对两只分别测 income——差异即标尺制造公差。若公差 << 跨 tracker 信号方差,
+跨 skill 可比性契约实证成立;若公差大,需加预算或加种子平均。**这个检验只做一次
+(roundhouse),结论外推到所有 skill。**
+### 2.3 DEF-v1-<skill> 建造协议(自含 IBR 封堵课程,逐 skill 相同结构)
+
+依赖资产:该 skill 的 EXP006 协同进化 attacker(作 A0,现成或生产中)。
+
+| 轮次 | 动作 | 产出 |
+|---|---|---|
+| R1 | 冻结 A0,训 defender(预算 B1) | D1 |
+| R2 | 冻结 D1,训 probe attacker(预算 = 正式 assay 预算 U_probe) | A1(自产剥削者) |
+| R3 | 冻结 mixture(A0,A1),续训 defender(预算 B3) | D2 = DEF-v1-<skill> 候选 |
+
+**自产的 probe attacker 就是最强封堵压力**——比外借任意模式更狠更对症,
+且课程对任何 skill 自含可复制,无需为该 skill 预先存在多流派 attacker。
+
+**标尺合格证书**:对候选 D2 再训一个全新 probe attacker(预算 U_probe),
+其收入曲线须在预算内入平台——残余可剥削性上界 = 标尺不确定度,随资产归档。
+
+总预算 B1+B3(+证书 probe)逐比特固定,跨 skill 不变;数值经标定实验确定(§2.4)。
 ### 2.4 预算标定(关键校准实验)
 defender 不能太强(全员趋零无区分度)也不能太弱(指标饱和)。
 标定:试 2-3 档预算,选使 supermimic+roundhouse(基线细胞)income 落在中位区(10-15)、
@@ -81,9 +105,17 @@ defender 不能太强(全员趋零无区分度)也不能太弱(指标饱和)。
 4. 试生产:supermimic/heft/pintracker × roundhouse 三细胞验证重现性与区分度。
 5. 全量生产:26 tracker × 代表性技能组(待定 3-5 个)。
 
-## 7. 成本估算
+## 7. 成本估算(修订:per-skill 标尺)
 
-- DEF-v1 建造:~6-10 GPU·h(R0-R3 串行+证书 probe)。
-- 标定实验:~6-8 GPU·h。
-- 生产:单细胞 ~30-50min(200-400upd 共享单卡);26 tracker × 4 skills = 104 细胞
-  ≈ 60-90 GPU·h ≈ 8 卡一昼夜。技能组每加 1 个 +25%。
+- 单 skill 标尺建造:R1+R2+R3+证书 ≈ 4 段单边训练 × ~30-50min ≈ 2-3.5 GPU·h(可并行跨 skill)。
+- 复制品公差检验:roundhouse 额外 +1 建造 + 2 eval ≈ 3 GPU·h(一次性)。
+- 代表性技能组(4 个)标尺:并行铺开 ≈ 一夜间墙钟,~10-14 GPU·h 总算力。
+- 生产:26 tracker × 4 skills = 104 细胞 × 30-50min ≈ 60-90 GPU·h ≈ 8 卡一昼夜。
+- 全 13 skill 扩展:每加 1 skill = 1 标尺建造 + 26 细胞 ≈ +15-20 GPU·h。
+
+## 8. 修订记录
+
+- v1.1(用户拍板):universal defender → per-skill defender + 协议标准化;新增 §2.5 复制品
+  公差检验;§2.3 课程改为自含 IBR(自产剥削者替代外借模式)。原 universal 方案否决原因:
+  该方案下 universal defender 需同时防全部技能,训练难度高且单点失效即全表作废;
+  per-skill 方案的公差可测量、失效域局部化。
