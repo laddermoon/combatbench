@@ -110,7 +110,7 @@ def main():
     # ③ 滑窗(最近 WIN 个 macro)替代全程累计均值——attacker 非平稳进化,
     # 早期样本污染对"当前最难 defender"的响应(设计语义是"当前 income 反比")。
     from collections import deque
-    WIN = 300   # macro 窗口(≈30s 游戏时间 × num_envs 样本量)
+    WIN = 128   # macro 窗口(≈8 update 经验量,协议定稿 128)
     window = deque(maxlen=WIN)   # 每条 = dict key->(sum,count)
     orig_step = env.step
 
