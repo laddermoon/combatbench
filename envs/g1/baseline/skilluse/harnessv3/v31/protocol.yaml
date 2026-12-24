@@ -16,6 +16,8 @@ opponent_sampling:
   inv_eps: 5.0
   uniform_floor: 0.1
   window_macros: 128
+gate:
+  a1_income_min: 2.0   # A1 对 D0 穿透速率(per-min)低于此值即熔断(协议 §3.5)
 init:
   attacker: cold_random    # 用户裁决:不用 warm-start
   defender: cold_random

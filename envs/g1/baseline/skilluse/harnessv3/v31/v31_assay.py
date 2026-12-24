@@ -115,6 +115,7 @@ def main():
         if bud in _pb:
             setattr(args, key, int(_pb[bud]))
     args.budget_atk_first = int(_pb.get('atk_first', args.budget_atk))
+    args.gate_a1_income = float(proto.get('gate', {}).get('a1_income_min', 2.0))
     if 'attacker' in _tp:
         args.atk_num_envs = int(_tp['attacker'].get('num_envs', 2048))
         args.atk_num_steps = int(_tp['attacker'].get('num_steps', 16))
@@ -187,6 +188,19 @@ def main():
                 '--seed', args.seed, '--device', args.device,
                 '--out-dir', out / a] + init, log)
             mark(a)
+            # §3.5 初代熔断门:A1 对 D0 穿透速率低于门限,中止细胞(级联污染止损)
+            if a == 'A1':
+                import json as _j
+                pm = out / 'A1' / 'probe_meta.json'
+                rates = _j.load(open(pm)).get('final_income_rates', {}) if pm.exists() else {}
+                best = max(rates.values()) if rates else 0.0
+                if best < args.gate_a1_income:
+                    state['aborted'] = f'gate_a1_income: best={best:.2f} < {args.gate_a1_income}'
+                    _j.dump(state, open(state_path, 'w'), indent=2)
+                    with open(log, 'a') as lf:
+                        lf.write(f'[gate] A1 收入 {best:.2f}/min 低于门限 {args.gate_a1_income},'
+                                 f'细胞熔断(谱系级联污染止损),详见 spec §3.5\n')
+                    return
         if not done(d):
             sh([VENV_PY, H3 / 'train_probe.py', '--run-root', root, '--probe-role', 'defender',
                 '--frozen-policy', out / a / 'final_policy.pt',
