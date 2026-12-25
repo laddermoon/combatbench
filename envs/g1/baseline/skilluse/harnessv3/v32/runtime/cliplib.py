@@ -1,8 +1,10 @@
 """v32 剪辑库:锚点调度范式的数据层。
 
-Anchor Scheduling 核心事实(见 tracker.py docstring):SuperMimic 的
-参考目标全是关节空间量+相对姿态,世界系锚定变换恒等无影响——因此
-播放状态 = 纯 (clip, frame) 指针,无任何重锚定机制。
+接口边界裁决(用户):v32 面向的是 **tracker adapter 标准接口**
+(skilluse/trackers/,共享基础设施),不面向任何具体 tracker——
+参考窗必须提供世界系原料+锚定参数(RawRefWindow 契约),因为
+世界系 tracker(gencoord 系)物理上需要锚定;supermimic 不需要
+只是它内部的实现细节,不构成简化 harness 的理由。
 
 本模块只做三件事:装 npz 帧数据、建锚点表、按 stance 给合法锚点集。
 动作空间 = 单元剪辑表全部锚点的压缩索引(合法集本身,无掩码)。
@@ -35,30 +37,43 @@ class ClipLibrary:
         self.clip_names = list(clip_names)
         self.n_clips = len(clip_names)
 
-        jp_list, jv_list, pq_list, lengths = [], [], [], []
+        jp_list, jv_list, bp_list, bq_list, blv_list, bav_list, lengths = [], [], [], [], [], [], []
+        body_names = None
         for name in clip_names:
             z = np.load(libdir / 'padded_clips' / f'{name}.npz')
             jp_list.append(torch.as_tensor(np.array(z['joint_pos']), dtype=torch.float32))
             jv_list.append(torch.as_tensor(np.array(z['joint_vel']), dtype=torch.float32))
-            # body 索引 0 = pelvis(root link)
-            pq_list.append(torch.as_tensor(np.array(z['body_quat_w'][:, 0, :]), dtype=torch.float32))
+            bp_list.append(torch.as_tensor(np.array(z['body_pos_w']), dtype=torch.float32))
+            bq_list.append(torch.as_tensor(np.array(z['body_quat_w']), dtype=torch.float32))
+            blv_list.append(torch.as_tensor(np.array(z['body_lin_vel_w']), dtype=torch.float32))
+            bav_list.append(torch.as_tensor(np.array(z['body_ang_vel_w']), dtype=torch.float32))
+            if body_names is None:
+                body_names = tuple(str(b) for b in z['body_names'])
             lengths.append(int(z['joint_pos'].shape[0]))
             n_anchor_meta = int(meta[name]['n_anchor'])
             if (n_anchor_meta - 1) * ANCHOR_STRIDE >= lengths[-1]:
                 raise ValueError(f'{name}: 末锚点帧越界(n_anchor={n_anchor_meta}, T={lengths[-1]})')
+        self.body_names = body_names  # (NB,) 库 body 顺序,RawRefWindow 契约需要
 
         self.lengths = torch.as_tensor(lengths, dtype=torch.long, device=device)  # padded 帧长
         max_t = max(lengths)
+        nb = bp_list[0].shape[1]
         # 右零填充对齐成整齐张量(越界帧不会被 gather——window 按本 clip 长度钳位)
         self.joint_pos = torch.zeros(self.n_clips, max_t, 29, device=device)
         self.joint_vel = torch.zeros(self.n_clips, max_t, 29, device=device)
-        self.pelvis_quat = torch.zeros(self.n_clips, max_t, 4, device=device)
-        self.pelvis_quat[:, :, 0] = 1.0
-        for i, (jp, jv, pq) in enumerate(zip(jp_list, jv_list, pq_list)):
-            t = jp.shape[0]
-            self.joint_pos[i, :t] = jp.to(device)
-            self.joint_vel[i, :t] = jv.to(device)
-            self.pelvis_quat[i, :t] = pq.to(device)
+        self.body_pos_w = torch.zeros(self.n_clips, max_t, nb, 3, device=device)
+        self.body_quat_w = torch.zeros(self.n_clips, max_t, nb, 4, device=device)
+        self.body_quat_w[:, :, :, 0] = 1.0
+        self.body_lin_vel_w = torch.zeros(self.n_clips, max_t, nb, 3, device=device)
+        self.body_ang_vel_w = torch.zeros(self.n_clips, max_t, nb, 3, device=device)
+        for i in range(self.n_clips):
+            t = lengths[i]
+            self.joint_pos[i, :t] = jp_list[i].to(device)
+            self.joint_vel[i, :t] = jv_list[i].to(device)
+            self.body_pos_w[i, :t] = bp_list[i].to(device)
+            self.body_quat_w[i, :t] = bq_list[i].to(device)
+            self.body_lin_vel_w[i, :t] = blv_list[i].to(device)
+            self.body_ang_vel_w[i, :t] = bav_list[i].to(device)
 
         # ---- 锚点表 ----
         self.clip_n_anchor = torch.as_tensor(
@@ -86,20 +101,30 @@ class ClipLibrary:
         """(clip, frame) → 平铺锚点索引。frame 必须在锚点网格上(5 的倍数)。"""
         return self.clip_anchor_offset[clip_ids] + frame_ids // ANCHOR_STRIDE
 
-    def ref_window(self, clip_ids: torch.Tensor, frame_ids: torch.Tensor):
-        """SuperMimic 参考窗 gather:[t, t+5, ..., t+45] 10 帧,越界钳到本 clip 末帧。
+    def ref_window(self, clip_ids: torch.Tensor, frame_ids: torch.Tensor,
+                   offsets: tuple[int, ...], anchor_yaw: torch.Tensor,
+                   anchor_xy: torch.Tensor):
+        """RawRefWindow 原料 gather(tracker adapter 标准接口契约)。
 
-        返回 (joint_pos (B,10,29), joint_vel (B,10,29), pelvis_quat (B,10,4))。
+        返回库原始**世界系**帧字典——锚定变换由 adapter 内部做
+        (apply_anchor_transform),harness 只提供原料+锚定参数。
+        frames 键值: body_pos_w/body_quat_w/body_lin_vel_w/body_ang_vel_w
+        (B,W,NB,*) + joint_pos/joint_vel (B,W,29),越界钳到本 clip 末帧。
         """
-        from .tracker import GOAL_FRAME_STRIDE, NUM_GOAL_FRAMES
-        offs = torch.arange(NUM_GOAL_FRAMES, device=self.device) * GOAL_FRAME_STRIDE  # (10,)
-        frames = frame_ids[:, None] + offs[None, :]  # (B,10)
+        offs = torch.as_tensor(offsets, device=self.device)
+        frames = frame_ids[:, None] + offs[None, :]  # (B,W)
         maxlen = self.lengths[clip_ids][:, None] - 1
         frames = frames.minimum(maxlen).clamp(min=0)
-        jp = self.joint_pos[clip_ids[:, None], frames]   # (B,10,29)
-        jv = self.joint_vel[clip_ids[:, None], frames]
-        pq = self.pelvis_quat[clip_ids[:, None], frames]  # (B,10,4)
-        return jp, jv, pq
+        ci = clip_ids[:, None]
+        out = {
+            'joint_pos': self.joint_pos[ci, frames],
+            'joint_vel': self.joint_vel[ci, frames],
+            'body_pos_w': self.body_pos_w[ci, frames],
+            'body_quat_w': self.body_quat_w[ci, frames],
+            'body_lin_vel_w': self.body_lin_vel_w[ci, frames],
+            'body_ang_vel_w': self.body_ang_vel_w[ci, frames],
+        }
+        return out
 
 
 def stance_clip_names(libdir: str | Path, stance: str) -> list[str]:

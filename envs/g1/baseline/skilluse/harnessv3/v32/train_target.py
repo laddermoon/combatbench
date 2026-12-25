@@ -79,6 +79,7 @@ def main():
     ap.add_argument('--episode-length-s', type=float, default=4.0)
     ap.add_argument('--w-face', type=float, default=0.5)
     ap.add_argument('--r-down', type=float, default=20.0)
+    ap.add_argument('--tracker', default='supermimic', help='tracker adapter 注册名')
     ap.add_argument('--tracker-ckpt', default=None)
     args = ap.parse_args()
 
@@ -93,7 +94,8 @@ def main():
         num_envs=args.num_envs, device=args.device, seed=args.seed,
         libdir=libdir, stance=args.stance,
         episode_length_s=args.episode_length_s,
-        tracker_ckpt=args.tracker_ckpt, w_face=args.w_face, r_down=args.r_down)
+        tracker=args.tracker, tracker_ckpt=args.tracker_ckpt,
+        w_face=args.w_face, r_down=args.r_down)
     env = TargetVecEnv(world)
     env.reset()
 
@@ -119,8 +121,8 @@ def main():
     meta = {
         'schema': 'v32.unit/v1', 'unit_type': 'target', 'stance': args.stance,
         'clip_list': clip_list,
-        'tracker': {'name': 'supermimic',
-                    'checkpoint_sha256': file_sha256(Path(world.tracker.checkpoint))},
+        'tracker': {'name': world.tracker_name,
+                    'checkpoint': str(getattr(world.tracker, 'checkpoint', 'adapter-default'))},
         'reward': f'rew = -w_face*theta - r_down*fell_self (w_face={args.w_face}, r_down={args.r_down})',
         'training': {
             'seed': args.seed, 'updates': args.num_updates, 'num_envs': args.num_envs,
