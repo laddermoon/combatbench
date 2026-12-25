@@ -176,15 +176,17 @@ class TargetWorld:
         return RawRefWindow(frames=frames, anchor_yaw=self.anchor_yaw[:, rb],
                             anchor_xy=self.anchor_xy[:, rb], body_names=self.lib.body_names)
 
-    # ---------- 观测(中立纪律:纯物理量,无动作空间词汇) ----------
+    # ---------- 观测(中立纪律:感知+控制状态物理量,无动作空间词汇) ----------
     def obs(self, rb: int) -> torch.Tensor:
-        """actor 原生感知 + 执行状态物理量(当前参考帧关节位形 + 相位标量)。"""
+        """actor 原生感知(152)+ 当前参考帧关节位形(29,正在牵引身体的控制输入)。
+
+        散点模型(用户裁决):决策 = 从一堆无先验关系的散点中选一个;
+        "播放进度"是伪概念——不存在相位,也不做历史堆叠。
+        """
         key = 'actor_a' if rb == 0 else 'actor_b'
         base = self._last_obs[key]
         ref_jpos = self.lib.joint_pos[self.motion_id[:, rb], self.frame_id[:, rb]]  # (n,29)
-        phase = (self.frame_id[:, rb].float()
-                 / (self.lib.lengths[self.motion_id[:, rb]] - 1).clamp(min=1).float()).unsqueeze(-1)
-        return torch.cat((base, ref_jpos, phase), dim=-1)
+        return torch.cat((base, ref_jpos), dim=-1)
 
     # ---------- 奖励 ----------
     def _face_theta(self) -> torch.Tensor:
