@@ -1,44 +1,58 @@
-# V32 Defender 训练包(自包含)
+# V32 Defender 训练包(自包含,独立动作库设计)
 
-bootstrip 协议的 defender 侧全部代码与物料。**defender 与 attacker 不混**:attacker 训练代码在 `v32/v32_train_attacker.py`,引用本目录的 `def_0*/` 作为对手池。
+bootstrip 协议的 defender 侧。**核心设计:defender 动作库独立,与 attacker 无关**——
+库内没有任何攻击/起身动作,n_choices 由库自身锚点数决定。
 
 ## 布局
 
 ```
 defenders/
-├── def_00..07/              # 产物:8 个 face+balance defender(300upd,seed 0-7)
-│   ├── final_policy.pt      # league 版本文件格式,可直接入池
-│   ├── probe_meta.json      # 训练配置记录
-│   └── train.log
-├── defenders_random/        # 存档:bootstrip step1 的 8 个随机初始化 defender(未训练)
-├── opponents_random/        # defender 训练的对手池:8 个随机 attacker actor
-│                            #   (random_attacker_gen.py 从 supermimic A1 模板重随机化)
-├── run_root/                # 训练契约(自包含,不依赖 /data1/dev)
-│   ├── league_config.json   # cross_formal_v1 配置,dynlib_path 已重指向 ./dynlib
-│   ├── skill_spec.yaml      # cross_left 技能 spec
-│   └── dynlib/              # v3dynlib/2 动作库(17 个 clip npz + meta,2.5MB)
-├── train_defender_facebalance.py   # 训练器(拷自 v31/train_probe_pool.py 并简化)
-└── random_attacker_gen.py   # 随机对手生成器(拷自 v31)
+├── def_00..07/              # 产物:8 个 defender(见下方"版本"说明)
+├── defenders_random/        # 存档:bootstrip step1 的随机初始化 defender(旧设计遗物)
+├── run_root/
+│   ├── dynlib_def/          # ★ defender 独立动作库(唯一训练契约)
+│   │   ├── padded_clips/    # 14 个 movement/defense clip npz(+manifest.json)
+│   │   ├── clips_meta.json / anchor_info.json / atom_manifest.json
+│   │   ├── frame_owners.json / v3_library.json
+│   │   └── (195 锚点 = 14 clip 全量,零冗余;8 个 cat)
+│   └── skill_spec.yaml      # scorer 构造占位件(防守训练无攻击执行,scorer 闲置)
+└── train_defender.py        # ★ 最简训练器(唯一训练入口)
 ```
 
-## 训练语义
+## 动作库剪枝口径
 
-- 奖励 **只有两项**:`rew = -w_face·θ - r_down·fell_self`(面向对手 + 不摔倒;k_core/距离项已移除)
-- 对手 = 随机 attacker 池,均匀采样;episode 随机截断 30-50 macro 步(≈3-5s)
-- defender 掩码 = 195 个非攻击 base 锚点,**结构上无攻击动作**(攻击 clip 锚点只进 attacker 掩码)
+由 cross dynlib(0ebc8b02)尾部剪枝:clips 0-13(movement/defense)保留,
+**clips 14-15(getup)+ clip 16(attack cross)整体删除**——被删锚点恰好是连续尾部
+195-249,保留段索引零重排。结果:
+
+- 195 个锚点 = defender 合法动作全集(mask 全集化,无攻击槽位)
+- 8 个 cat:advance/block/bounce/dodge/idle/retreat/sidestep/turn
+- num_obs=163,n_choices=195(与 attacker 的 250/253/254 世界完全解耦)
+
+## 训练语义(train_defender.py)
+
+- 奖励 **只有两项**:`rew = -w_face·θ - r_down·fell_self`(w_face=0.5,r_down=20)
+- 对手 = 进程内即时构造的 8 个随机 actor(seeds 7000+i,**无物料文件**),均匀采样
+- episode 随机截断 30-50 macro 步(≈3-5s)
+- 双方低层 tracker 均为 supermimic(环境基础件)
 
 ## 复训
 
 ```bash
 cd harnessv3
-POOL=$(for j in 0..7; echo -n "v32/defenders/opponents_random/atk_0$j/final_policy.pt ")
-CUDA_VISIBLE_DEVICES=<i> python3 v32/defenders/train_defender_facebalance.py \
-  --run-root v32/defenders/run_root --pool $POOL \
+CUDA_VISIBLE_DEVICES=<i> python3 v32/defenders/train_defender.py \
   --num-updates 300 --num-envs 2048 --num-steps 8 \
   --seed <i> --device cuda:0 --out-dir v32/defenders/def_0<i>
 ```
 
-## 兼容性
+## 部署注意(重要)
 
-- 产物 n_choices=250 → cross_left/jab_right 通用(掩码一致);
-- roundhouse 两 skill n_choices=253/254,**不能复用**——需用对应 skill 的 dynlib 换 run_root 重训。
+本设计下 defender 的 num_obs=163/n_choices=195 与 combat 细胞(165+/250+)**维度不同**,
+载入 attacker 训练/ eval 时需要适配层:输入 cat one-hot 重映射(词表位移)+ 输出 logits
+高位补 -inf(攻击锚点恒非法)。该适配层是独立 defender 设计的固有配套,尚未实现。
+
+## 版本说明
+
+- 当前 `def_00..07` 是**旧设计**产物(250 维,在完整 cross dynlib 下训练,
+  train_defender_facebalance.py + 随机 attacker 文件池——该工具链已随设计修正删除);
+- 新设计(train_defender.py + dynlib_def)产物维度 163/195,重训后替换。
