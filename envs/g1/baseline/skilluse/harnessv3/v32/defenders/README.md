@@ -56,3 +56,14 @@ CUDA_VISIBLE_DEVICES=<i> python3 v32/defenders/train_defender.py \
 - 当前 `def_00..07` 是**旧设计**产物(250 维,在完整 cross dynlib 下训练,
   train_defender_facebalance.py + 随机 attacker 文件池——该工具链已随设计修正删除);
 - 新设计(train_defender.py + dynlib_def)产物维度 163/195,重训后替换。
+
+## 左架(镜像)库 dynlib_def_left
+
+`mirror_clips.py` 对 dynlib_def 全部 14 个 clip 做严格运动学镜像(跨 XZ 平面反射):
+
+- 关节:左右互换 + FK 暴力验证的符号表(见脚本 SIGN_KEEP/SIGN_FLIP;wrist_yaw 为保持,勿按轴方向推断)
+- 世界数组:位置/线速度按真矢量反射,角速度按赝矢量,四元数 R·M·R 共轭,左右 body 互换
+- 验证:镜像后关节角经 MuJoCo FK 重建的 body 位姿与镜像 body 数组误差 ≤ 0.00001m(全部 14 clip)
+- 注意:clip 文件名未改(锚点结构需与 meta 对齐),镜像后 `block_left_high` 实际内容是右高格挡——文件名语义不再可信,但库整体自洽(左抱架)
+- 产物:`def_left_00..07/`(与 def_00..07 同配置训练,--lib 指向 dynlib_def_left)
+
