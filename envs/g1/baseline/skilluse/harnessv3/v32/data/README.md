@@ -31,7 +31,7 @@ data/
     rs_cross_left/      每个目录是自包含技能包(spec+npz+fragments)
     ...(13 个)
   registry/             注册表
-    trackers.json       19 个被测 tracker(家族代表各一)
+    trackers.json       18 个被测 tracker(家族实测最优代表各一)
     skills.json         13 个 rs 种子技能索引(下游攻击库存)
   builder/              构建脚本(可全量复现)
     mirror_core.py          严格运动学镜像核心(FK 验证,符号表经 1024 组合暴力验证)

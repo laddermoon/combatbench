@@ -1,155 +1,188 @@
 {
   "schema": "combatbench.v32registry/v1",
-  "notes": "19 个被测 tracker,家族代表各一(PIPELINE_PLAN §1.1 标题写 18,实际清单 19 名——以清单为准,文档计数待修正)。holomotion/sonic 代表版本为 provisional(待 R3 裁决);supermimic 同时为靶子低层与托管 embodiment 固定件。修订本表 = 新指纹,下游按仪器纪律追溯。",
+  "source": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/TRACKER_FAMILY_BEST_BY_IMPORTANCE.json",
+  "notes": "18 被测 tracker,每方法/项目家族实测最优代表各一(2026-12-25 权威评定,R3 就此了结)。supermimic 同时为靶子低层与托管 embodiment 固定件。修订本表 = 新指纹,下游按仪器纪律追溯。",
   "baseline_lowlevel": "supermimic",
   "trackers": {
-    "any2track-v2": {
-      "name": "any2track-v2",
-      "family": "any2track-v2",
-      "checkpoint": "/data1/dev/tracker_scout/materials/any2track-v2/checkpoints/policy.onnx",
-      "checkpoint_sha256": "1320bddd4b981876e84243c0d336c8eaef57e202499b694cfbdc626fab3972c1",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/any2track_v2"
-    },
-    "bfm-zero": {
-      "name": "bfm-zero",
-      "family": "bfm-zero",
-      "checkpoint": "/data1/dev/tracker_scout/mc_cache/original/966458bbac32f409b6d82b3cbc4659d688ac5bd2a59d39f272d22a214df89150/policy.onnx",
-      "checkpoint_sha256": "966458bbac32f409b6d82b3cbc4659d688ac5bd2a59d39f272d22a214df89150",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/bfm_zero"
-    },
-    "cordev": {
-      "name": "cordev",
-      "family": "cordev",
-      "checkpoint": "/data1/mono/things/combatbench/envs/g1/baseline/supermimic/runs/amass344/policy_best.pt",
-      "checkpoint_sha256": "800d41d3cb6fb954b2c9b67a4a505e17e0c1acbbf82df4b3b39d18f249e491bf",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/cordev"
-    },
-    "grit": {
-      "name": "grit",
-      "family": "grit",
-      "checkpoint": "/data1/dev/tracker_scout/materials/grit/support/checkpoints/policy.onnx",
-      "checkpoint_sha256": "39d573e970b7088275ed68ec8a9597fa9c402d98d5ad211991db7d8d0f5a82b9",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/grit"
-    },
-    "heft": {
-      "name": "heft",
-      "family": "heft",
-      "checkpoint": "/data1/dev/tracker_scout/mc_cache/original/192aaacc49ce066b85bdc9822bc35eca9ae21b8efc8371c089f7bc0077a86791/policy.onnx",
-      "checkpoint_sha256": "192aaacc49ce066b85bdc9822bc35eca9ae21b8efc8371c089f7bc0077a86791",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/heft"
-    },
-    "holomotion-v2-0-0": {
-      "name": "holomotion-v2-0-0",
-      "family": "holomotion",
-      "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v2-0-0/checkpoints/policy.onnx",
-      "checkpoint_sha256": "b0681976135eed572d1d20aefc52ec65c149bdc636f2594a6436fa7136a3fc86",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v2_0_0",
-      "representative_status": "provisional-pending-R3",
-      "family_candidates": [
-        "holomotion",
-        "holomotion-v1-3-1",
-        "holomotion-v1-3-2",
-        "holomotion-v1-4-1",
-        "holomotion-v1-5-0",
-        "holomotion-v2-0-0"
-      ]
-    },
-    "humanoid-gpt": {
-      "name": "humanoid-gpt",
-      "family": "humanoid-gpt",
-      "checkpoint": "/data1/dev/tracker_scout/materials/humanoid-gpt/checkpoints/policy.onnx",
-      "checkpoint_sha256": "bbaac94ba08d30bd96879e0c5878d60a38180f1cb819a9336cc6b56d49f333f9",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/humanoid_gpt"
-    },
-    "mimic-lite": {
-      "name": "mimic-lite",
-      "family": "mimic-lite",
-      "checkpoint": "/data1/dev/tracker_scout/materials/mimic-lite/ppo/policy.onnx",
-      "checkpoint_sha256": "031b8d67557795d86e4ed3f30e7a707414534feba65f330c64f1b07a1f5c7a0b",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/mimic_lite"
-    },
-    "mosaic": {
-      "name": "mosaic",
-      "family": "mosaic",
-      "checkpoint": "/data1/dev/tracker_scout/materials/mosaic/checkpoints/gmt.onnx",
-      "checkpoint_sha256": "d6e124126a1b3e4fd3cc75e820fc0a4e170aa66ab297290fa1a3f1495fa07f3d",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/mosaic"
-    },
-    "omnixtreme": {
-      "name": "omnixtreme",
-      "family": "omnixtreme",
-      "checkpoint": "/data1/dev/tracker_scout/materials/omnixtreme/checkpoints/base_policy_trt.onnx",
-      "checkpoint_sha256": "b050772c0b49c813f457cdf21bb3e4f23a027e2e22c5279ab23423ea264007e2",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/omnixtreme"
-    },
-    "pintracker-l": {
-      "name": "pintracker-l",
-      "family": "pintracker",
-      "checkpoint": "/data1/dev/tracker_scout/materials/pintracker/pintracker_g1_big_full.pt",
-      "checkpoint_sha256": "811ea2f3dd5c7f3f66d2e2d7a08ddbd4510ee8e4d11fbd68aea1d5d12b6cf55c",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/pintracker"
-    },
-    "pmt-rgmt": {
-      "name": "pmt-rgmt",
-      "family": "pmt-rgmt",
-      "checkpoint": "/data1/dev/tracker_scout/materials/pmt-rgmt/checkpoints/rgmt_flat.pt",
-      "checkpoint_sha256": "38e8070882d9e397a4850a7b76337fb9260155f6dcc1887759db070f2c014f12",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/pmt_rgmt"
+    "sonic-original": {
+      "name": "sonic-original",
+      "family": "sonic",
+      "checkpoint": "/data1/dev/tracker_scout/materials/sonic-original/checkpoints/policy.onnx",
+      "checkpoint_sha256": "c7241a123eaa36b5d64bad19540efde93cac1ad443bd4572fd12ca99898118ed",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/sonic_original",
+      "importance_rank": 1,
+      "importance_score": 96,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
     },
     "protomotions": {
       "name": "protomotions",
       "family": "protomotions",
       "checkpoint": "/data1/dev/tracker_scout/materials/protomotions/checkpoints/policy.onnx",
       "checkpoint_sha256": "a59baa3e04a951e5cf0b4cc68f24ebaafa9272714226618b99a5017dfc805b4c",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/protomotions"
-    },
-    "scalebfm-m": {
-      "name": "scalebfm-m",
-      "family": "scalebfm-m",
-      "checkpoint": "/data1/dev/tracker_scout/materials/scalebfm-m/checkpoints/model_22200.pt",
-      "checkpoint_sha256": "88d5a79946c03ed25503f48b2af71d16290844ef066ca9b6c8fa8dc3837422e3",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/scalebfm_m"
-    },
-    "sonic-v1-1": {
-      "name": "sonic-v1-1",
-      "family": "sonic",
-      "checkpoint": "/data1/dev/tracker_scout/materials/sonic-v1-1/checkpoints/policy.onnx",
-      "checkpoint_sha256": "34bae8570d4a4421a5391a5c2befd745d4a02d182ec539e5f9da44c091c67509",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/sonic_v1_1",
-      "representative_status": "provisional-pending-R3",
-      "family_candidates": [
-        "sonic-original",
-        "sonic-v1-1",
-        "sonic-low-latency"
-      ]
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/protomotions",
+      "importance_rank": 2,
+      "importance_score": 94,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
     },
     "supermimic": {
       "name": "supermimic",
       "family": "supermimic",
       "checkpoint": "/data1/mono/things/combatbench-research/learn/supermimic/logs/SuperMimic-GenCoord-G1/2026-12-11_20-19-29/actor.pt",
       "checkpoint_sha256": "bdcc4329eb8b9db8be995a5496c1f5d82e386807ed16fb4a52e6fbe066137358",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/supermimic"
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/supermimic",
+      "importance_rank": 3,
+      "importance_score": 91,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
     },
-    "teleopit": {
-      "name": "teleopit",
-      "family": "teleopit",
-      "checkpoint": "/data1/dev/tracker_scout/materials/teleopit/checkpoints/policy.onnx",
-      "checkpoint_sha256": "1ebd341d9193e1c49a986450f6043ba1a9473ad46636ce0bcb1c7755c856e0de",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/teleopit"
+    "holomotion-v1-5-0": {
+      "name": "holomotion-v1-5-0",
+      "family": "holomotion",
+      "checkpoint": "/data1/dev/tracker_scout/materials/holomotion-v1-5-0/checkpoint_final.policy.pt",
+      "checkpoint_sha256": "52fdfe5676e06565ea6da842191ea43cdaabe5fb29fafa0dff2cb722e5c88b15",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/holomotion_v1_5_0",
+      "importance_rank": 4,
+      "importance_score": 90,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "humanoid-gpt": {
+      "name": "humanoid-gpt",
+      "family": "humanoid_gpt",
+      "checkpoint": "/data1/dev/tracker_scout/materials/humanoid-gpt/checkpoints/policy.onnx",
+      "checkpoint_sha256": "bbaac94ba08d30bd96879e0c5878d60a38180f1cb819a9336cc6b56d49f333f9",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/humanoid_gpt",
+      "importance_rank": 5,
+      "importance_score": 89,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "bfm-zero": {
+      "name": "bfm-zero",
+      "family": "bfm_zero",
+      "checkpoint": "/data1/dev/tracker_scout/mc_cache/original/966458bbac32f409b6d82b3cbc4659d688ac5bd2a59d39f272d22a214df89150/policy.onnx",
+      "checkpoint_sha256": "966458bbac32f409b6d82b3cbc4659d688ac5bd2a59d39f272d22a214df89150",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/bfm_zero",
+      "importance_rank": 6,
+      "importance_score": 88,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "any2track-v2": {
+      "name": "any2track-v2",
+      "family": "any2track",
+      "checkpoint": "/data1/dev/tracker_scout/materials/any2track-v2/checkpoints/policy.onnx",
+      "checkpoint_sha256": "1320bddd4b981876e84243c0d336c8eaef57e202499b694cfbdc626fab3972c1",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/any2track_v2",
+      "importance_rank": 7,
+      "importance_score": 82,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
     },
     "twist2": {
       "name": "twist2",
       "family": "twist2",
       "checkpoint": "/data1/dev/tracker_scout/materials/twist2/checkpoints/policy.onnx",
       "checkpoint_sha256": "2d1fb3a31e4e967f70ecfefc3ad1e7b2ac491677068b89f60b565a94e7735061",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/twist2"
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/twist2",
+      "importance_rank": 8,
+      "importance_score": 81,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "scalebfm-m": {
+      "name": "scalebfm-m",
+      "family": "scalebfm",
+      "checkpoint": "/data1/dev/tracker_scout/materials/scalebfm-m/checkpoints/model_22200.pt",
+      "checkpoint_sha256": "88d5a79946c03ed25503f48b2af71d16290844ef066ca9b6c8fa8dc3837422e3",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/scalebfm_m",
+      "importance_rank": 9,
+      "importance_score": 80,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "mosaic": {
+      "name": "mosaic",
+      "family": "mosaic",
+      "checkpoint": "/data1/dev/tracker_scout/materials/mosaic/checkpoints/gmt.onnx",
+      "checkpoint_sha256": "d6e124126a1b3e4fd3cc75e820fc0a4e170aa66ab297290fa1a3f1495fa07f3d",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/mosaic",
+      "importance_rank": 10,
+      "importance_score": 79,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "heft": {
+      "name": "heft",
+      "family": "heft",
+      "checkpoint": "/data1/dev/tracker_scout/mc_cache/original/192aaacc49ce066b85bdc9822bc35eca9ae21b8efc8371c089f7bc0077a86791/policy.onnx",
+      "checkpoint_sha256": "192aaacc49ce066b85bdc9822bc35eca9ae21b8efc8371c089f7bc0077a86791",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/heft",
+      "importance_rank": 11,
+      "importance_score": 78,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "omnixtreme": {
+      "name": "omnixtreme",
+      "family": "omnixtreme",
+      "checkpoint": "/data1/dev/tracker_scout/materials/omnixtreme/checkpoints/base_policy_trt.onnx",
+      "checkpoint_sha256": "b050772c0b49c813f457cdf21bb3e4f23a027e2e22c5279ab23423ea264007e2",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/omnixtreme",
+      "importance_rank": 12,
+      "importance_score": 77,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "pmt-rgmt": {
+      "name": "pmt-rgmt",
+      "family": "pmt_rgmt",
+      "checkpoint": "/data1/dev/tracker_scout/materials/pmt-rgmt/checkpoints/rgmt_flat.pt",
+      "checkpoint_sha256": "38e8070882d9e397a4850a7b76337fb9260155f6dcc1887759db070f2c014f12",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/pmt_rgmt",
+      "importance_rank": 13,
+      "importance_score": 76,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "teleopit": {
+      "name": "teleopit",
+      "family": "teleopit",
+      "checkpoint": "/data1/dev/tracker_scout/materials/teleopit/checkpoints/policy.onnx",
+      "checkpoint_sha256": "1ebd341d9193e1c49a986450f6043ba1a9473ad46636ce0bcb1c7755c856e0de",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/teleopit",
+      "importance_rank": 14,
+      "importance_score": 75,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "pintracker-l": {
+      "name": "pintracker-l",
+      "family": "pintracker",
+      "checkpoint": "/data1/dev/tracker_scout/materials/pintracker/pintracker_g1_big_full.pt",
+      "checkpoint_sha256": "811ea2f3dd5c7f3f66d2e2d7a08ddbd4510ee8e4d11fbd68aea1d5d12b6cf55c",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/pintracker",
+      "importance_rank": 15,
+      "importance_score": 69,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
     },
     "ufo": {
       "name": "ufo",
       "family": "ufo",
       "checkpoint": "/data1/dev/tracker_scout/materials/ufo/checkpoints/FBcprAuxModel.onnx",
       "checkpoint_sha256": "fe58bf17427679a0f0a22ad5f05d7579373a365936154770f31e815e8f0e4ad7",
-      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/ufo"
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/ufo",
+      "importance_rank": 16,
+      "importance_score": 66,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "mimic-lite": {
+      "name": "mimic-lite",
+      "family": "mimic_lite",
+      "checkpoint": "/data1/dev/tracker_scout/materials/mimic-lite/ppo/policy.onnx",
+      "checkpoint_sha256": "031b8d67557795d86e4ed3f30e7a707414534feba65f330c64f1b07a1f5c7a0b",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/mimic_lite",
+      "importance_rank": 17,
+      "importance_score": 63,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
+    },
+    "grit": {
+      "name": "grit",
+      "family": "grit",
+      "checkpoint": "/data1/dev/tracker_scout/materials/grit/support/checkpoints/policy.onnx",
+      "checkpoint_sha256": "39d573e970b7088275ed68ec8a9597fa9c402d98d5ad211991db7d8d0f5a82b9",
+      "adapter": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/trackers/grit",
+      "importance_rank": 18,
+      "importance_score": 61,
+      "representative_selection": "TRACKER_FAMILY_BEST_BY_IMPORTANCE.json(实测 benchmark:成功率→joint rmse→body err)"
     }
   }
 }
