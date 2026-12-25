@@ -77,8 +77,9 @@ league_config.json 深拷贝改写 `trackers.attacker`(name+checkpoint 取自 tr
    (强起点,保证 100upd 预算内有意义),而非 tracker 裸先验冷启动。
    指标语义 = "tracker 替换效应"而非"从零建设能力"。**已上报用户待裁决,未写入设计文档**;
 2. **identity 去重的隐式契约**(§3.2);
-3. roundhouse run root 的 dynlib 缓存仍是 v1,正式跑该 skill 前必须 repatch v2
-   (流程在案:删缓存→重建→重指向;首波用已 v2 化的 k_g16_double_kick 规避);
+3. roundhouse dynlib 已于 2026-12-25 重建为 v3dynlib/2 新数据版(repad 后):
+   leading_right 新 dynlib=35ebbd7d…,left=02a1e3e5…,run root league_config
+   已同步重指向;旧版 747419b5(93b46682 数据)按字节级复现恢复留档。
 4. defender 的 num_steps=8 与 EXP002"截断伤 attacker"结论表面冲突——不冲突:
    截断效应是 attacker 侧现象(atom 信用分配),defender 逐步决策无 atom 结构;
 5. 成本:单细胞 ~3-4 GPU·h,全矩阵(26×4) ~350-400 GPU·h。用户已拍板接受。
