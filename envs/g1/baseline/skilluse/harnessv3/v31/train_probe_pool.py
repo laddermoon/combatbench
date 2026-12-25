@@ -99,8 +99,9 @@ def main():
 
     # ---- 对手池装载:全部冻结,key=(opp_seat, 100+i) ----
     keys = []
+    from defender_adapter import load_pool_actor_adaptive
     for i, p in enumerate(pool_paths):
-        actor, _blob = load_version_actor(p, env.num_obs, env.n_choices, args.device)
+        actor, _blob = load_pool_actor_adaptive(p, env, args.device, load_version_actor)
         key = (opp_seat, 100 + i)
         env.version_pool.add_actor(key, actor)
         keys.append(key)

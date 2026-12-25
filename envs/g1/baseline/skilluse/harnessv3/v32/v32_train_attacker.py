@@ -19,12 +19,15 @@ HERE = Path(__file__).parent          # harnessv3/v32
 H3 = HERE.parent                      # harnessv3
 V31 = H3 / 'v31'
 VENV_PY = '/data1/mono/things/combatbench/envs/g1/.venv/bin/python'
-DEF_POOL_DIR = HERE / 'defenders'     # 默认池(cross/jab,n_choices=250)
+DEF_POOL_DIR = HERE / 'defenders'     # 默认池:右架 def_00..07 + 左架 def_left_00..07 混合
+# 独立 defender(163/195)经 defender_adapter 适配进任意 skill 战斗世界(165+/250+),
+# 锚点 0-194 逐位对齐,cross/jab/roundhouse 四 skill 通用同一池。
 N_DEFENDERS = 8
 
 
 def defender_pool(pool_dir: Path):
-    paths = [pool_dir / f'def_0{i}' / 'final_policy.pt' for i in range(N_DEFENDERS)]
+    paths = ([pool_dir / f'def_0{i}' / 'final_policy.pt' for i in range(N_DEFENDERS)]
+             + [pool_dir / f'def_left_0{i}' / 'final_policy.pt' for i in range(N_DEFENDERS)])
     missing = [str(p) for p in paths if not p.exists()]
     if missing:
         raise FileNotFoundError(f'V32 defender 池未就绪: {missing}')
