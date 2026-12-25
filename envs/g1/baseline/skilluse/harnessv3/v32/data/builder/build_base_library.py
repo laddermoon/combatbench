@@ -137,7 +137,8 @@ def main():
             owners.append({'clip_idx': newcid, 't': t, 'cat': e['cat']})
         foff += e['nframes']
         newcm.append({'name': e['v32name'], 'upstream_clip': e['upstream'], 'stance': 'ls' if e['mirrored'] else 'rs',
-                      'cat': e['cat'], 'nframes': e['nframes'], 'n_anchor': e['n_anchor'],
+                      'cat': e['cat'], 'subtype': old_meta[e['upstream']].get('subtype', e['cat']),
+                      'nframes': e['nframes'], 'n_anchor': e['n_anchor'],
                       'mirrored': e['mirrored'], 'mirror_of': e['mirror_of']})
         clips_map.append({'clip_id': newcid, 'name': e['v32name'], 'stance': 'ls' if e['mirrored'] else 'rs',
                           'cat': e['cat'], 'anchor_range': [start_anchor, start_anchor + e['n_anchor'] - 1],
@@ -153,6 +154,24 @@ def main():
     json.dump(newcm, open(OUT / 'clips_meta.json', 'w'), indent=2, ensure_ascii=False)
     json.dump({'stride': 5, 'anchors': newanchors, 'continuation': cont}, open(OUT / 'anchor_info.json', 'w'), indent=2)
     json.dump(owners, open(OUT / 'frame_owners.json', 'w'), indent=2)
+
+    # ---- 3.5 atom_manifest.json:harness 装载硬性要求库 clip 与 manifest 一致。
+    # 窗口是时间区间,镜像原样继承(PIPELINE_PLAN §1.2);rs/ls 同一份 entry。
+    am0 = json.load(open(SKILLUSE / 'data/atom_skill/atom_segments_elite/ATOM_SEGMENTS_MANIFEST.json'))['clips']
+    manclips = {}
+    for e in all_clips:
+        ent = dict(am0[e['upstream']])
+        manclips[e['v32name']] = ent
+    json.dump({'schema': 'atom_segments_v32base_v1', 'fps': 50, 'clips': manclips},
+              open(OUT / 'atom_manifest.json', 'w'), indent=2, ensure_ascii=False)
+
+    # ---- 3.6 v3_library.json:harness 兼容 shim——无 v3_library.json 时 harness
+    # 回退默认 elite manifest 导致校验必崩。attack_clip_id=n_clips 越界占位
+    # (legacy dynlib_def 同款技巧):攻击过滤器匹配不到任何 clip,底座永无原子锁定。
+    json.dump({'schema': 'v32base-harness-shim/v1', 'attack_clip_id': len(newcm),
+               'n_clips': len(newcm), 'n_anchors': n_base,
+               'note': 'attack_clip_id 越界=无攻击 clip,harness 兼容 shim,非 dynlib 产物'},
+              open(OUT / 'v3_library.json', 'w'), indent=2)
 
     # ---- 4. canonical_map.json:设计 artifact ----
     def block_range(stance, cats):

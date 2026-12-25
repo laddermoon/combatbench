@@ -219,7 +219,7 @@ v32_production/
 | `--lib` | 底座库路径(含 canonical 锚点地图) | 必填 |
 | `--stance` | 站架 rs/ls——决定剪辑表取底座的哪半边(每靶单架,分架独立训练) | 必填 |
 | `--seed` | 该靶子的种子(决定网络初始化与训练噪声) | 必填,逐靶不同 |
-| `--num-updates` | PPO 更新预算 | 300 |
+| `--num-updates` | PPO 更新预算 | 100(靶子学习任务极简,2026-12-26 裁决) |
 | `--num-envs / --num-steps` | rollout 拓扑 | 2048 / 8 |
 | `--trunc-min/max` | 回合随机截断(macro 步) | 30 / 50(3-5s 短回合) |
 | `--num-opponents` | 对手席位的随机 actor 数(行为多样性来源) | 8 |

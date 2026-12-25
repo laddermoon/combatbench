@@ -1,0 +1,7 @@
+{
+  "schema": "v32base-harness-shim/v1",
+  "attack_clip_id": 28,
+  "n_clips": 28,
+  "n_anchors": 390,
+  "note": "attack_clip_id \u8d8a\u754c=\u65e0\u653b\u51fb clip,harness \u517c\u5bb9 shim,\u975e dynlib \u4ea7\u7269"
+}

@@ -1,0 +1,778 @@
+{
+  "schema": "atom_segments_v32base_v1",
+  "fps": 50,
+  "clips": {
+    "rs_idle_stand": {
+      "has_atom": false,
+      "subtype": "stance",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        20,
+        80
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 61,
+      "n_anchor": 13,
+      "T_total": 74
+    },
+    "rs_step_right": {
+      "has_atom": false,
+      "subtype": "sidestep",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        10,
+        95
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 84,
+      "n_anchor": 17,
+      "T_total": 94
+    },
+    "rs_turn_right": {
+      "has_atom": false,
+      "subtype": "turn",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        5,
+        55
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 51,
+      "n_anchor": 11,
+      "T_total": 64
+    },
+    "rs_turn_left": {
+      "has_atom": false,
+      "subtype": "turn",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        10,
+        60
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 51,
+      "n_anchor": 11,
+      "T_total": 64
+    },
+    "rs_advance": {
+      "has_atom": false,
+      "subtype": "advance",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        25,
+        75
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 51,
+      "n_anchor": 11,
+      "T_total": 64
+    },
+    "rs_retreat": {
+      "has_atom": false,
+      "subtype": "retreat",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        50,
+        95
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 46,
+      "n_anchor": 10,
+      "T_total": 59
+    },
+    "rs_bounce": {
+      "has_atom": false,
+      "subtype": "bounce",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        20,
+        65
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 46,
+      "n_anchor": 10,
+      "T_total": 59
+    },
+    "rs_step_left": {
+      "has_atom": false,
+      "subtype": "sidestep",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        20,
+        90
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 71,
+      "n_anchor": 15,
+      "T_total": 84
+    },
+    "rs_block_left_high": {
+      "has_atom": true,
+      "subtype": "block",
+      "group": "防守",
+      "annotation_window_abs": [
+        20,
+        108
+      ],
+      "atom_window_abs": [
+        35,
+        75
+      ],
+      "L_annotated": 89,
+      "n_anchor": 18,
+      "T_total": 99,
+      "atom_window_rel_annotation": [
+        15,
+        55
+      ],
+      "atom_window_rel_v2lock": [
+        15,
+        55
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          3
+        ],
+        "interior": [
+          4,
+          11
+        ],
+        "post": [
+          12,
+          17
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e11_block_left_high.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e11_block_left_high.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e11_block_left_high.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e11_block_left_high.mp4"
+    },
+    "rs_block_right_high": {
+      "has_atom": true,
+      "subtype": "block",
+      "group": "防守",
+      "annotation_window_abs": [
+        20,
+        103
+      ],
+      "atom_window_abs": [
+        20,
+        80
+      ],
+      "L_annotated": 84,
+      "n_anchor": 17,
+      "T_total": 94,
+      "atom_window_rel_annotation": [
+        0,
+        60
+      ],
+      "atom_window_rel_v2lock": [
+        0,
+        60
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          0
+        ],
+        "interior": [
+          1,
+          12
+        ],
+        "post": [
+          13,
+          16
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e13_block_right_high.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e13_block_right_high.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e13_block_right_high.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e13_block_right_high.mp4"
+    },
+    "rs_block_left_middle": {
+      "has_atom": true,
+      "subtype": "block",
+      "group": "防守",
+      "annotation_window_abs": [
+        25,
+        95
+      ],
+      "atom_window_abs": [
+        25,
+        65
+      ],
+      "L_annotated": 71,
+      "n_anchor": 15,
+      "T_total": 84,
+      "atom_window_rel_annotation": [
+        0,
+        40
+      ],
+      "atom_window_rel_v2lock": [
+        0,
+        40
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          0
+        ],
+        "interior": [
+          1,
+          8
+        ],
+        "post": [
+          9,
+          14
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e15_block_left_middle.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e15_block_left_middle.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e15_block_left_middle.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e15_block_left_middle.mp4"
+    },
+    "rs_block_right_middle": {
+      "has_atom": true,
+      "subtype": "block",
+      "group": "防守",
+      "annotation_window_abs": [
+        25,
+        83
+      ],
+      "atom_window_abs": [
+        35,
+        70
+      ],
+      "L_annotated": 59,
+      "n_anchor": 12,
+      "T_total": 69,
+      "atom_window_rel_annotation": [
+        10,
+        45
+      ],
+      "atom_window_rel_v2lock": [
+        10,
+        45
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          2
+        ],
+        "interior": [
+          3,
+          9
+        ],
+        "post": [
+          10,
+          11
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e16_block_right_middle.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e16_block_right_middle.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e16_block_right_middle.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e16_block_right_middle.mp4"
+    },
+    "rs_dodge_left": {
+      "has_atom": true,
+      "subtype": "dodge",
+      "group": "防守",
+      "annotation_window_abs": [
+        20,
+        100
+      ],
+      "atom_window_abs": [
+        30,
+        90
+      ],
+      "L_annotated": 81,
+      "n_anchor": 17,
+      "T_total": 94,
+      "atom_window_rel_annotation": [
+        10,
+        70
+      ],
+      "atom_window_rel_v2lock": [
+        10,
+        70
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          2
+        ],
+        "interior": [
+          3,
+          14
+        ],
+        "post": [
+          15,
+          16
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e19_dodge_left_t2.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e19_dodge_left_t2.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e19_dodge_left_t2.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e19_dodge_left_t2.mp4"
+    },
+    "rs_dodge_right": {
+      "has_atom": true,
+      "subtype": "dodge",
+      "group": "防守",
+      "annotation_window_abs": [
+        15,
+        100
+      ],
+      "atom_window_abs": [
+        25,
+        85
+      ],
+      "L_annotated": 86,
+      "n_anchor": 18,
+      "T_total": 99,
+      "atom_window_rel_annotation": [
+        10,
+        70
+      ],
+      "atom_window_rel_v2lock": [
+        10,
+        70
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          2
+        ],
+        "interior": [
+          3,
+          14
+        ],
+        "post": [
+          15,
+          17
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e20_dodge_right.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e20_dodge_right.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e20_dodge_right.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e20_dodge_right.mp4"
+    },
+    "ls_idle_stand": {
+      "has_atom": false,
+      "subtype": "stance",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        20,
+        80
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 61,
+      "n_anchor": 13,
+      "T_total": 74
+    },
+    "ls_step_left": {
+      "has_atom": false,
+      "subtype": "sidestep",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        10,
+        95
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 84,
+      "n_anchor": 17,
+      "T_total": 94
+    },
+    "ls_turn_left": {
+      "has_atom": false,
+      "subtype": "turn",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        5,
+        55
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 51,
+      "n_anchor": 11,
+      "T_total": 64
+    },
+    "ls_turn_right": {
+      "has_atom": false,
+      "subtype": "turn",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        10,
+        60
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 51,
+      "n_anchor": 11,
+      "T_total": 64
+    },
+    "ls_advance": {
+      "has_atom": false,
+      "subtype": "advance",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        25,
+        75
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 51,
+      "n_anchor": 11,
+      "T_total": 64
+    },
+    "ls_retreat": {
+      "has_atom": false,
+      "subtype": "retreat",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        50,
+        95
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 46,
+      "n_anchor": 10,
+      "T_total": 59
+    },
+    "ls_bounce": {
+      "has_atom": false,
+      "subtype": "bounce",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        20,
+        65
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 46,
+      "n_anchor": 10,
+      "T_total": 59
+    },
+    "ls_step_right": {
+      "has_atom": false,
+      "subtype": "sidestep",
+      "group": "移动/姿态(无原子段)",
+      "annotation_window_abs": [
+        20,
+        90
+      ],
+      "atom_window_abs": [
+        null,
+        null
+      ],
+      "L_annotated": 71,
+      "n_anchor": 15,
+      "T_total": 84
+    },
+    "ls_block_right_high": {
+      "has_atom": true,
+      "subtype": "block",
+      "group": "防守",
+      "annotation_window_abs": [
+        20,
+        108
+      ],
+      "atom_window_abs": [
+        35,
+        75
+      ],
+      "L_annotated": 89,
+      "n_anchor": 18,
+      "T_total": 99,
+      "atom_window_rel_annotation": [
+        15,
+        55
+      ],
+      "atom_window_rel_v2lock": [
+        15,
+        55
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          3
+        ],
+        "interior": [
+          4,
+          11
+        ],
+        "post": [
+          12,
+          17
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e11_block_left_high.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e11_block_left_high.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e11_block_left_high.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e11_block_left_high.mp4"
+    },
+    "ls_block_left_high": {
+      "has_atom": true,
+      "subtype": "block",
+      "group": "防守",
+      "annotation_window_abs": [
+        20,
+        103
+      ],
+      "atom_window_abs": [
+        20,
+        80
+      ],
+      "L_annotated": 84,
+      "n_anchor": 17,
+      "T_total": 94,
+      "atom_window_rel_annotation": [
+        0,
+        60
+      ],
+      "atom_window_rel_v2lock": [
+        0,
+        60
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          0
+        ],
+        "interior": [
+          1,
+          12
+        ],
+        "post": [
+          13,
+          16
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e13_block_right_high.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e13_block_right_high.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e13_block_right_high.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e13_block_right_high.mp4"
+    },
+    "ls_block_right_middle": {
+      "has_atom": true,
+      "subtype": "block",
+      "group": "防守",
+      "annotation_window_abs": [
+        25,
+        95
+      ],
+      "atom_window_abs": [
+        25,
+        65
+      ],
+      "L_annotated": 71,
+      "n_anchor": 15,
+      "T_total": 84,
+      "atom_window_rel_annotation": [
+        0,
+        40
+      ],
+      "atom_window_rel_v2lock": [
+        0,
+        40
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          0
+        ],
+        "interior": [
+          1,
+          8
+        ],
+        "post": [
+          9,
+          14
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e15_block_left_middle.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e15_block_left_middle.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e15_block_left_middle.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e15_block_left_middle.mp4"
+    },
+    "ls_block_left_middle": {
+      "has_atom": true,
+      "subtype": "block",
+      "group": "防守",
+      "annotation_window_abs": [
+        25,
+        83
+      ],
+      "atom_window_abs": [
+        35,
+        70
+      ],
+      "L_annotated": 59,
+      "n_anchor": 12,
+      "T_total": 69,
+      "atom_window_rel_annotation": [
+        10,
+        45
+      ],
+      "atom_window_rel_v2lock": [
+        10,
+        45
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          2
+        ],
+        "interior": [
+          3,
+          9
+        ],
+        "post": [
+          10,
+          11
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e16_block_right_middle.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e16_block_right_middle.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e16_block_right_middle.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e16_block_right_middle.mp4"
+    },
+    "ls_dodge_right": {
+      "has_atom": true,
+      "subtype": "dodge",
+      "group": "防守",
+      "annotation_window_abs": [
+        20,
+        100
+      ],
+      "atom_window_abs": [
+        30,
+        90
+      ],
+      "L_annotated": 81,
+      "n_anchor": 17,
+      "T_total": 94,
+      "atom_window_rel_annotation": [
+        10,
+        70
+      ],
+      "atom_window_rel_v2lock": [
+        10,
+        70
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          2
+        ],
+        "interior": [
+          3,
+          14
+        ],
+        "post": [
+          15,
+          16
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e19_dodge_left_t2.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e19_dodge_left_t2.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e19_dodge_left_t2.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e19_dodge_left_t2.mp4"
+    },
+    "ls_dodge_left": {
+      "has_atom": true,
+      "subtype": "dodge",
+      "group": "防守",
+      "annotation_window_abs": [
+        15,
+        100
+      ],
+      "atom_window_abs": [
+        25,
+        85
+      ],
+      "L_annotated": 86,
+      "n_anchor": 18,
+      "T_total": 99,
+      "atom_window_rel_annotation": [
+        10,
+        70
+      ],
+      "atom_window_rel_v2lock": [
+        10,
+        70
+      ],
+      "atom_end_adjustment": 0,
+      "anchor_roles_v2": {
+        "entry": [
+          0,
+          2
+        ],
+        "interior": [
+          3,
+          14
+        ],
+        "post": [
+          15,
+          17
+        ]
+      },
+      "npz_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_annotation/accad_mawt_e20_dodge_right.npz",
+      "video_annotation": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_annotation/accad_mawt_e20_dodge_right.mp4",
+      "npz_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/npz_v2lock/accad_mawt_e20_dodge_right.npz",
+      "video_v2lock": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/atom_skill/atom_segments_elite/videos_v2lock/accad_mawt_e20_dodge_right.mp4"
+    }
+  }
+}
