@@ -21,7 +21,7 @@ import torch
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent))   # harnessv3 本体模块
+sys.path.insert(0, str(HERE.parent.parent))   # harnessv3 本体模块
 
 
 def main():

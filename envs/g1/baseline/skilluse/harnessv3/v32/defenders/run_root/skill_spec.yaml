@@ -1,0 +1,23 @@
+schema: combatbench.skill/v1
+skill_id: elite_m2ma_punches_e3_cross_left
+display_name: accad_m2ma_punches_e3_cross_left
+source:
+  kind: elite_clip
+  clip_name: accad_m2ma_punches_e3_cross_left
+  path: null
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: cross
+  attack_type: punch
+  atom_window_rel_v2lock:
+  - 10
+  - 60
+  allowed_strike_groups:
+  - L_HAND
+provenance:
+  source_dataset: ACCAD
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+  notes: materialized from ELITE seed corpus
+skill_hash: 9e256930ecdea01fe64918d0a20b8e4bbec323c710d8b4b73219805ab24b8541
