@@ -1,14 +1,11 @@
 {
-  "schema": "combatbench.v32base/v1",
+  "schema": "combatbench.v32base/v2",
   "fps": 50,
   "anchor_stride": 5,
   "layout": {
     "base_begin": 0,
     "base_end": 389,
-    "base_width": 390,
-    "attack_slot_begin": 390,
-    "attack_slot_capacity": 64,
-    "action_dim": 454
+    "base_width": 390
   },
   "blocks": {
     "rs_movement": [
@@ -352,9 +349,9 @@
       "n_anchor": 18
     }
   ],
-  "mask_rules": {
-    "target": "movement+defense of own stance; attack slot illegal",
-    "skill_adapter": "movement of skill stance + own attack slot; defense never",
-    "defender": "movement+defense of BOTH stances; attack slot illegal"
+  "unit_clip_list_rules": {
+    "target": "movement+defense of own stance(单架,分架独立)",
+    "skill_adapter": "movement of skill stance + 自己的攻击 clip(无防守,永不双架)",
+    "defender": "movement+defense of BOTH stances(双架通用,R12)"
   }
 }

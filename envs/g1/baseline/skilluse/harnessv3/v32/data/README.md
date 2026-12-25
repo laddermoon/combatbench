@@ -40,14 +40,17 @@ data/
     build_registry.py       注册表构建
 ```
 
-## 底座库(canonical 纪律)
+## 底座库(锚点调度范式下的角色)
 
-- **动作空间布局(一切 policy 维度逐位相同)**:
-  `[底座锚点区 0..389] + [攻击槽 390..453]`,action_dim = **454**,攻击槽容量 C=64。
-- 锚点块划分(canonical_map.json `blocks`):
+> **2026-12-26 范式裁决**:本体系采用**锚点调度范式**——单元 = 有序剪辑表 + tracker + 调度策略,
+> 不同单元的剪辑表可以完全不同,单元间零耦合(详见 ../PIPELINE_PLAN.md §3.1)。
+> 底座库**不是统一动作空间**,而是框架提供的公共剪辑资源。
+
+- 底座库 = 28 clips 的有序剪辑表(顺序固定),锚点块划分(canonical_map.json `blocks`):
   rs_movement `[0,97]` / rs_defense `[98,194]` / ls_movement `[195,292]` / ls_defense `[293,389]`
-- **编号自第一天起覆盖双架全量,永不变**——第二期攻击镜像、任意新攻击技能
-  都只占用各自细胞的攻击槽(细胞局部锚表),不触碰底座编号。
+- **各单元从中取子集构成自己的剪辑表**:靶子 = 本架 movement+defense;
+  defender = 双架 movement+defense;adapter = 本架 movement + 自己的攻击 clip(不入底座库)。
+  剪辑表内容写入单元元数据,动作空间 = 合法集本身,无运行时静态掩码。
 - 镜像:跨 XZ 平面严格运动学镜像,逐帧等长,MuJoCo FK 验证误差 ≤1e-5m。
   镜像命名机械 L↔R 互换(rs_step_right ↔ ls_step_left),语义自洽。
 - getup 剔除(v32 协议不含起身);攻击 clip 不属于底座。

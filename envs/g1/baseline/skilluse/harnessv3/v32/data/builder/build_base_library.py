@@ -6,7 +6,8 @@
 canonical 纪律(PIPELINE_PLAN §2.2/§3.1):
 - 锚点编号一次覆盖双架全量,自第一天起永不变;
 - rs 块 clip 0-13(移动 8 + 防守 6),ls 块 clip 14-28 同序镜像;
-- 攻击槽不占底座编号:动作索引 = [底座区 B=390] + [攻击槽 C=64],攻击槽起始=390。
+- 本库是框架公共剪辑资源:各单元(靶子/defender/adapter)从中取子集构成自己的
+  剪辑表,adapter 另加自己的攻击 clip——不存在跨单元统一动作空间(§3.1 锚点调度范式)。
 """
 from __future__ import annotations
 
@@ -26,7 +27,6 @@ UPSTREAM = SKILLUSE / 'data/frame_library_elite'
 OUT = HERE.parents[0] / 'base_library'
 G1_XML = '/data1/mono/things/combatbench/envs/g1/.venv/lib/python3.11/site-packages/mjlab/asset_zoo/robots/unitree_g1/xmls/g1.xml'
 
-ATTACK_SLOT_CAPACITY = 64
 FK_TOL_M = 1e-5
 
 # canonical 表:(v32 名, 上游名, 预期 cat)——顺序即 canonical 顺序,永不重排。
@@ -160,12 +160,10 @@ def main():
         return [min(c['anchor_range'][0] for c in ids), max(c['anchor_range'][1] for c in ids)]
 
     canonical = {
-        'schema': 'combatbench.v32base/v1',
+        'schema': 'combatbench.v32base/v2',
         'fps': 50, 'anchor_stride': 5,
         'layout': {
             'base_begin': 0, 'base_end': n_base - 1, 'base_width': n_base,
-            'attack_slot_begin': n_base, 'attack_slot_capacity': ATTACK_SLOT_CAPACITY,
-            'action_dim': n_base + ATTACK_SLOT_CAPACITY,
         },
         'blocks': {
             'rs_movement': block_range('rs', MOVEMENT_CATS), 'rs_defense': block_range('rs', DEFENSE_CATS),
@@ -173,10 +171,10 @@ def main():
         },
         'cat_vocab': {'movement': list(MOVEMENT_CATS), 'defense': list(DEFENSE_CATS)},
         'clips': clips_map,
-        'mask_rules': {
-            'target': 'movement+defense of own stance; attack slot illegal',
-            'skill_adapter': 'movement of skill stance + own attack slot; defense never',
-            'defender': 'movement+defense of BOTH stances; attack slot illegal',
+        'unit_clip_list_rules': {
+            'target': 'movement+defense of own stance(单架,分架独立)',
+            'skill_adapter': 'movement of skill stance + 自己的攻击 clip(无防守,永不双架)',
+            'defender': 'movement+defense of BOTH stances(双架通用,R12)',
         },
     }
     json.dump(canonical, open(OUT / 'canonical_map.json', 'w'), indent=2, ensure_ascii=False)
@@ -189,13 +187,12 @@ def main():
         h.update(canon_bytes(m))
     h.update(canon_bytes(newanchors))
     libinfo = {
-        'schema': 'combatbench.v32base/v1', 'n_clips': len(newcm), 'n_anchors': n_base,
-        'attack_slot_capacity': ATTACK_SLOT_CAPACITY, 'action_dim': n_base + ATTACK_SLOT_CAPACITY,
+        'schema': 'combatbench.v32base/v2', 'n_clips': len(newcm), 'n_anchors': n_base,
         'base_library_sha256': h.hexdigest(),
         'upstream': {'frame_library_elite': str(UPSTREAM), 'note': '14 movement/defense clips, getup excluded, attacks excluded'},
     }
     json.dump(libinfo, open(OUT / 'v32_base_library.json', 'w'), indent=2, ensure_ascii=False)
-    print(f'\n底座库构建完成: {len(newcm)} clips, {n_base} anchors, action_dim={n_base + ATTACK_SLOT_CAPACITY}')
+    print(f'\n底座库构建完成: {len(newcm)} clips, {n_base} anchors')
     print(f'hash: {h.hexdigest()[:16]}...  输出: {OUT}')
 
 
