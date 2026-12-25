@@ -1,0 +1,360 @@
+{
+  "schema": "combatbench.v32base/v1",
+  "fps": 50,
+  "anchor_stride": 5,
+  "layout": {
+    "base_begin": 0,
+    "base_end": 389,
+    "base_width": 390,
+    "attack_slot_begin": 390,
+    "attack_slot_capacity": 64,
+    "action_dim": 454
+  },
+  "blocks": {
+    "rs_movement": [
+      0,
+      97
+    ],
+    "rs_defense": [
+      98,
+      194
+    ],
+    "ls_movement": [
+      195,
+      292
+    ],
+    "ls_defense": [
+      293,
+      389
+    ]
+  },
+  "cat_vocab": {
+    "movement": [
+      "idle",
+      "advance",
+      "retreat",
+      "sidestep",
+      "turn",
+      "bounce"
+    ],
+    "defense": [
+      "block",
+      "dodge"
+    ]
+  },
+  "clips": [
+    {
+      "clip_id": 0,
+      "name": "rs_idle_stand",
+      "stance": "rs",
+      "cat": "idle",
+      "anchor_range": [
+        0,
+        12
+      ],
+      "n_anchor": 13
+    },
+    {
+      "clip_id": 1,
+      "name": "rs_step_right",
+      "stance": "rs",
+      "cat": "sidestep",
+      "anchor_range": [
+        13,
+        29
+      ],
+      "n_anchor": 17
+    },
+    {
+      "clip_id": 2,
+      "name": "rs_turn_right",
+      "stance": "rs",
+      "cat": "turn",
+      "anchor_range": [
+        30,
+        40
+      ],
+      "n_anchor": 11
+    },
+    {
+      "clip_id": 3,
+      "name": "rs_turn_left",
+      "stance": "rs",
+      "cat": "turn",
+      "anchor_range": [
+        41,
+        51
+      ],
+      "n_anchor": 11
+    },
+    {
+      "clip_id": 4,
+      "name": "rs_advance",
+      "stance": "rs",
+      "cat": "advance",
+      "anchor_range": [
+        52,
+        62
+      ],
+      "n_anchor": 11
+    },
+    {
+      "clip_id": 5,
+      "name": "rs_retreat",
+      "stance": "rs",
+      "cat": "retreat",
+      "anchor_range": [
+        63,
+        72
+      ],
+      "n_anchor": 10
+    },
+    {
+      "clip_id": 6,
+      "name": "rs_bounce",
+      "stance": "rs",
+      "cat": "bounce",
+      "anchor_range": [
+        73,
+        82
+      ],
+      "n_anchor": 10
+    },
+    {
+      "clip_id": 7,
+      "name": "rs_step_left",
+      "stance": "rs",
+      "cat": "sidestep",
+      "anchor_range": [
+        83,
+        97
+      ],
+      "n_anchor": 15
+    },
+    {
+      "clip_id": 8,
+      "name": "rs_block_left_high",
+      "stance": "rs",
+      "cat": "block",
+      "anchor_range": [
+        98,
+        115
+      ],
+      "n_anchor": 18
+    },
+    {
+      "clip_id": 9,
+      "name": "rs_block_right_high",
+      "stance": "rs",
+      "cat": "block",
+      "anchor_range": [
+        116,
+        132
+      ],
+      "n_anchor": 17
+    },
+    {
+      "clip_id": 10,
+      "name": "rs_block_left_middle",
+      "stance": "rs",
+      "cat": "block",
+      "anchor_range": [
+        133,
+        147
+      ],
+      "n_anchor": 15
+    },
+    {
+      "clip_id": 11,
+      "name": "rs_block_right_middle",
+      "stance": "rs",
+      "cat": "block",
+      "anchor_range": [
+        148,
+        159
+      ],
+      "n_anchor": 12
+    },
+    {
+      "clip_id": 12,
+      "name": "rs_dodge_left",
+      "stance": "rs",
+      "cat": "dodge",
+      "anchor_range": [
+        160,
+        176
+      ],
+      "n_anchor": 17
+    },
+    {
+      "clip_id": 13,
+      "name": "rs_dodge_right",
+      "stance": "rs",
+      "cat": "dodge",
+      "anchor_range": [
+        177,
+        194
+      ],
+      "n_anchor": 18
+    },
+    {
+      "clip_id": 14,
+      "name": "ls_idle_stand",
+      "stance": "ls",
+      "cat": "idle",
+      "anchor_range": [
+        195,
+        207
+      ],
+      "n_anchor": 13
+    },
+    {
+      "clip_id": 15,
+      "name": "ls_step_left",
+      "stance": "ls",
+      "cat": "sidestep",
+      "anchor_range": [
+        208,
+        224
+      ],
+      "n_anchor": 17
+    },
+    {
+      "clip_id": 16,
+      "name": "ls_turn_left",
+      "stance": "ls",
+      "cat": "turn",
+      "anchor_range": [
+        225,
+        235
+      ],
+      "n_anchor": 11
+    },
+    {
+      "clip_id": 17,
+      "name": "ls_turn_right",
+      "stance": "ls",
+      "cat": "turn",
+      "anchor_range": [
+        236,
+        246
+      ],
+      "n_anchor": 11
+    },
+    {
+      "clip_id": 18,
+      "name": "ls_advance",
+      "stance": "ls",
+      "cat": "advance",
+      "anchor_range": [
+        247,
+        257
+      ],
+      "n_anchor": 11
+    },
+    {
+      "clip_id": 19,
+      "name": "ls_retreat",
+      "stance": "ls",
+      "cat": "retreat",
+      "anchor_range": [
+        258,
+        267
+      ],
+      "n_anchor": 10
+    },
+    {
+      "clip_id": 20,
+      "name": "ls_bounce",
+      "stance": "ls",
+      "cat": "bounce",
+      "anchor_range": [
+        268,
+        277
+      ],
+      "n_anchor": 10
+    },
+    {
+      "clip_id": 21,
+      "name": "ls_step_right",
+      "stance": "ls",
+      "cat": "sidestep",
+      "anchor_range": [
+        278,
+        292
+      ],
+      "n_anchor": 15
+    },
+    {
+      "clip_id": 22,
+      "name": "ls_block_right_high",
+      "stance": "ls",
+      "cat": "block",
+      "anchor_range": [
+        293,
+        310
+      ],
+      "n_anchor": 18
+    },
+    {
+      "clip_id": 23,
+      "name": "ls_block_left_high",
+      "stance": "ls",
+      "cat": "block",
+      "anchor_range": [
+        311,
+        327
+      ],
+      "n_anchor": 17
+    },
+    {
+      "clip_id": 24,
+      "name": "ls_block_right_middle",
+      "stance": "ls",
+      "cat": "block",
+      "anchor_range": [
+        328,
+        342
+      ],
+      "n_anchor": 15
+    },
+    {
+      "clip_id": 25,
+      "name": "ls_block_left_middle",
+      "stance": "ls",
+      "cat": "block",
+      "anchor_range": [
+        343,
+        354
+      ],
+      "n_anchor": 12
+    },
+    {
+      "clip_id": 26,
+      "name": "ls_dodge_right",
+      "stance": "ls",
+      "cat": "dodge",
+      "anchor_range": [
+        355,
+        371
+      ],
+      "n_anchor": 17
+    },
+    {
+      "clip_id": 27,
+      "name": "ls_dodge_left",
+      "stance": "ls",
+      "cat": "dodge",
+      "anchor_range": [
+        372,
+        389
+      ],
+      "n_anchor": 18
+    }
+  ],
+  "mask_rules": {
+    "target": "movement+defense of own stance; attack slot illegal",
+    "skill_adapter": "movement of skill stance + own attack slot; defense never",
+    "defender": "movement+defense of BOTH stances; attack slot illegal"
+  }
+}

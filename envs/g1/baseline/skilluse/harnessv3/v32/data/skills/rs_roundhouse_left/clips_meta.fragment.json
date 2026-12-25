@@ -1,0 +1,24 @@
+{
+  "name": "accad_m2ma_kicks_g8_roundhouse_left",
+  "nframes": 114,
+  "n_anchor": 21,
+  "cat": "roundhouse",
+  "atom_window_rel_v2lock": [
+    0,
+    85
+  ],
+  "anchor_roles_v2": {
+    "entry": [
+      0,
+      0
+    ],
+    "interior": [
+      1,
+      17
+    ],
+    "post": [
+      18,
+      20
+    ]
+  }
+}

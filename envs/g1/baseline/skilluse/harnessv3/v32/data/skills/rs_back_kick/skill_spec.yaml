@@ -1,0 +1,23 @@
+schema: combatbench.skill/v2
+skill_id: rs_back_kick
+display_name: rs_back_kick(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_kicks_g5_back_kick
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: back_kick
+  attack_type: kick
+  stance: rs
+  atom_window_rel_v2lock:
+  - 10
+  - 80
+  allowed_strike_groups:
+  - R_FOOT
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_kicks_g5_back_kick
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: f2f1476f6d24798fbfa8cefc4d8de7b8ca8d6c60b307364328fe7936e33ca972

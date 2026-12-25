@@ -1,0 +1,23 @@
+schema: combatbench.skill/v2
+skill_id: rs_hook_left
+display_name: rs_hook_left(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_punches_e5_hook_left
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: hook
+  attack_type: punch
+  stance: rs
+  atom_window_rel_v2lock:
+  - 20
+  - 70
+  allowed_strike_groups:
+  - L_HAND
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_punches_e5_hook_left
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: ba266e167b8a93cb21390eef7690c83865636cef4d4030e571bb52de9d76d90b

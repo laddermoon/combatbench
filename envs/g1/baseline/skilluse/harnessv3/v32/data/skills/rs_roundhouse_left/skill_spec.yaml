@@ -1,0 +1,24 @@
+schema: combatbench.skill/v2
+skill_id: rs_roundhouse_left
+display_name: rs_roundhouse_left(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_kicks_g8_roundhouse_left
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: roundhouse
+  attack_type: kick
+  stance: rs
+  atom_window_rel_v2lock:
+  - 0
+  - 85
+  allowed_strike_groups:
+  - L_FOOT
+  - L_SHIN
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_kicks_g8_roundhouse_left
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: bcc55f9253a3448490e7725ddadaaa1903d57810073ce3150956b1e43acc027c

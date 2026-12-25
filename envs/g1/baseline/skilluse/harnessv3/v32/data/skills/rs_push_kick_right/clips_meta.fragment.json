@@ -1,0 +1,24 @@
+{
+  "name": "accad_m2ma_kicks_g18_push_kick_right",
+  "nframes": 94,
+  "n_anchor": 17,
+  "cat": "push_kick",
+  "atom_window_rel_v2lock": [
+    0,
+    65
+  ],
+  "anchor_roles_v2": {
+    "entry": [
+      0,
+      0
+    ],
+    "interior": [
+      1,
+      13
+    ],
+    "post": [
+      14,
+      16
+    ]
+  }
+}

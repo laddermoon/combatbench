@@ -68,6 +68,8 @@ obsolete/
 !mocap/humanoid21/clip/data/reclip_bc/cmu_strike_target/target_video.mp4
 # GMR ik 映射配置是核心交付物，需要入库
 !mocap/humanoid21/gmr/smplx_to_humanoid21.json
+# V32 测量仪器契约:canonical 锚点地图/注册表/技能 fragment 是仪器本体，需要入库
+!envs/g1/baseline/skilluse/harnessv3/v32/data/**/*.json
 !mocap/humanoid28/gmr/smplx_to_humanoid28.json
 # Skill-eval 视频产物（render_skill_videos.py 生成，勿入库）
 baseline/humanoid21/hierarchy/videos/

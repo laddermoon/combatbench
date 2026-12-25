@@ -1,0 +1,23 @@
+schema: combatbench.skill/v2
+skill_id: rs_push_kick_right
+display_name: rs_push_kick_right(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_kicks_g18_push_kick_right
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: push_kick
+  attack_type: kick
+  stance: rs
+  atom_window_rel_v2lock:
+  - 0
+  - 65
+  allowed_strike_groups:
+  - R_FOOT
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_kicks_g18_push_kick_right
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: 907894b62ede940a8410589514b892e06b4cfadfcca8acaa2f1c251f945b00bc

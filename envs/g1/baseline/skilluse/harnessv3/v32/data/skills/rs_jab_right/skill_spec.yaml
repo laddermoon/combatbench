@@ -1,0 +1,23 @@
+schema: combatbench.skill/v2
+skill_id: rs_jab_right
+display_name: rs_jab_right(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_punches_e2_jab_right
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: jab
+  attack_type: punch
+  stance: rs
+  atom_window_rel_v2lock:
+  - 15
+  - 30
+  allowed_strike_groups:
+  - R_HAND
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_punches_e2_jab_right
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: 49bfc27dccb9657113c9f1ac10c0f2815829e834661ccddfdc5d998af9c2fa57

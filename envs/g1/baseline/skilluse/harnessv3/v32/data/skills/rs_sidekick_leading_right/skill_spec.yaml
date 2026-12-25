@@ -1,0 +1,24 @@
+schema: combatbench.skill/v2
+skill_id: rs_sidekick_leading_right
+display_name: rs_sidekick_leading_right(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_kicks_g3_sidekick_leading_right
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: sidekick
+  attack_type: kick
+  stance: rs
+  atom_window_rel_v2lock:
+  - 10
+  - 65
+  allowed_strike_groups:
+  - R_FOOT
+  - R_SHIN
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_kicks_g3_sidekick_leading_right
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: da3f859ac89b33fc526324eaf8c10486fa60aae80d54f489312b2eb0d5a6c7a7

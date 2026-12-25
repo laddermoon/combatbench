@@ -1,0 +1,24 @@
+{
+  "name": "accad_m2ma_punches_e15_body_jab_right",
+  "nframes": 64,
+  "n_anchor": 11,
+  "cat": "jab",
+  "atom_window_rel_v2lock": [
+    10,
+    35
+  ],
+  "anchor_roles_v2": {
+    "entry": [
+      0,
+      2
+    ],
+    "interior": [
+      3,
+      7
+    ],
+    "post": [
+      8,
+      10
+    ]
+  }
+}

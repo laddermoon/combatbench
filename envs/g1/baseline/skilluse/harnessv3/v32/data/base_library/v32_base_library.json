@@ -1,0 +1,12 @@
+{
+  "schema": "combatbench.v32base/v1",
+  "n_clips": 28,
+  "n_anchors": 390,
+  "attack_slot_capacity": 64,
+  "action_dim": 454,
+  "base_library_sha256": "944e03cdf5f6b94a426491718962d0846606cb5e60b98998444df80cb5b24333",
+  "upstream": {
+    "frame_library_elite": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/data/frame_library_elite",
+    "note": "14 movement/defense clips, getup excluded, attacks excluded"
+  }
+}

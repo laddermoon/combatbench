@@ -1,0 +1,24 @@
+{
+  "name": "accad_m2ma_kicks_g5_back_kick",
+  "nframes": 104,
+  "n_anchor": 19,
+  "cat": "back_kick",
+  "atom_window_rel_v2lock": [
+    10,
+    80
+  ],
+  "anchor_roles_v2": {
+    "entry": [
+      0,
+      2
+    ],
+    "interior": [
+      3,
+      16
+    ],
+    "post": [
+      17,
+      18
+    ]
+  }
+}

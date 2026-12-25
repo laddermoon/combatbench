@@ -10,7 +10,7 @@
 
 ## 1. 固定输入(设计前提,不再变动)
 
-### 1.1 Tracker 集:18 个
+### 1.1 Tracker 集:19 个
 
 家族代表各一(按家族去重后的终定清单):
 
@@ -288,8 +288,8 @@ w_face=0.5, r_down=20。对手 = 进程内构造的随机 actor,均匀采样。
 shaping 沿用攻击侧既定口径(朝向/距离/idle/自摔);截断 U{150,300} 顺延至
 原子段边界;挥空无罚。
 
-调度器 `sweep.py --stage adapter`:第一期 18 tracker × 13 rs skill = **234 细胞**
-(扩展期翻倍为 468;按实测 ~33min/细胞,第一期 ≈129 GPU·h,8 卡约 16h),
+调度器 `sweep.py --stage adapter`:第一期 19 tracker × 13 rs skill = **247 细胞**
+(扩展期翻倍为 494;按实测 ~33min/细胞,第一期 ≈136 GPU·h,8 卡约 17h),
 8 卡排队,断点续跑(细胞目录状态机)。
 
 ### 7.2 产物与下游用法
@@ -326,7 +326,7 @@ leaderboards/attack.json + attack.md
 
 ### 7.5 仪器冻结 `freeze_adapter_pool.py`
 
-输入:细胞矩阵完成情况 + **池构成裁决**(第一期全部 234 个 or 按规则筛选)。
+输入:细胞矩阵完成情况 + **池构成裁决**(第一期全部 247 个 or 按规则筛选)。
 输出 `adapter_pool.json`:成员清单(单元路径+哈希+tracker 绑定+skill)+
 冻结指纹。**此后阶段 3/4 面对的对手世界封闭,永不变更**。
 
@@ -408,18 +408,18 @@ leaderboards/attack.json + attack.md
 阶段0: 底座库(双架)+锚点地图+注册表(一次性,哈希入档;攻击镜像为第二期)
         │
         ▼
-registry(18T/13S·rs) + library ──▶ train_target ×16(8rs+8ls) ──▶ target_pool.json(冻结)
+registry(19T/13S·rs) + library ──▶ train_target ×16(8rs+8ls) ──▶ target_pool.json(冻结)
                                                               │
         ┌─────────────────────────────────────────────────────┘
         ▼
-train_skill_adapter ×234(第一期) ──▶ eval ──▶ 榜单1(attack)
+train_skill_adapter ×247(第一期) ──▶ eval ──▶ 榜单1(attack)
         │
         ▼
 freeze_adapter_pool ──▶ adapter_pool.json(冻结)◄── 池构成裁决
         │
-        ├─▶ train_defender ×18 ──▶ eval+null基线 ──▶ 榜单2(defense)
+        ├─▶ train_defender ×19 ──▶ eval+null基线 ──▶ 榜单2(defense)
         │
-        └─▶ train_meta ×18 ──▶ eval ──▶ 榜单3(meta)+分层诊断 ──▶ (tournament)
+        └─▶ train_meta ×19 ──▶ eval ──▶ 榜单3(meta)+分层诊断 ──▶ (tournament)
 ```
 
 **仪器纪律**:两个池清单(target_pool/adapter_pool)是全部可比性的根基,
@@ -433,8 +433,8 @@ freeze_adapter_pool ──▶ adapter_pool.json(冻结)◄── 池构成裁决
 | R2 | 产物契约(§3.2) | 采纳/修订字段 | 一切 |
 | R3 | holomotion/sonic/pintracker 代表版本 | 注册表锁定时定 | 阶段2 |
 | R4 | 每架靶子数量 8 vs 4(双架齐备+分架独立已裁决) | 倾向每架 8(已验证的形态),合计 16 | 阶段1 |
-| R5 | 首批技能全量 13 vs 先 4 后扩 | 13 是输入既定;问题在于池冻结时点——若分批,首批池小、后续池要重冻(下游作废)还是多池并存?**倾向第一期一次全量 234 细胞**(≈129 GPU·h,8 卡约 16h)——分批的池重冻代价见左;第二期扩至 468 属新一代测量,不影响本期决策 | 阶段2调度 |
-| R6 | adapter 池构成:全部 234 vs 筛选规则 | 倾向全量均匀;若成本压不住,可按 skill 均匀抽 tracker 代表而非全矩阵 | 阶段2收尾 |
+| R5 | 首批技能全量 13 vs 先 4 后扩 | 13 是输入既定;问题在于池冻结时点——若分批,首批池小、后续池要重冻(下游作废)还是多池并存?**倾向第一期一次全量 247 细胞**(≈136 GPU·h,8 卡约 17h)——分批的池重冻代价见左;第二期扩至 494 属新一代测量,不影响本期决策 | 阶段2调度 |
+| R6 | adapter 池构成:全部 247 vs 筛选规则 | 倾向全量均匀;若成本压不住,可按 skill 均匀抽 tracker 代表而非全矩阵 | 阶段2收尾 |
 | R7 | 托管靶子指定哪一个 | 固定其一即可,倾向 tgt_r00 | 阶段3 |
 | R8 | 窗口后归责 A/B/C | 倾向 A | 阶段3 |
 | R9 | defender/meta 预算档位 | smoke 后按学习曲线定 | 阶段3/4 |

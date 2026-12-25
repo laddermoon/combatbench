@@ -1,0 +1,282 @@
+[
+  {
+    "name": "rs_idle_stand",
+    "upstream_clip": "accad_m2ma_stances_d1_stand_to_ready",
+    "stance": "rs",
+    "cat": "idle",
+    "nframes": 74,
+    "n_anchor": 13,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_step_right",
+    "upstream_clip": "accad_mawt_e10_side_step_right",
+    "stance": "rs",
+    "cat": "sidestep",
+    "nframes": 94,
+    "n_anchor": 17,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_turn_right",
+    "upstream_clip": "accad_mawt_e1_turn_around_right",
+    "stance": "rs",
+    "cat": "turn",
+    "nframes": 64,
+    "n_anchor": 11,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_turn_left",
+    "upstream_clip": "accad_mawt_e2_turn_around_left",
+    "stance": "rs",
+    "cat": "turn",
+    "nframes": 64,
+    "n_anchor": 11,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_advance",
+    "upstream_clip": "accad_mawt_e4_quick_advance",
+    "stance": "rs",
+    "cat": "advance",
+    "nframes": 64,
+    "n_anchor": 11,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_retreat",
+    "upstream_clip": "accad_mawt_e6_quick_retreat",
+    "stance": "rs",
+    "cat": "retreat",
+    "nframes": 59,
+    "n_anchor": 10,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_bounce",
+    "upstream_clip": "accad_mawt_e8_bounce",
+    "stance": "rs",
+    "cat": "bounce",
+    "nframes": 59,
+    "n_anchor": 10,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_step_left",
+    "upstream_clip": "accad_mawt_e9_side_step_left",
+    "stance": "rs",
+    "cat": "sidestep",
+    "nframes": 84,
+    "n_anchor": 15,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_block_left_high",
+    "upstream_clip": "accad_mawt_e11_block_left_high",
+    "stance": "rs",
+    "cat": "block",
+    "nframes": 99,
+    "n_anchor": 18,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_block_right_high",
+    "upstream_clip": "accad_mawt_e13_block_right_high",
+    "stance": "rs",
+    "cat": "block",
+    "nframes": 94,
+    "n_anchor": 17,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_block_left_middle",
+    "upstream_clip": "accad_mawt_e15_block_left_middle",
+    "stance": "rs",
+    "cat": "block",
+    "nframes": 84,
+    "n_anchor": 15,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_block_right_middle",
+    "upstream_clip": "accad_mawt_e16_block_right_middle",
+    "stance": "rs",
+    "cat": "block",
+    "nframes": 69,
+    "n_anchor": 12,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_dodge_left",
+    "upstream_clip": "accad_mawt_e19_dodge_left_t2",
+    "stance": "rs",
+    "cat": "dodge",
+    "nframes": 94,
+    "n_anchor": 17,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "rs_dodge_right",
+    "upstream_clip": "accad_mawt_e20_dodge_right",
+    "stance": "rs",
+    "cat": "dodge",
+    "nframes": 99,
+    "n_anchor": 18,
+    "mirrored": false,
+    "mirror_of": null
+  },
+  {
+    "name": "ls_idle_stand",
+    "upstream_clip": "accad_m2ma_stances_d1_stand_to_ready",
+    "stance": "ls",
+    "cat": "idle",
+    "nframes": 74,
+    "n_anchor": 13,
+    "mirrored": true,
+    "mirror_of": "rs_idle_stand"
+  },
+  {
+    "name": "ls_step_left",
+    "upstream_clip": "accad_mawt_e10_side_step_right",
+    "stance": "ls",
+    "cat": "sidestep",
+    "nframes": 94,
+    "n_anchor": 17,
+    "mirrored": true,
+    "mirror_of": "rs_step_right"
+  },
+  {
+    "name": "ls_turn_left",
+    "upstream_clip": "accad_mawt_e1_turn_around_right",
+    "stance": "ls",
+    "cat": "turn",
+    "nframes": 64,
+    "n_anchor": 11,
+    "mirrored": true,
+    "mirror_of": "rs_turn_right"
+  },
+  {
+    "name": "ls_turn_right",
+    "upstream_clip": "accad_mawt_e2_turn_around_left",
+    "stance": "ls",
+    "cat": "turn",
+    "nframes": 64,
+    "n_anchor": 11,
+    "mirrored": true,
+    "mirror_of": "rs_turn_left"
+  },
+  {
+    "name": "ls_advance",
+    "upstream_clip": "accad_mawt_e4_quick_advance",
+    "stance": "ls",
+    "cat": "advance",
+    "nframes": 64,
+    "n_anchor": 11,
+    "mirrored": true,
+    "mirror_of": "rs_advance"
+  },
+  {
+    "name": "ls_retreat",
+    "upstream_clip": "accad_mawt_e6_quick_retreat",
+    "stance": "ls",
+    "cat": "retreat",
+    "nframes": 59,
+    "n_anchor": 10,
+    "mirrored": true,
+    "mirror_of": "rs_retreat"
+  },
+  {
+    "name": "ls_bounce",
+    "upstream_clip": "accad_mawt_e8_bounce",
+    "stance": "ls",
+    "cat": "bounce",
+    "nframes": 59,
+    "n_anchor": 10,
+    "mirrored": true,
+    "mirror_of": "rs_bounce"
+  },
+  {
+    "name": "ls_step_right",
+    "upstream_clip": "accad_mawt_e9_side_step_left",
+    "stance": "ls",
+    "cat": "sidestep",
+    "nframes": 84,
+    "n_anchor": 15,
+    "mirrored": true,
+    "mirror_of": "rs_step_left"
+  },
+  {
+    "name": "ls_block_right_high",
+    "upstream_clip": "accad_mawt_e11_block_left_high",
+    "stance": "ls",
+    "cat": "block",
+    "nframes": 99,
+    "n_anchor": 18,
+    "mirrored": true,
+    "mirror_of": "rs_block_left_high"
+  },
+  {
+    "name": "ls_block_left_high",
+    "upstream_clip": "accad_mawt_e13_block_right_high",
+    "stance": "ls",
+    "cat": "block",
+    "nframes": 94,
+    "n_anchor": 17,
+    "mirrored": true,
+    "mirror_of": "rs_block_right_high"
+  },
+  {
+    "name": "ls_block_right_middle",
+    "upstream_clip": "accad_mawt_e15_block_left_middle",
+    "stance": "ls",
+    "cat": "block",
+    "nframes": 84,
+    "n_anchor": 15,
+    "mirrored": true,
+    "mirror_of": "rs_block_left_middle"
+  },
+  {
+    "name": "ls_block_left_middle",
+    "upstream_clip": "accad_mawt_e16_block_right_middle",
+    "stance": "ls",
+    "cat": "block",
+    "nframes": 69,
+    "n_anchor": 12,
+    "mirrored": true,
+    "mirror_of": "rs_block_right_middle"
+  },
+  {
+    "name": "ls_dodge_right",
+    "upstream_clip": "accad_mawt_e19_dodge_left_t2",
+    "stance": "ls",
+    "cat": "dodge",
+    "nframes": 94,
+    "n_anchor": 17,
+    "mirrored": true,
+    "mirror_of": "rs_dodge_left"
+  },
+  {
+    "name": "ls_dodge_left",
+    "upstream_clip": "accad_mawt_e20_dodge_right",
+    "stance": "ls",
+    "cat": "dodge",
+    "nframes": 99,
+    "n_anchor": 18,
+    "mirrored": true,
+    "mirror_of": "rs_dodge_right"
+  }
+]

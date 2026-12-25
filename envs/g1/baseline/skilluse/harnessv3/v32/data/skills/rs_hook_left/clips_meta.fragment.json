@@ -1,0 +1,24 @@
+{
+  "name": "accad_m2ma_punches_e5_hook_left",
+  "nframes": 99,
+  "n_anchor": 18,
+  "cat": "hook",
+  "atom_window_rel_v2lock": [
+    20,
+    70
+  ],
+  "anchor_roles_v2": {
+    "entry": [
+      0,
+      4
+    ],
+    "interior": [
+      5,
+      14
+    ],
+    "post": [
+      15,
+      17
+    ]
+  }
+}

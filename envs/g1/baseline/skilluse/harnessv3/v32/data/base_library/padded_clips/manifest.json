@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "fps": 50,
+  "quaternion_order": "wxyz",
+  "clips": [
+    {
+      "file": "rs_idle_stand.npz",
+      "frames": 74
+    },
+    {
+      "file": "rs_step_right.npz",
+      "frames": 94
+    },
+    {
+      "file": "rs_turn_right.npz",
+      "frames": 64
+    },
+    {
+      "file": "rs_turn_left.npz",
+      "frames": 64
+    },
+    {
+      "file": "rs_advance.npz",
+      "frames": 64
+    },
+    {
+      "file": "rs_retreat.npz",
+      "frames": 59
+    },
+    {
+      "file": "rs_bounce.npz",
+      "frames": 59
+    },
+    {
+      "file": "rs_step_left.npz",
+      "frames": 84
+    },
+    {
+      "file": "rs_block_left_high.npz",
+      "frames": 99
+    },
+    {
+      "file": "rs_block_right_high.npz",
+      "frames": 94
+    },
+    {
+      "file": "rs_block_left_middle.npz",
+      "frames": 84
+    },
+    {
+      "file": "rs_block_right_middle.npz",
+      "frames": 69
+    },
+    {
+      "file": "rs_dodge_left.npz",
+      "frames": 94
+    },
+    {
+      "file": "rs_dodge_right.npz",
+      "frames": 99
+    },
+    {
+      "file": "ls_idle_stand.npz",
+      "frames": 74
+    },
+    {
+      "file": "ls_step_left.npz",
+      "frames": 94
+    },
+    {
+      "file": "ls_turn_left.npz",
+      "frames": 64
+    },
+    {
+      "file": "ls_turn_right.npz",
+      "frames": 64
+    },
+    {
+      "file": "ls_advance.npz",
+      "frames": 64
+    },
+    {
+      "file": "ls_retreat.npz",
+      "frames": 59
+    },
+    {
+      "file": "ls_bounce.npz",
+      "frames": 59
+    },
+    {
+      "file": "ls_step_right.npz",
+      "frames": 84
+    },
+    {
+      "file": "ls_block_right_high.npz",
+      "frames": 99
+    },
+    {
+      "file": "ls_block_left_high.npz",
+      "frames": 94
+    },
+    {
+      "file": "ls_block_right_middle.npz",
+      "frames": 84
+    },
+    {
+      "file": "ls_block_left_middle.npz",
+      "frames": 69
+    },
+    {
+      "file": "ls_dodge_right.npz",
+      "frames": 94
+    },
+    {
+      "file": "ls_dodge_left.npz",
+      "frames": 99
+    }
+  ]
+}

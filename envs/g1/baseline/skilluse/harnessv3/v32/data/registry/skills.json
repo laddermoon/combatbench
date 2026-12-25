@@ -1,0 +1,206 @@
+{
+  "schema": "combatbench.v32registry/v1",
+  "notes": "第一期 13 个 rs 种子技能。本表是下游(defender 池/meta 组件)的攻击库存;SkillAdapter 训练本身不绑定本表——任意符合 combatbench.skill/v2 的包皆可输入(开放协议)。第二期镜像扩展时 ls 技能追加为新条目,rs 条目不变。",
+  "skills": {
+    "rs_back_kick": {
+      "skill_id": "rs_back_kick",
+      "stance": "rs",
+      "cat": "back_kick",
+      "attack_type": "kick",
+      "atom_window_rel_v2lock": [
+        10,
+        80
+      ],
+      "allowed_strike_groups": [
+        "R_FOOT"
+      ],
+      "skill_hash": "f2f1476f6d24798fbfa8cefc4d8de7b8ca8d6c60b307364328fe7936e33ca972",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_back_kick"
+    },
+    "rs_backfist_right": {
+      "skill_id": "rs_backfist_right",
+      "stance": "rs",
+      "cat": "backfist",
+      "attack_type": "punch",
+      "atom_window_rel_v2lock": [
+        5,
+        55
+      ],
+      "allowed_strike_groups": [
+        "R_HAND"
+      ],
+      "skill_hash": "ccd8f71ef954e66ee8594cee8dc9fd2eb38f47f5d2db66e7699d6847e3920477",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_backfist_right"
+    },
+    "rs_body_jab_right": {
+      "skill_id": "rs_body_jab_right",
+      "stance": "rs",
+      "cat": "jab",
+      "attack_type": "punch",
+      "atom_window_rel_v2lock": [
+        10,
+        35
+      ],
+      "allowed_strike_groups": [
+        "R_HAND"
+      ],
+      "skill_hash": "d7c32edf07befb0bd471d24773dea63aa2d6e577a0139ec4e003013c225a80aa",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_body_jab_right"
+    },
+    "rs_cross_left": {
+      "skill_id": "rs_cross_left",
+      "stance": "rs",
+      "cat": "cross",
+      "attack_type": "punch",
+      "atom_window_rel_v2lock": [
+        10,
+        60
+      ],
+      "allowed_strike_groups": [
+        "L_HAND"
+      ],
+      "skill_hash": "81dc1757100205f769eee088a2ae1e1a5b58657dd45963051cf2ca20b8d8c476",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_cross_left"
+    },
+    "rs_double_kick": {
+      "skill_id": "rs_double_kick",
+      "stance": "rs",
+      "cat": "double_kick",
+      "attack_type": "kick",
+      "atom_window_rel_v2lock": [
+        10,
+        105
+      ],
+      "allowed_strike_groups": [
+        "R_FOOT",
+        "R_SHIN"
+      ],
+      "skill_hash": "63550b938452f7e541faa3361838f88d182d8727b0d1bee8437316227e232440",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_double_kick"
+    },
+    "rs_front_kick": {
+      "skill_id": "rs_front_kick",
+      "stance": "rs",
+      "cat": "front_kick",
+      "attack_type": "kick",
+      "atom_window_rel_v2lock": [
+        10,
+        60
+      ],
+      "allowed_strike_groups": [
+        "R_FOOT",
+        "R_SHIN"
+      ],
+      "skill_hash": "358e1873bd9ffd5b4bce1d9360b6faf53593bd70842a1bc071ba806e895e2e6d",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_front_kick"
+    },
+    "rs_hook_left": {
+      "skill_id": "rs_hook_left",
+      "stance": "rs",
+      "cat": "hook",
+      "attack_type": "punch",
+      "atom_window_rel_v2lock": [
+        20,
+        70
+      ],
+      "allowed_strike_groups": [
+        "L_HAND"
+      ],
+      "skill_hash": "ba266e167b8a93cb21390eef7690c83865636cef4d4030e571bb52de9d76d90b",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_hook_left"
+    },
+    "rs_hook_right": {
+      "skill_id": "rs_hook_right",
+      "stance": "rs",
+      "cat": "hook",
+      "attack_type": "punch",
+      "atom_window_rel_v2lock": [
+        10,
+        55
+      ],
+      "allowed_strike_groups": [
+        "R_HAND"
+      ],
+      "skill_hash": "8bc0e893a0e71f87e64a72ec8bf4e46dfcc68a8594f35317b2bd8842b5bfc2d1",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_hook_right"
+    },
+    "rs_jab_right": {
+      "skill_id": "rs_jab_right",
+      "stance": "rs",
+      "cat": "jab",
+      "attack_type": "punch",
+      "atom_window_rel_v2lock": [
+        15,
+        30
+      ],
+      "allowed_strike_groups": [
+        "R_HAND"
+      ],
+      "skill_hash": "49bfc27dccb9657113c9f1ac10c0f2815829e834661ccddfdc5d998af9c2fa57",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_jab_right"
+    },
+    "rs_push_kick_right": {
+      "skill_id": "rs_push_kick_right",
+      "stance": "rs",
+      "cat": "push_kick",
+      "attack_type": "kick",
+      "atom_window_rel_v2lock": [
+        0,
+        65
+      ],
+      "allowed_strike_groups": [
+        "R_FOOT"
+      ],
+      "skill_hash": "907894b62ede940a8410589514b892e06b4cfadfcca8acaa2f1c251f945b00bc",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_push_kick_right"
+    },
+    "rs_roundhouse_leading_right": {
+      "skill_id": "rs_roundhouse_leading_right",
+      "stance": "rs",
+      "cat": "roundhouse",
+      "attack_type": "kick",
+      "atom_window_rel_v2lock": [
+        10,
+        75
+      ],
+      "allowed_strike_groups": [
+        "R_FOOT",
+        "R_SHIN"
+      ],
+      "skill_hash": "9d674339081baa73cff3c8f67b851bf64566b6982b61d361c3a1a1f002dd5698",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_roundhouse_leading_right"
+    },
+    "rs_roundhouse_left": {
+      "skill_id": "rs_roundhouse_left",
+      "stance": "rs",
+      "cat": "roundhouse",
+      "attack_type": "kick",
+      "atom_window_rel_v2lock": [
+        0,
+        85
+      ],
+      "allowed_strike_groups": [
+        "L_FOOT",
+        "L_SHIN"
+      ],
+      "skill_hash": "bcc55f9253a3448490e7725ddadaaa1903d57810073ce3150956b1e43acc027c",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_roundhouse_left"
+    },
+    "rs_sidekick_leading_right": {
+      "skill_id": "rs_sidekick_leading_right",
+      "stance": "rs",
+      "cat": "sidekick",
+      "attack_type": "kick",
+      "atom_window_rel_v2lock": [
+        10,
+        65
+      ],
+      "allowed_strike_groups": [
+        "R_FOOT",
+        "R_SHIN"
+      ],
+      "skill_hash": "da3f859ac89b33fc526324eaf8c10486fa60aae80d54f489312b2eb0d5a6c7a7",
+      "package": "/data1/mono/things/combatbench/envs/g1/baseline/skilluse/harnessv3/v32/data/skills/rs_sidekick_leading_right"
+    }
+  }
+}

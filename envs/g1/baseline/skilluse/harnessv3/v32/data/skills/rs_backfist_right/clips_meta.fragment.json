@@ -1,0 +1,24 @@
+{
+  "name": "accad_m2ma_punches_e12_backfist_right",
+  "nframes": 89,
+  "n_anchor": 16,
+  "cat": "backfist",
+  "atom_window_rel_v2lock": [
+    5,
+    55
+  ],
+  "anchor_roles_v2": {
+    "entry": [
+      0,
+      1
+    ],
+    "interior": [
+      2,
+      11
+    ],
+    "post": [
+      12,
+      15
+    ]
+  }
+}

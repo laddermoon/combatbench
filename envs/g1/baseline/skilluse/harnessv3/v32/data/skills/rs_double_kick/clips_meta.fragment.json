@@ -1,0 +1,24 @@
+{
+  "name": "accad_m2ma_kicks_g16_double_kick",
+  "nframes": 134,
+  "n_anchor": 25,
+  "cat": "double_kick",
+  "atom_window_rel_v2lock": [
+    10,
+    105
+  ],
+  "anchor_roles_v2": {
+    "entry": [
+      0,
+      2
+    ],
+    "interior": [
+      3,
+      21
+    ],
+    "post": [
+      22,
+      24
+    ]
+  }
+}

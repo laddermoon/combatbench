@@ -1,0 +1,23 @@
+schema: combatbench.skill/v2
+skill_id: rs_cross_left
+display_name: rs_cross_left(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_punches_e3_cross_left
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: cross
+  attack_type: punch
+  stance: rs
+  atom_window_rel_v2lock:
+  - 10
+  - 60
+  allowed_strike_groups:
+  - L_HAND
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_punches_e3_cross_left
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: 81dc1757100205f769eee088a2ae1e1a5b58657dd45963051cf2ca20b8d8c476

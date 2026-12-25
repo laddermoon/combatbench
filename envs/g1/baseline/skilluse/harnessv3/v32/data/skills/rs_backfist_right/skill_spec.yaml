@@ -1,0 +1,23 @@
+schema: combatbench.skill/v2
+skill_id: rs_backfist_right
+display_name: rs_backfist_right(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_punches_e12_backfist_right
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: backfist
+  attack_type: punch
+  stance: rs
+  atom_window_rel_v2lock:
+  - 5
+  - 55
+  allowed_strike_groups:
+  - R_HAND
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_punches_e12_backfist_right
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: ccd8f71ef954e66ee8594cee8dc9fd2eb38f47f5d2db66e7699d6847e3920477

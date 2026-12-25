@@ -1,0 +1,24 @@
+schema: combatbench.skill/v2
+skill_id: rs_front_kick
+display_name: rs_front_kick(ELITE 种子,右架)
+source:
+  kind: package
+  clip_name: accad_m2ma_kicks_g3_front_kick
+motion:
+  fps: 50
+  joint_layout: g1_elite_v1
+semantics:
+  cat: front_kick
+  attack_type: kick
+  stance: rs
+  atom_window_rel_v2lock:
+  - 10
+  - 60
+  allowed_strike_groups:
+  - R_FOOT
+  - R_SHIN
+provenance:
+  source_dataset: ACCAD/ELITE frame_library_elite
+  upstream_clip: accad_m2ma_kicks_g3_front_kick
+  annotation: atom_annotations.json + STRIKE_PARTS_ELITE_SEED.md
+skill_hash: 358e1873bd9ffd5b4bce1d9360b6faf53593bd70842a1bc071ba806e895e2e6d
