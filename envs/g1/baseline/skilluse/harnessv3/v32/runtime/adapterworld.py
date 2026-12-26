@@ -128,7 +128,8 @@ class AdapterWorld:
                  stance: str = 'rs',
                  tracker: str = 'supermimic', tracker_ckpt: str | None = None,
                  target_pool: list[dict] | None = None,
-                 fall_height: float = 0.45, episode_length_s: float = 32.0):
+                 fall_height: float = 0.45, episode_length_s: float = 32.0,
+                 render_mode: str | None = None):
         assert attack_clip in ATTACK_CLIPS, f'未知攻击 clip: {attack_clip}'
         assert stance == 'rs', 'phase 1 攻击技能右架专属(协议)'
         self.num_envs = num_envs
@@ -219,7 +220,7 @@ class AdapterWorld:
             return over & ~_self.atom_locked
         cfg.terminations['random_trunc'] = TerminationTermCfg(func=random_truncation, time_out=True)
         from mjlab.envs import ManagerBasedRlEnv
-        self.env = ManagerBasedRlEnv(cfg=cfg, device=device)
+        self.env = ManagerBasedRlEnv(cfg=cfg, device=device, render_mode=render_mode)
         self.contacts = StrikeContacts(self.env, device)
 
         # ---------- tracker:learner 被测 T,对手恒 supermimic ----------
