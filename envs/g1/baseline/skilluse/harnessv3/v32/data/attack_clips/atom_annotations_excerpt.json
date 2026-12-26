@@ -1,0 +1,93 @@
+{
+ "accad_m2ma_kicks_g11_roundhouse_leading_right": {
+  "skill_start": 30,
+  "skill_end": 125,
+  "atom_start": 40,
+  "atom_end": 105,
+  "done": true
+ },
+ "accad_m2ma_kicks_g16_double_kick": {
+  "skill_start": 10,
+  "skill_end": 130,
+  "atom_start": 20,
+  "atom_end": 115,
+  "done": true
+ },
+ "accad_m2ma_kicks_g18_push_kick_right": {
+  "skill_start": 0,
+  "skill_end": 80,
+  "atom_start": 0,
+  "atom_end": 65,
+  "done": true
+ },
+ "accad_m2ma_kicks_g3_front_kick": {
+  "skill_start": 5,
+  "skill_end": 85,
+  "atom_start": 15,
+  "atom_end": 65,
+  "done": true
+ },
+ "accad_m2ma_kicks_g3_sidekick_leading_right": {
+  "skill_start": 0,
+  "skill_end": 93,
+  "atom_start": 10,
+  "atom_end": 65,
+  "done": true
+ },
+ "accad_m2ma_kicks_g5_back_kick": {
+  "skill_start": 0,
+  "skill_end": 90,
+  "atom_start": 10,
+  "atom_end": 80,
+  "done": true
+ },
+ "accad_m2ma_kicks_g8_roundhouse_left": {
+  "skill_start": 0,
+  "skill_end": 100,
+  "atom_start": 0,
+  "atom_end": 85,
+  "done": true
+ },
+ "accad_m2ma_punches_e12_backfist_right": {
+  "skill_start": 30,
+  "skill_end": 108,
+  "atom_start": 35,
+  "atom_end": 85,
+  "done": true
+ },
+ "accad_m2ma_punches_e15_body_jab_right": {
+  "skill_start": 15,
+  "skill_end": 65,
+  "atom_start": 25,
+  "atom_end": 50,
+  "done": true
+ },
+ "accad_m2ma_punches_e2_jab_right": {
+  "skill_start": 20,
+  "skill_end": 100,
+  "atom_start": 35,
+  "atom_end": 50,
+  "done": true
+ },
+ "accad_m2ma_punches_e3_cross_left": {
+  "skill_start": 20,
+  "skill_end": 100,
+  "atom_start": 30,
+  "atom_end": 80,
+  "done": true
+ },
+ "accad_m2ma_punches_e5_hook_left": {
+  "skill_start": 20,
+  "skill_end": 105,
+  "atom_start": 40,
+  "atom_end": 90,
+  "done": true
+ },
+ "accad_m2ma_punches_e6_hook_right": {
+  "skill_start": 30,
+  "skill_end": 110,
+  "atom_start": 40,
+  "atom_end": 85,
+  "done": true
+ }
+}

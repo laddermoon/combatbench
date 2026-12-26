@@ -65,3 +65,70 @@ class TargetVecEnv:
 
         extras = {'time_outs': time_outs, 'log': log}
         return TensorDict({'policy': obs}, batch_size=[self.num_envs]), rew, done, extras
+
+
+class AdapterVecEnv:
+    """AdapterWorld → rsl_rl VecEnv。与靶子版同契约,唯二差异:
+    对手动作由外部供给(冻结靶子池推理,非随机);episode 记账含打击统计。
+    """
+
+    def __init__(self, world, opponent_fn):
+        self.world = world
+        self.opponent_fn = opponent_fn  # world -> (n,) long 对手锚点动作
+        self.num_envs = world.num_envs
+        self.num_actions = 1
+        self.device = world.device
+        self.cfg: dict = {}
+        n = self.num_envs
+        dev = self.device
+        self.max_episode_length = int(round(world.env.cfg.episode_length_s * 10))
+        self.episode_length_buf = torch.zeros(n, device=dev, dtype=torch.long)
+        self._ep_rew = torch.zeros(n, device=dev)
+        self._ep_cnt = 0
+        self._ep_rew_sum = 0.0
+        self._settle_sum = 0.0
+        self._hit_ep_cnt = 0
+        self._fell_self_cnt = 0
+        self._fell_opp_cnt = 0
+        self.num_obs = world.reset().shape[-1]
+
+    def get_observations(self) -> TensorDict:
+        return TensorDict({'policy': self.world.obs(0)}, batch_size=[self.num_envs])
+
+    def reset(self) -> TensorDict:
+        self.world.reset()
+        self.episode_length_buf.zero_()
+        return self.get_observations()
+
+    def step(self, actions: torch.Tensor):
+        act_a = actions.squeeze(-1).long()
+        act_b = self.opponent_fn(self.world)
+        obs, rew, done, term, tout, info = self.world.step_macro(act_a, act_b)
+
+        self.episode_length_buf += 1
+        self._ep_rew += rew
+        time_outs = (tout & ~term)
+        log = {}
+        # 打击统计(macro 粒度,跨回合累计)
+        self._settle_sum += float(info['settle'].sum())
+        self._hit_ep_cnt += int((info['settle'] > 0).sum())
+        if bool(done.any()):
+            ids = done.nonzero(as_tuple=False).squeeze(-1)
+            self._ep_rew_sum += float(self._ep_rew[ids].sum())
+            self._ep_cnt += len(ids)
+            self._fell_self_cnt += int(info['fell_self'][ids].sum())
+            self._fell_opp_cnt += int(info['fell_opp'][ids].sum())
+            log['/adapter/ep_rew'] = self._ep_rew_sum / max(self._ep_cnt, 1)
+            log['/adapter/fell_self_rate'] = self._fell_self_cnt / max(self._ep_cnt, 1)
+            log['/adapter/fell_opp_rate'] = self._fell_opp_cnt / max(self._ep_cnt, 1)
+            log['/adapter/settle_per_macro'] = self._settle_sum / max(int(self.episode_length_buf.sum().item()), 1) * 1e3
+            log['/adapter/locked_frac'] = float(info['locked_frac'])
+            self._ep_rew[ids] = 0.0
+            self.episode_length_buf[ids] = 0
+
+        extras = {'time_outs': time_outs, 'log': log}
+        return TensorDict({'policy': obs}, batch_size=[self.num_envs]), rew, done, extras
+
+
+def make_adapter_vecenv(world, opponent_fn) -> AdapterVecEnv:
+    return AdapterVecEnv(world, opponent_fn)
