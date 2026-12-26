@@ -44,10 +44,10 @@ print(ATTACK_CLIPS['$clip']['short'])")
       fi
     done
   done
-  out=v32/adapters/adp_${short}_s0
+  out=v32/adapters/adp300_${short}_s0
   CUDA_VISIBLE_DEVICES=$free_gpu nohup $PY v32/train_skill_adapter.py \
-    --attack-clip $clip --seed 0 --num-envs 2048 --num-steps 16 --num-updates 100 \
-    --device cuda:0 --out-dir $out > v32/adapter_${short}.log 2>&1 &
+    --attack-clip $clip --seed 0 --num-envs 2048 --num-steps 16 --num-updates 300 \
+    --device cuda:0 --out-dir $out > v32/adapter300_${short}.log 2>&1 &
   GPU_PID[$free_gpu]=$!
   echo "[scan] launched $short on cuda:$free_gpu pid $!"
   sleep 5
