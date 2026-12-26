@@ -474,6 +474,8 @@ class AdapterWorld:
 
         n = self.num_envs
         rew_sum = torch.zeros(n, device=self.device)
+        ch_face = torch.zeros(n, device=self.device)
+        ch_dist = torch.zeros(n, device=self.device)
         fell_self = torch.zeros(n, dtype=torch.bool, device=self.device)
         fell_opp = torch.zeros(n, dtype=torch.bool, device=self.device)
         settle_val = torch.zeros(n, device=self.device)  # 本 macro 结算的峰值
@@ -511,7 +513,11 @@ class AdapterWorld:
             active = (~done_any).float()
             theta = self._face_theta_exempt()
             dist = self._dist()
-            rew_sum += (-W_FACE * theta - W_DIST * torch.clamp(dist - D_FREE, min=0.0)) * active
+            r_face = -W_FACE * theta * active
+            r_dist = -W_DIST * torch.clamp(dist - D_FREE, min=0.0) * active
+            ch_face += r_face
+            ch_dist += r_dist
+            rew_sum += r_face + r_dist
 
             # 摔倒边沿 + 站立重置
             za = self.env.scene['robot_a'].data.root_link_pos_w[:, 2]
@@ -551,7 +557,8 @@ class AdapterWorld:
         rew_sum += settle_val
         rew_sum += R_DOWN * fell_opp.float()
         rew_sum += -W_FS * fell_self.float()
-        rew_sum += -P_IDLE * ((~self.atom_locked) & (dist_end < P_IDLE_DIST)).float()
+        r_idle = -P_IDLE * ((~self.atom_locked) & (dist_end < P_IDLE_DIST)).float()
+        rew_sum += r_idle
 
         if bool(done_any.any()):
             ids = done_any.nonzero(as_tuple=False).squeeze(-1)
@@ -559,5 +566,6 @@ class AdapterWorld:
             self.reset_playback(ids)
 
         info = {'fell_self': fell_self, 'fell_opp': fell_opp, 'settle': settle_val,
-                'locked_frac': self.atom_locked.float().mean()}
+                'locked_frac': self.atom_locked.float().mean(),
+                'ch_face': ch_face, 'ch_dist': ch_dist, 'ch_idle': r_idle}
         return self.obs(0), rew_sum, done_any, term_any, tout_any, info

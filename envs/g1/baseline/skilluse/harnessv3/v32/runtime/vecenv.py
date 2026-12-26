@@ -87,9 +87,10 @@ class AdapterVecEnv:
         self._ep_cnt = 0
         self._ep_rew_sum = 0.0
         self._settle_sum = 0.0
-        self._hit_ep_cnt = 0
+        self._macro_cnt = 0
         self._fell_self_cnt = 0
         self._fell_opp_cnt = 0
+        self._ch = {'face': 0.0, 'dist': 0.0, 'idle': 0.0}
         self.num_obs = world.reset().shape[-1]
 
     def get_observations(self) -> TensorDict:
@@ -109,9 +110,11 @@ class AdapterVecEnv:
         self._ep_rew += rew
         time_outs = (tout & ~term)
         log = {}
-        # 打击统计(macro 粒度,跨回合累计)
+        # 打击统计(完成回合归一+纯 macro 率双口径)
         self._settle_sum += float(info['settle'].sum())
-        self._hit_ep_cnt += int((info['settle'] > 0).sum())
+        self._macro_cnt += self.num_envs
+        for k in self._ch:
+            self._ch[k] += float(info[f'ch_{k}'].sum())
         if bool(done.any()):
             ids = done.nonzero(as_tuple=False).squeeze(-1)
             self._ep_rew_sum += float(self._ep_rew[ids].sum())
@@ -121,8 +124,11 @@ class AdapterVecEnv:
             log['/adapter/ep_rew'] = self._ep_rew_sum / max(self._ep_cnt, 1)
             log['/adapter/fell_self_rate'] = self._fell_self_cnt / max(self._ep_cnt, 1)
             log['/adapter/fell_opp_rate'] = self._fell_opp_cnt / max(self._ep_cnt, 1)
-            log['/adapter/settle_per_macro'] = self._settle_sum / max(int(self.episode_length_buf.sum().item()), 1) * 1e3
+            log['/adapter/settle_per_ep'] = self._settle_sum / max(self._ep_cnt, 1)
+            log['/adapter/settle_per_kmacro'] = self._settle_sum / max(self._macro_cnt, 1) * 1e3
             log['/adapter/locked_frac'] = float(info['locked_frac'])
+            for k in self._ch:
+                log[f'/adapter/ch_{k}_per_ep'] = self._ch[k] / max(self._ep_cnt, 1)
             self._ep_rew[ids] = 0.0
             self.episode_length_buf[ids] = 0
 
