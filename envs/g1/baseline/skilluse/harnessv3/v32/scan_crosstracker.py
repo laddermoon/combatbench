@@ -29,6 +29,7 @@ SKILLS = {
     'hook_r': 'accad_m2ma_punches_e6_hook_right',
 }
 GPUS = [int(x) for x in (sys.argv[1].split(',') if len(sys.argv) > 1 else '0,1,2,3,4,5,6,7'.split(','))]
+SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 
 
 def cells():
@@ -40,13 +41,13 @@ def cells():
 
 
 def cell_done(t, short):
-    d = HERE / 'adapters_xt' / f'{t}_{short}_s0'
+    d = HERE / 'adapters_xt' / f'{t}_{short}_s{SEED}'
     return (d / 'policy.pt').exists() and (d / 'unit_meta.json').exists()
 
 
 def claim(t, short):
     """mkdir 原子认领;带 pid 存活性检查的 stale 回收。多实例调度安全。"""
-    d = HERE / 'adapters_xt' / f'{t}_{short}_s0'
+    d = HERE / 'adapters_xt' / f'{t}_{short}_s{SEED}'
     d.mkdir(parents=True, exist_ok=True)
     lock = d / 'INPROGRESS'
     for _ in range(2):
@@ -75,7 +76,7 @@ def claim(t, short):
 
 def unclaim(t, short):
     import shutil
-    shutil.rmtree(HERE / 'adapters_xt' / f'{t}_{short}_s0' / 'INPROGRESS',
+    shutil.rmtree(HERE / 'adapters_xt' / f'{t}_{short}_s{SEED}' / 'INPROGRESS',
                   ignore_errors=True)
 
 
@@ -92,13 +93,13 @@ def worker(gpu, queue, lock, active):
         if not claim(t, short):
             print(f'[gpu{gpu}] skip claimed {t}/{short}', flush=True)
             continue
-        out = HERE / 'adapters_xt' / f'{t}_{short}_s0'
+        out = HERE / 'adapters_xt' / f'{t}_{short}_s{SEED}'
         out.mkdir(parents=True, exist_ok=True)
-        log = HERE / f'xt_{t}_{short}.log'
+        log = HERE / f'xt_{t}_{short}_s{SEED}.log'
         cmd = [VENV_PY, str(HERE / 'train_skill_adapter.py'),
                '--attack-clip', clip, '--tracker', t,
                '--num-envs', '2048', '--num-updates', '300',
-               '--seed', '0', '--device', f'cuda:{gpu}',
+               '--seed', str(SEED), '--device', f'cuda:{gpu}',
                '--out-dir', str(out)]
         print(f'[gpu{gpu}] start {t}/{short} {time.strftime("%H:%M:%S")}', flush=True)
         with open(log, 'w') as lf:
