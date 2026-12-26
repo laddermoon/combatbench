@@ -57,7 +57,8 @@ class TargetWorld:
                  libdir: str | Path = None, stance: str = 'rs',
                  episode_length_s: float = 4.0, fall_height: float = 0.45,
                  tracker: str = 'supermimic', tracker_ckpt: str | None = None,
-                 w_face: float = 0.5, r_down: float = 20.0):
+                 w_face: float = 0.5, r_down: float = 20.0,
+                 trunc_min: int = 150, trunc_max: int = 250, seed_offset: int = 0):
         self.num_envs = num_envs
         self.device = device
         self.w_face = float(w_face)
@@ -79,12 +80,23 @@ class TargetWorld:
 
         # ---- mjlab 物理世界(cfg 定制:删 ko、加摔倒终止、回合长) ----
         cfg = make_g1_combat_env_cfg(num_envs=num_envs, seed=seed, auto_reset=True)
-        cfg.episode_length_s = episode_length_s
+        cfg.episode_length_s = episode_length_s  # 仅作 obs time_norm 分母;截断不由它管
         if 'ko' in cfg.terminations:
             del cfg.terminations['ko']  # HP 制与靶子训练无关,删除避免噪声终止
+        if 'round_timeout' in cfg.terminations:
+            del cfg.terminations['round_timeout']  # 固定超时由 per-env 随机截断取代
         from mjlab.managers.termination_manager import TerminationTermCfg
         cfg.terminations['fall'] = TerminationTermCfg(
             func=make_fall_termination(fall_height), time_out=False)
+        # ---- per-env 随机截断(控制步单位):每回合独立抽 T ~ U{trunc_min, trunc_max},
+        # time_out=True(bootstrap 正确性);回合结束时在控制循环内重抽 ----
+        self.trunc_T = torch.randint(trunc_min, trunc_max + 1, (num_envs,), device=device)
+        self._trunc_min, self._trunc_max = trunc_min, trunc_max
+
+        def random_truncation(env, _self=self) -> torch.Tensor:
+            return env.episode_length_buf >= _self.trunc_T
+        cfg.terminations['random_trunc'] = TerminationTermCfg(
+            func=random_truncation, time_out=True)
         from mjlab.envs import ManagerBasedRlEnv
         self.env = ManagerBasedRlEnv(cfg=cfg, device=device)
 
@@ -245,6 +257,12 @@ class TargetWorld:
             for rb in (0, 1):
                 maxframe = (self.lib.clip_n_anchor[self.motion_id[:, rb]] - 1) * 5
                 self.frame_id[:, rb] = torch.minimum(self.frame_id[:, rb] + 1, maxframe)
+            # 本控制步内回合结束的 env:重抽下回合截断步数
+            step_done = terminated.bool() | time_out.bool()
+            if bool(step_done.any()):
+                ids = step_done.nonzero(as_tuple=False).squeeze(-1)
+                self.trunc_T[ids] = torch.randint(self._trunc_min, self._trunc_max + 1,
+                                                  (len(ids),), device=self.device)
 
         # 摔倒一次性重罚(边沿,发生在本 macro 内)
         rew_sum += -self.r_down * fell_a.float()
