@@ -71,7 +71,9 @@ def opponent_actions(world: AdapterWorld) -> torch.Tensor:
             if not bool(mask.any()):
                 continue
             logits = t['actor'](obs_b[mask])
-            out[mask] = logits.argmax(dim=-1)
+            # 采样而非 argmax:随机策略本身就是冻结单元的身份
+            # (argmax 是另一个策略——测量仪器的对手必须是冻结 artifact 本身)
+            out[mask] = torch.distributions.Categorical(logits=logits).sample()
     return out
 
 

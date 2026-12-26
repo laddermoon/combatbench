@@ -451,8 +451,9 @@ class AdapterWorld:
         idle_jpos = self.lib.joint_pos[int(self.lib.anchor_clip[self.idle_anchor]), 0] if rb == 0 \
             else self.opp_ref[0].joint_pos[int(self.opp_anchor_clip[self.opp_idle_anchor]), 0]
         idle_jpos_ent = idle_jpos[self._lib_to_ent]  # 库序→实体序
-        ent.write_joint_position_to_sim(idle_jpos_ent.unsqueeze(0).expand(k, -1).contiguous(), env_ids)
-        ent.write_joint_velocity_to_sim(torch.zeros(k, 29, device=self.device), env_ids)
+        ent.write_joint_position_to_sim(idle_jpos_ent.unsqueeze(0).expand(k, -1).contiguous(),
+                                        env_ids=env_ids)
+        ent.write_joint_velocity_to_sim(torch.zeros(k, 29, device=self.device), env_ids=env_ids)
         self.env.sim.forward()
         self.env.sim.sense()
         # 播放归位 + tracker 历史失效 + 执行中断(峰值作废,无结算)
