@@ -110,3 +110,38 @@ class StrikeContacts:
             ti = torch.where(hit, tr, torch.zeros_like(tr))
             out[wid, torch.full_like(wid, atk), gi, ti] = True
         return out[:self._nworld]
+
+    def extract_forces(self) -> torch.Tensor:
+        """(nworld, 2, 6, 4) float:每 cell 本控制步最大接触力幅(无接触为 0)。
+        诊断用途——计分只看超阈布尔,仪器诚实性审查需要力幅分布。"""
+        with wp.ScopedDevice(self._dev_wp):
+            mjwarp.contact_force(self._model, self._data, self._cids_wp, False,
+                                 self._cforces_wp)
+        forces = wp.to_torch(self._cforces_wp)[:, :3]
+        force_mag = torch.linalg.norm(forces, dim=1)
+        geom = wp.to_torch(self._data.contact.geom).long()
+        worldid = wp.to_torch(self._data.contact.worldid).long()
+        nacon = wp.to_torch(self._data.nacon).reshape(-1)[0]
+        valid = (self._cids_t.long() < nacon) & (worldid >= 0)
+        g0 = torch.where(valid, geom[:, 0], torch.zeros_like(geom[:, 0]))
+        g1 = torch.where(valid, geom[:, 1], torch.zeros_like(geom[:, 1]))
+        rb0, rb1 = self._robot[g0], self._robot[g1]
+        sg0, sg1 = self._sgroup[g0], self._sgroup[g1]
+        tr0, tr1 = self._tier[g0], self._tier[g1]
+        out = torch.zeros(self._nworld + 1, 2, 6, 4, device=self._device)
+        trash = torch.full_like(worldid, self._nworld)
+        cases = [
+            ((rb0 == 0) & (sg0 >= 0) & (rb1 == 1) & (tr1 >= 0), sg0, tr1, 0),
+            ((rb1 == 0) & (sg1 >= 0) & (rb0 == 1) & (tr0 >= 0), sg1, tr0, 0),
+            ((rb0 == 1) & (sg0 >= 0) & (rb1 == 0) & (tr1 >= 0), sg0, tr1, 1),
+            ((rb1 == 1) & (sg1 >= 0) & (rb0 == 0) & (tr0 >= 0), sg1, tr0, 1),
+        ]
+        for cond, sg, tr, atk in cases:
+            hit = valid & cond
+            wid = torch.where(hit, worldid, trash)
+            gi = torch.where(hit, sg, torch.zeros_like(sg))
+            ti = torch.where(hit, tr, torch.zeros_like(tr))
+            fm = torch.where(hit, force_mag, torch.zeros_like(force_mag))
+            idx = (wid, torch.full_like(wid, atk), gi, ti)
+            out[idx] = torch.maximum(out[idx], fm)
+        return out[:self._nworld]

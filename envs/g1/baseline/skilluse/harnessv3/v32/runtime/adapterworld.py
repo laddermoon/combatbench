@@ -265,6 +265,7 @@ class AdapterWorld:
         self.opp_target_idx = torch.zeros(n, dtype=torch.long, device=device)
 
         self._last_obs = None
+        self.diag_hook = None  # 诊断钩子(world)->None,每控制步触发(默认关)
 
     # ---------- 基础量 ----------
     def _root_xy_yaw(self, rb: int):
@@ -498,6 +499,8 @@ class AdapterWorld:
 
             # ---- 接触提取 + 执行窗口内峰值累计(仅 attacker=robot_a,idx 0) ----
             hit = self.contacts.extract()  # (n,2,6,4)
+            if self.diag_hook is not None:
+                self.diag_hook(self)
             in_window = (self.motion_id[:, 0] == self.attack_clip_id) & \
                         (self.frame_id[:, 0] >= self.atom_s) & (self.frame_id[:, 0] <= self.atom_e)
             step_val = (hit[:, 0].float() * self.hit_values).amax(dim=(1, 2))  # (n,)
