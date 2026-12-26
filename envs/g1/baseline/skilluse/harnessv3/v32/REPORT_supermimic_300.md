@@ -44,3 +44,18 @@
 - 视觉审查(jab + roundhouse_r):真实贴近、正面交战、动作可辨,无物理 exploiting。
 - eval 方法论:连续累计 + per-episode 换算为近似口径;income_per_macro 为免歧义原始速率
   (MATRIX.json 中并存)。
+
+
+## 附录 A:omnixtreme 双零异常诊断(已结案)
+
+xt 矩阵中 omnixtreme 的 roundhouse_r/hook_r 双零曾标记为待排查异常。
+诊断链:
+1. 训练日志:lock_frac 从探索期 5-8% 塌缩至 ~0%——习得性回避,非装载失败;
+   (对照 jab_r 正常上升 7%→56%);
+2. 开环跟踪探针(强制入窗,64 envs,无对手):
+   supermimic 对照 atom 窗口最低 root 高度 0.74,摔倒率 0%;
+   omnixtreme atom 窗口最低 root 高度 0.52(逼近 0.45 摔倒阈值),摔倒率 100%;
+3. 结论:omnixtreme 物理上无法以战斗质量执行 roundhouse/hook 类剧烈
+   全身技能——每次出手必摔,理性策略学会永不执行。双零是**正确的测量读数**,
+   不是 instrument artifact。技能内方差(roundhouse 跨 tracker 0~35.4)
+   由此确认是 tracker 能力的真实区分度。
